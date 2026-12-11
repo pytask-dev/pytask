@@ -15,6 +15,7 @@ from typing import Any
 from rich.text import Text
 from upath import UPath
 
+from _pytask import terminal
 from _pytask.coiled_utils import Function
 from _pytask.coiled_utils import extract_coiled_function_kwargs
 from _pytask.collect_utils import create_name_of_python_node
@@ -663,10 +664,13 @@ def pytask_collect_log(
     """Log collection."""
     session.collection_end = time.time()
 
-    console.print(
-        f"Collected {len(tasks)} task{'' if len(tasks) == 1 else 's'}.",
-        highlight=False,
-    )
+    if terminal.compact(session):
+        console.print(terminal.header(session, len(tasks)))
+    else:
+        console.print(
+            f"Collected {len(tasks)} task{'' if len(tasks) == 1 else 's'}.",
+            highlight=False,
+        )
 
     failed_reports = [r for r in reports if r.outcome == CollectionOutcome.FAIL]
     if failed_reports:
