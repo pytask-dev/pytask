@@ -90,9 +90,9 @@ If you have rewritten multiple scripts that can be run in parallel, use the
 `-n/--n-workers` option to define the number of parallel tasks. pytask-parallel will
 then automatically spawn multiple processes to run the workflow in parallel.
 
-```console
-$ pytask -n 4
-```
+Here is a run with three independent tasks and two workers.
+
+--8<-- "docs/source/_static/md/parallel.html"
 
 !!! note
 

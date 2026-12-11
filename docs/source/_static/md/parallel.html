@@ -1,0 +1,78 @@
+<div class="pytask-replay" style="--rows: 11">
+<pre class="transcript">$ pytask -n 2
+Starting <span class="fg-cyan">2</span> workers.
+<span class="fg-cyan">pytask</span><span class="fg-brightblack"> 0.7.0 · my_project</span>                                                <span class="fg-brightblack">3 tasks</span>
+
+<span class="fg-brightblack">task_parallel.py</span>
+<span class="fg-green">✓  </span>task_build_report                                                       <span class="fg-brightblack">2.08s</span>
+<span class="fg-green">✓  </span>task_fit_model                                                          <span class="fg-brightblack">2.06s</span>
+<span class="fg-green">✓  </span>task_prepare_data                                                       <span class="fg-brightblack">2.09s</span>
+
+<span class="fg-green">3 succeeded</span><span class="fg-brightblack">                                                               </span> <span class="fg-brightblack">5.94s</span></pre>
+<template>
+<pre>$ pytask -n 2</pre>
+<pre>$ pytask -n 2
+Starting <span class="fg-cyan">2</span> workers.
+<span class="fg-cyan">pytask</span><span class="fg-brightblack"> 0.7.0 · my_project</span>                                                <span class="fg-brightblack">3 tasks</span>
+
+<span class="fg-brightblack">task_parallel.py</span>
+<span class="fg-cyan">⠴</span>  task_prepare_data                                                       <span class="fg-brightblack">0.76s</span>
+<span class="fg-cyan">⠴</span>  task_build_report                                                       <span class="fg-brightblack">0.74s</span>
+
+<span class="fg-cyan">━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━</span><span class="fg-brightblack">━━━━━━━━━━━━━━━━━━━━━━━</span> <span class="fg-brightblack">0/3  0.77s</span>
+<span class="fg-cyan">2 running</span><span class="fg-brightblack"> · 1 waiting</span></pre>
+<pre>$ pytask -n 2
+Starting <span class="fg-cyan">2</span> workers.
+<span class="fg-cyan">pytask</span><span class="fg-brightblack"> 0.7.0 · my_project</span>                                                <span class="fg-brightblack">3 tasks</span>
+
+<span class="fg-brightblack">task_parallel.py</span>
+<span class="fg-cyan">⠹</span>  task_prepare_data                                                       <span class="fg-brightblack">1.27s</span>
+<span class="fg-cyan">⠹</span>  task_build_report                                                       <span class="fg-brightblack">1.26s</span>
+
+<span class="fg-cyan">━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━</span><span class="fg-brightblack">━━━━━━━━━━━━━━━━━━━━━━━</span> <span class="fg-brightblack">0/3  1.28s</span>
+<span class="fg-cyan">2 running</span><span class="fg-brightblack"> · 1 waiting</span></pre>
+<pre>$ pytask -n 2
+Starting <span class="fg-cyan">2</span> workers.
+<span class="fg-cyan">pytask</span><span class="fg-brightblack"> 0.7.0 · my_project</span>                                                <span class="fg-brightblack">3 tasks</span>
+
+<span class="fg-brightblack">task_parallel.py</span>
+<span class="fg-cyan">⠙</span>  task_prepare_data                                                       <span class="fg-brightblack">2.04s</span>
+<span class="fg-cyan">⠙</span>  task_build_report                                                       <span class="fg-brightblack">2.02s</span>
+
+<span class="fg-cyan">━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━</span><span class="fg-brightblack">━━━━━━━━━━━━━━━━━━━━━━━</span> <span class="fg-brightblack">0/3  2.05s</span>
+<span class="fg-cyan">2 running</span><span class="fg-brightblack"> · 1 waiting</span></pre>
+<pre>$ pytask -n 2
+Starting <span class="fg-cyan">2</span> workers.
+<span class="fg-cyan">pytask</span><span class="fg-brightblack"> 0.7.0 · my_project</span>                                                <span class="fg-brightblack">3 tasks</span>
+
+<span class="fg-brightblack">task_parallel.py</span>
+<span class="fg-green">✓  </span>task_prepare_data                                                       <span class="fg-brightblack">2.09s</span>
+<span class="fg-green">✓  </span>task_build_report                                                       <span class="fg-brightblack">2.08s</span>
+<span class="fg-cyan">⠦</span>  task_fit_model                                                          <span class="fg-brightblack">0.28s</span>
+
+<span class="fg-green">━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━</span><span class="fg-cyan">━━━━━━━━━━━━━━━━━━━━━━━</span> <span class="fg-brightblack">2/3  3.20s</span>
+<span class="fg-green">2 succeeded</span><span class="fg-brightblack"> · </span><span class="fg-cyan">1 running</span></pre>
+<pre>$ pytask -n 2
+Starting <span class="fg-cyan">2</span> workers.
+<span class="fg-cyan">pytask</span><span class="fg-brightblack"> 0.7.0 · my_project</span>                                                <span class="fg-brightblack">3 tasks</span>
+
+<span class="fg-brightblack">task_parallel.py</span>
+<span class="fg-green">✓  </span>task_prepare_data                                                       <span class="fg-brightblack">2.09s</span>
+<span class="fg-green">✓  </span>task_build_report                                                       <span class="fg-brightblack">2.08s</span>
+<span class="fg-cyan">⠴</span>  task_fit_model                                                          <span class="fg-brightblack">1.04s</span>
+
+<span class="fg-green">━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━</span><span class="fg-cyan">━━━━━━━━━━━━━━━━━━━━━━━</span> <span class="fg-brightblack">2/3  3.96s</span>
+<span class="fg-green">2 succeeded</span><span class="fg-brightblack"> · </span><span class="fg-cyan">1 running</span></pre>
+<pre>$ pytask -n 2
+Starting <span class="fg-cyan">2</span> workers.
+<span class="fg-cyan">pytask</span><span class="fg-brightblack"> 0.7.0 · my_project</span>                                                <span class="fg-brightblack">3 tasks</span>
+
+<span class="fg-brightblack">task_parallel.py</span>
+<span class="fg-green">✓  </span>task_prepare_data                                                       <span class="fg-brightblack">2.09s</span>
+<span class="fg-green">✓  </span>task_build_report                                                       <span class="fg-brightblack">2.08s</span>
+<span class="fg-cyan">⠹</span>  task_fit_model                                                          <span class="fg-brightblack">1.55s</span>
+
+<span class="fg-green">━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━</span><span class="fg-cyan">━━━━━━━━━━━━━━━━━━━━━━━</span> <span class="fg-brightblack">2/3  4.47s</span>
+<span class="fg-green">2 succeeded</span><span class="fg-brightblack"> · </span><span class="fg-cyan">1 running</span></pre>
+</template>
+</div>
