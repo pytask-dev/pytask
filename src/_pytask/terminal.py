@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+from time import perf_counter
 from typing import TYPE_CHECKING
 
+from rich.spinner import Spinner
 from rich.table import Table
 from rich.text import Text
 
@@ -27,11 +30,22 @@ def compact(session: Session) -> bool:
     )
 
 
-def line(left: Text, right: str) -> Table:
+@dataclass(frozen=True)
+class Elapsed:
+    """Render a clock from a fixed start time without reading mutable task state."""
+
+    started: float
+    prefix: str = ""
+
+    def __rich__(self) -> Text:
+        return Text(f"{self.prefix}{perf_counter() - self.started:.2f}s", style="dim")
+
+
+def line(left: Text, right: str | Elapsed) -> Table:
     grid = Table.grid(expand=True, padding=(0, 1))
     grid.add_column(ratio=1, overflow="fold")
     grid.add_column(justify="right", style="dim", no_wrap=True)
-    grid.add_row(left, Text(right))
+    grid.add_row(left, Text(right) if isinstance(right, str) else right)
     return grid
 
 
@@ -64,12 +78,12 @@ def summary(counts: Mapping[TaskOutcome, int]) -> Text:
 
 
 def progress(
-    counts: Counter[TaskOutcome], total: int, running: int, pending: int, elapsed: float
+    counts: Counter[TaskOutcome], total: int, running: int, pending: int, started: float
 ) -> Table:
     done = counts.total()
     waiting = max(0, total - done - running - pending)
     bar = Text()
-    width = max(1, console.width - len(f" {done}/{total}  {elapsed:.2f}s"))
+    width = max(1, console.width - len(f" {done}/{total}  0.00s"))
     scale = max(total, done + running + pending, 1)
     n = 0
     for count, style in [
@@ -81,7 +95,7 @@ def progress(
         end = round(width * n / scale)
         bar.append("━" * (end - len(bar)), style)
     grid = Table.grid(expand=True)
-    grid.add_row(line(bar, f"{done}/{total}  {elapsed:.2f}s"))
+    grid.add_row(line(bar, Elapsed(started, f"{done}/{total}  ")))
     detail = summary(counts) if done else Text()
     for count, label, style in [
         (running, "running", "cyan"),
@@ -100,10 +114,9 @@ def task_row(
     table: Table,
     name: Text,
     previous: str,
-    marker: tuple[str, str],
-    duration: float,
+    marker: tuple[str, str] | None,
+    duration: float | Elapsed,
 ) -> str:
-    symbol, style = marker
     module, _, _ = name.plain.partition("::")
     if "::" not in name.plain:
         module = ""
@@ -117,7 +130,11 @@ def task_row(
     if start >= 0:
         name.stylize("magenta", start)
     table.add_row(
-        Text.assemble((symbol + "  ", style), name),
-        Text(f"{duration:.2f}s", style="dim"),
+        Spinner("dots", text=Text.assemble(" ", name), style="cyan")
+        if marker is None
+        else Text.assemble((marker[0] + "  ", marker[1]), name),
+        duration
+        if isinstance(duration, Elapsed)
+        else Text(f"{duration:.2f}s", style="dim"),
     )
     return module

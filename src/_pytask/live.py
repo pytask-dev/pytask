@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import os
 from collections import Counter
+from contextlib import contextmanager
+from contextlib import suppress
 from dataclasses import dataclass
 from dataclasses import field
 from time import perf_counter
@@ -12,6 +15,7 @@ from typing import NamedTuple
 
 import click
 from rich.box import ROUNDED
+from rich.console import Console
 from rich.errors import LiveError
 from rich.live import Live
 from rich.status import Status
@@ -20,6 +24,7 @@ from rich.table import Table
 from rich.text import Text
 
 from _pytask import terminal
+from _pytask.capture_utils import CaptureMethod
 from _pytask.console import console
 from _pytask.console import format_task_name
 from _pytask.logging_utils import TaskExecutionStatus
@@ -91,6 +96,10 @@ def pytask_execute(session: Session) -> Generator[None, None, None]:
         if live_execution:
             live_execution.n_tasks = len(session.tasks)
             live_execution.compact = terminal.compact(session)
+            # When task writes are visible, keep Rich's normal stdout proxy.
+            live_execution.animate = live_execution.compact and session.config[
+                "capture"
+            ] in (CaptureMethod.FD, CaptureMethod.SYS)
     return (yield)
 
 
@@ -101,17 +110,6 @@ class LiveManager:
     This class allows to display live information during a session and handles the
     interaction with the `_pytask.debugging.PytaskPDB`.
 
-    The renderable is not updated automatically for two reasons.
-
-    1. Usually, the duration of tasks is highly heterogeneous and there are probably not
-       many tasks which last much less than a second. Therefore, updating the renderable
-       automatically by a fixed time interval seems unnecessary.
-
-    2. To update the renderable automatically a thread is started which pushes the
-       updates. When a task is run simultaneously and capturing is activated, all
-       updates will be captured and added to the stdout of the task instead of printed
-       to the terminal.
-
     """
 
     _live: Live = field(
@@ -119,6 +117,41 @@ class LiveManager:
             renderable=None, console=console, auto_refresh=False
         )
     )
+
+    @contextmanager
+    def execution(self, *, animate: bool) -> Generator[None, None, None]:
+        """Keep refreshes off the file descriptors redirected during each task."""
+        original = self._live
+        stream = None
+        if animate and console.is_terminal and not console.is_jupyter:
+            # Interactive hosts such as IDEs may not expose a descriptor.
+            with suppress(OSError, ValueError, AttributeError):
+                # Duplicate before task capture starts. Saving sys.stdout alone
+                # would still follow dup2 when fd capture redirects descriptor 1.
+                stream = os.fdopen(os.dup(console.file.fileno()), "w", encoding="utf-8")
+        try:
+            if stream is not None:
+                display = Console(
+                    file=stream, force_terminal=True, no_color=console.no_color
+                )
+                # The capture manager owns sys.stdout and sys.stderr, including
+                # when a debugger or a live log pauses and resumes the display.
+                self._live = Live(
+                    console=display,
+                    refresh_per_second=8,
+                    transient=True,
+                    redirect_stdout=False,
+                    redirect_stderr=False,
+                )
+            self.start()
+            try:
+                yield
+            finally:
+                self.stop(transient=True)
+        finally:
+            self._live = original
+            if stream is not None:
+                stream.close()
 
     def start(self) -> None:
         global _LIVE_DISPLAY_OWNER  # noqa: PLW0603
@@ -198,6 +231,7 @@ class LiveExecution:
     sort_final_table: bool = False
     render_immediately: bool = True
     compact: bool = False
+    animate: bool = False
     started: float = field(default_factory=perf_counter)
     n_tasks: int | str = "x"
     _reports: list[_ReportEntry] = field(default_factory=list)
@@ -207,11 +241,10 @@ class LiveExecution:
     def pytask_execute_build(self) -> Generator[None, None, None]:
         """Wrap the execution with the live manager and yield a table at the end."""
         self.started = perf_counter()
-        self.live_manager.start()
         try:
-            return (yield)
+            with self.live_manager.execution(animate=self.animate):
+                return (yield)
         finally:
-            self.live_manager.stop(transient=True)
             table = self._generate_table(
                 reduce_table=False, sort_table=self.sort_final_table, add_caption=False
             )
@@ -325,7 +358,6 @@ class LiveExecution:
                 marker,
                 report.duration,
             )
-        now = perf_counter()
         running = 0
         for entry in self._running_tasks.values():
             active = entry.status == TaskExecutionStatus.RUNNING
@@ -334,8 +366,8 @@ class LiveExecution:
                 table,
                 format_task_name(entry.task, self.editor_url_scheme),
                 previous,
-                ("⠋", "cyan") if active else ("·", "dim"),
-                now - entry.started,
+                None if active else ("·", "dim"),
+                terminal.Elapsed(entry.started),
             )
         if live and isinstance(self.n_tasks, int):
             grid = Table.grid(expand=True)
@@ -348,7 +380,7 @@ class LiveExecution:
                     self.n_tasks,
                     running,
                     len(self._running_tasks) - running,
-                    now - self.started,
+                    self.started,
                 )
             )
             return grid
@@ -387,12 +419,6 @@ class LiveExecution:
         """Update the status of a running task by adding its report."""
         entry = self._running_tasks.pop(new_report.task.signature)
         duration = perf_counter() - entry.started
-        if (
-            new_report.outcome == TaskOutcome.SUCCESS
-            and "duration" in new_report.task.attributes
-        ):
-            start, end = new_report.task.attributes["duration"]
-            duration = end - start
         self._reports.append(
             _ReportEntry(
                 name=new_report.task.name,
