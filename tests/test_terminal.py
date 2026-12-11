@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+import os
+import sys
 from collections import Counter
 
+import pexpect
 import pytest
 
 from _pytask import terminal
@@ -40,10 +43,11 @@ def test_compact_build(tmp_path, runner, monkeypatch, fail):
 def test_parallel_progress(width, monkeypatch):
     monkeypatch.setattr(console, "width", width)
     counts = Counter({TaskOutcome.SUCCESS: 4, TaskOutcome.SKIP_UNCHANGED: 1})
+    monkeypatch.setattr(terminal, "perf_counter", lambda: 5.7)
     with console.capture() as capture:
-        console.print(terminal.progress(counts, 8, 2, 0, 3.7))
+        console.print(terminal.progress(counts, 8, 2, 0, 2.0))
     output = capture.get()
-    assert "5/8" in output
+    assert "5/8  3.70s" in output
     assert "2 running" in output
     assert "1 waiting" in output
     assert "1 unchanged" in output
@@ -81,3 +85,35 @@ def test_concurrent_rows(tmp_path):
     assert "1 running" in output
     assert "1 pending" in output
     assert "1 waiting" in output
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Requires a pseudo-terminal.")
+@pytest.mark.parametrize("method", ["fd", "sys"])
+def test_refresh_during_capture(tmp_path, method):
+    (tmp_path / "task_slow.py").write_text(
+        """import time
+
+def task_slow():
+    print("captured message")
+    time.sleep(1)
+    raise ValueError("boom")
+"""
+    )
+    env = dict(os.environ, TERM="xterm-256color", NO_COLOR="1")
+    env.pop("CI", None)
+    env.pop("TTY_INTERACTIVE", None)
+    with pexpect.spawn(
+        "pytask",
+        ["--capture", method],
+        cwd=str(tmp_path),
+        env=env,
+        encoding="utf-8",
+        dimensions=(40, 80),
+    ) as child:
+        child.expect(pexpect.EOF)
+        output = child.before
+    frames, captured = output.split("Captured stdout during call")
+    assert frames.count("1 running") >= 3
+    assert "captured message" in captured
+    assert "1 running" not in captured
+    assert "1 failed" in captured
