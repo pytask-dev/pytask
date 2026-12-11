@@ -1,0 +1,36 @@
+.pytask-replay {
+    position: relative;
+    margin: 1.5em 0;
+    background: #14181f;
+    color: #e6ebf0;
+    border-radius: .45rem;
+    padding: 1.1em 1.2em;
+    container-type: inline-size;
+}
+.md-typeset .pytask-replay pre {
+    margin: 0;
+    overflow-x: auto;
+    font: clamp(11px, 2cqi, 15px)/1.5 Consolas, "Liberation Mono", monospace;
+    font-variant-ligatures: none;
+    min-height: calc(var(--rows) * 1.5em);
+    white-space: pre;
+    color: inherit;
+    background: transparent;
+}
+.pytask-replay pre[hidden] { display: none; }
+.pytask-replay button {
+    position: absolute;
+    top: .7em;
+    right: 1em;
+    padding: .25em .6em;
+    color: #65d8ca;
+    font-size: .85em;
+    cursor: pointer;
+}
+.pytask-replay button:hover { text-decoration: underline; }
+.pytask-replay .fg-cyan, .pytask-replay .fg-brightcyan { color: #56dace; }
+.pytask-replay .fg-green, .pytask-replay .fg-brightgreen { color: #80d49a; }
+.pytask-replay .fg-red, .pytask-replay .fg-brightred { color: #ff858d; }
+.pytask-replay .fg-brightblack { color: #a4afbf; }
+.pytask-replay .fg-brightblue { color: #b6a1fa; }
+.pytask-replay .fg-brown { color: #f0bf74; }

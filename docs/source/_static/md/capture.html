@@ -1,0 +1,48 @@
+<div class="pytask-replay" style="--rows: 24">
+<pre class="transcript">$ pytask
+<span class="fg-cyan">pytask</span><span class="fg-brightblack"> 0.7.0 · my_project</span>                                                <span class="fg-brightblack">2 tasks</span>
+
+<span class="fg-brightblack">task_capture.py</span>
+<span class="fg-green">✓  </span>task_func1                                                              <span class="fg-brightblack">0.02s</span>
+<span class="fg-red">✗  </span>task_func2                                                              <span class="fg-brightblack">0.00s</span>
+
+<span class="fg-red">✗  </span><span class="fg-brightblack">task_capture.py::</span>task_func2
+
+<span class="fg-red">╭───────────────────── Traceback (most recent call last) ──────────────────────╮</span>
+<span class="fg-red">│</span> <span class="fg-brightblack">/home/example/my_project/</span>task_capture.py:7 in task_func2                     <span class="fg-red">│</span>
+<span class="fg-red">│</span>                                                                              <span class="fg-red">│</span>
+<span class="fg-red">│</span>   <span class="fg-brightblack">4 </span>                                                                         <span class="fg-red">│</span>
+<span class="fg-red">│</span>   <span class="fg-brightblack">5 </span><span class="fg-brightblue">def</span><span class="fg-brightblack"> </span><span class="fg-brightgreen">task_func2</span>():                                                        <span class="fg-red">│</span>
+<span class="fg-red">│</span>   <span class="fg-brightblack">6 │   </span><span class="fg-brightcyan">print</span>(<span class="fg-brown">&quot;Debug statement&quot;</span>)                                             <span class="fg-red">│</span>
+<span class="fg-red">│</span> <span class="fg-red">❱ </span>7 <span class="fg-brightblack">│   </span><span class="fg-brightblue">assert</span> <span class="fg-brightblue">False</span>                                                         <span class="fg-red">│</span>
+<span class="fg-red">│</span>   <span class="fg-brightblack">8 </span>                                                                         <span class="fg-red">│</span>
+<span class="fg-red">╰──────────────────────────────────────────────────────────────────────────────╯</span>
+<span class="fg-brightred">AssertionError</span>
+
+<span class="fg-brightblack">Captured stdout during call</span>
+Debug statement
+
+<span class="fg-red">1 failed</span><span class="fg-brightblack"> · </span><span class="fg-green">1 succeeded</span><span class="fg-brightblack">                                                    </span> <span class="fg-brightblack">0.03s</span></pre>
+<template>
+<pre>$ pytask</pre>
+<pre>$ pytask
+<span class="fg-cyan">pytask</span><span class="fg-brightblack"> 0.7.0 · my_project</span>                                                <span class="fg-brightblack">2 tasks</span>
+
+<span class="fg-brightblack">task_capture.py</span>
+<span class="fg-green">✓  </span>task_func1                                                              <span class="fg-brightblack">0.02s</span>
+<span class="fg-red">✗  </span>task_func2                                                              <span class="fg-brightblack">0.00s</span>
+
+<span class="fg-red">✗  </span><span class="fg-brightblack">task_capture.py::</span>task_func2
+
+<span class="fg-red">╭───────────────────── Traceback (most recent call last) ──────────────────────╮</span>
+<span class="fg-red">│</span> <span class="fg-brightblack">/home/example/my_project/</span>task_capture.py:7 in task_func2                     <span class="fg-red">│</span>
+<span class="fg-red">│</span>                                                                              <span class="fg-red">│</span>
+<span class="fg-red">│</span>   <span class="fg-brightblack">4 </span>                                                                         <span class="fg-red">│</span>
+<span class="fg-red">│</span>   <span class="fg-brightblack">5 </span><span class="fg-brightblue">def</span><span class="fg-brightblack"> </span><span class="fg-brightgreen">task_func2</span>():                                                        <span class="fg-red">│</span>
+<span class="fg-red">│</span>   <span class="fg-brightblack">6 │   </span><span class="fg-brightcyan">print</span>(<span class="fg-brown">&quot;Debug statement&quot;</span>)                                             <span class="fg-red">│</span>
+<span class="fg-red">│</span> <span class="fg-red">❱ </span>7 <span class="fg-brightblack">│   </span><span class="fg-brightblue">assert</span> <span class="fg-brightblue">False</span>                                                         <span class="fg-red">│</span>
+<span class="fg-red">│</span>   <span class="fg-brightblack">8 </span>                                                                         <span class="fg-red">│</span>
+<span class="fg-red">╰──────────────────────────────────────────────────────────────────────────────╯</span>
+<span class="fg-brightred">AssertionError</span></pre>
+</template>
+</div>
