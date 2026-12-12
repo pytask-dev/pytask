@@ -115,3 +115,20 @@ def test_create_gitignore_file_in_pytask_directory(tmp_path):
 
     assert session.exit_code == ExitCode.OK
     assert tmp_path.joinpath(".pytask", ".gitignore").exists()
+
+
+def test_cli_overrides_config(tmp_path, runner):
+    (tmp_path / "pyproject.toml").write_text(
+        '[tool.pytask.ini_options]\nshow_capture = "no"\n'
+    )
+    (tmp_path / "task_example.py").write_text(
+        "def task_bad():\n    print('captured', 'message')\n    raise ValueError\n"
+    )
+
+    result = runner.invoke(cli, [str(tmp_path)])
+    assert result.exit_code == ExitCode.FAILED
+    assert "captured message" not in result.output
+
+    result = runner.invoke(cli, [str(tmp_path), "--show-capture=all"])
+    assert result.exit_code == ExitCode.FAILED
+    assert "captured message" in result.output
