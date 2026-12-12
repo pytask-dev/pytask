@@ -9,6 +9,7 @@ from typing import ClassVar
 
 from rich.rule import Rule
 from rich.text import Text
+from rich.theme import Theme
 
 from _pytask.capture_utils import ShowCapture
 from _pytask.console import format_task_name
@@ -76,6 +77,17 @@ class DagReport:
         yield traceback
 
 
+_COMPACT_TRACEBACK = Theme(
+    {
+        "traceback.border": "dim",
+        "traceback.border.syntax_error": "dim",
+        "traceback.group.border": "dim",
+        "traceback.title": "dim",
+    },
+    inherit=False,
+)
+
+
 @dataclass
 class ExecutionReport:
     """A report for an executed task."""
@@ -105,6 +117,10 @@ class ExecutionReport:
     def __rich_console__(
         self, console: Console, console_options: ConsoleOptions
     ) -> RenderResult:
+        yield from self.render_failure(console)
+
+    def render_failure(self, console: Console, position: str = "") -> RenderResult:
+        """Render a failure with an optional position in the final report."""
         task_name = format_task_name(
             task=self.task, editor_url_scheme=self.editor_url_scheme
         )
@@ -113,11 +129,15 @@ class ExecutionReport:
         traceback = Traceback(self.exc_info)
 
         if self.compact:
-            yield Text.assemble(("✗  ", "bold red"), task_name)
+            yield Text.assemble(("✗  ", "bold red"), (position, "dim"), task_name)
         else:
             yield Rule(text, style=self.outcome.style)
         yield ""
-        yield traceback
+        if self.compact:
+            with console.use_theme(_COMPACT_TRACEBACK):
+                yield traceback
+        else:
+            yield traceback
         yield ""
 
         for when, key, content in self.sections:

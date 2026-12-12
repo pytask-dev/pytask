@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from typing import TYPE_CHECKING
 
 from rich.table import Table
@@ -9,12 +10,13 @@ from rich.text import Text
 
 import _pytask
 from _pytask.console import console
+from _pytask.console import format_task_name
 from _pytask.outcomes import TaskOutcome
 
 if TYPE_CHECKING:
-    from collections import Counter
     from collections.abc import Mapping
 
+    from _pytask.reports import ExecutionReport
     from _pytask.session import Session
 
 
@@ -121,3 +123,31 @@ def task_row(
         Text(f"{duration:.2f}s", style="dim"),
     )
     return module
+
+
+def print_failures(failures: list[ExecutionReport], *, show_traceback: bool) -> None:
+    """Keep the compact index in the same order as the detailed reports."""
+    total = len(failures)
+    if show_traceback:
+        for index, report in enumerate(failures, 1):
+            position = f"{index}/{total}  " if total > 1 else ""
+            for part in report.render_failure(console, position):
+                console.print(part, markup=False, highlight=False)
+
+    if total <= 1:
+        return
+    names = [format_task_name(r.task, r.editor_url_scheme) for r in failures]
+    short = [name.plain.partition("::")[2] or name.plain for name in names]
+    occurrences = Counter(short)
+    table = Table.grid(padding=(0, 2))
+    table.add_column(overflow="fold")
+    table.add_column(overflow="fold")
+    for report, name, label in zip(failures, names, short, strict=True):
+        display_name = name[-len(label) :] if occurrences[label] == 1 else name
+        error = report.exc_info[0] if report.exc_info else None
+        table.add_row(
+            Text.assemble(("✗  ", "bold red"), display_name),
+            Text(error.__name__ if error else "Failed", style="dim"),
+        )
+    console.print(table)
+    console.print()
