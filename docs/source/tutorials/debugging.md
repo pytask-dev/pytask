@@ -32,9 +32,28 @@ If you want to enter the debugger at the start of every task, use
 
 ## Tracebacks
 
-You can enrich the display of tracebacks by showing local variables in each stack frame.
-Just execute
-[`pytask build --show-locals`](../reference_guides/commands.md#pytask-build--show-locals).
+Choose how much detail to show for failed tasks with `--tb`. For example,
+`pytask --tb=line` lists the task and error on one line per failure. To inspect the
+source around every call, rerun with `pytask --tb=long`.
+
+| Mode             | Output                                                                                                                        |
+| ---------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `auto` (default) | Full context for the first and last frames, and the calling line for intermediate frames. Nested exceptions appear as a tree. |
+| `long`           | Rich tracebacks with source context for every frame.                                                                          |
+| `short`          | Exception messages, locations, and source lines. Grouped errors show the location of each underlying failure.                 |
+| `line`           | One line per failed task with its name, exception type, and message.                                                          |
+| `native`         | Python's standard traceback formatting.                                                                                       |
+| `no`             | Task outcomes and summary only.                                                                                               |
+
+Both `line` and `no` omit captured output. The other modes honor `--show-capture`. The
+existing `--show-no-traceback` flag takes precedence over `--tb`.
+
+A worker may return a Rich trace or a preformatted string instead of a Python traceback.
+In that case, `native` displays the worker's trace in its available format. Preformatted
+strings keep their original layout in all detailed modes.
+
+Use `--show-locals` with `auto` or `long` to see local variables. In `auto` mode, this
+also expands exception groups so that their locals are visible.
 
 --8<-- "docs/source/_static/md/show-locals.md"
 

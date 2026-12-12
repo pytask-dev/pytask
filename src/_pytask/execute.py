@@ -10,6 +10,7 @@ from typing import cast
 
 from rich.text import Text
 
+from _pytask import terminal
 from _pytask.config import IS_FILE_SYSTEM_CASE_SENSITIVE
 from _pytask.console import console
 from _pytask.console import create_summary_panel
@@ -60,7 +61,7 @@ if TYPE_CHECKING:
 @hookimpl
 def pytask_post_parse(config: dict[str, Any]) -> None:
     """Adjust the configuration after intermediate values have been parsed."""
-    if config["show_errors_immediately"]:
+    if config["show_errors_immediately"] and config["tb"] not in ("no", "line"):
         config["pm"].register(ShowErrorsImmediatelyPlugin)
 
 
@@ -406,7 +407,17 @@ def pytask_execute_log_end(session: Session, reports: list[ExecutionReport]) -> 
 
     counts = count_outcomes(reports, TaskOutcome)
 
-    if session.config["show_traceback"]:
+    compact = terminal.compact(session)
+    failures = [report for report in reports if report.outcome == TaskOutcome.FAIL]
+    if session.config["tb"] == "line":
+        for report in failures:
+            console.print(report, no_wrap=True, overflow="ellipsis")
+    elif compact:
+        terminal.print_failures(
+            failures,
+            show_traceback=session.config["show_traceback"],
+        )
+    elif session.config["show_traceback"]:
         console.print()
         if counts[TaskOutcome.FAIL]:
             console.rule(
@@ -422,11 +433,11 @@ def pytask_execute_log_end(session: Session, reports: list[ExecutionReport]) -> 
             ):
                 console.print(report)
 
-    console.rule(style="dim")
-
-    description_total = "Collected task" if len(reports) == 1 else "Collected tasks"
-    panel = create_summary_panel(counts, TaskOutcome, description_total)
-    console.print(panel)
+    if not compact:
+        console.rule(style="dim")
+        description_total = "Collected task" if len(reports) == 1 else "Collected tasks"
+        panel = create_summary_panel(counts, TaskOutcome, description_total)
+        console.print(panel)
 
     session.hook.pytask_log_session_footer(
         session=session,

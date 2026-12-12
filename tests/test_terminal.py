@@ -1,0 +1,119 @@
+from __future__ import annotations
+
+from collections import Counter
+
+import pytest
+
+from _pytask import terminal
+from _pytask.console import console
+from _pytask.live import LiveExecution
+from _pytask.live import LiveManager
+from _pytask.logging_utils import TaskExecutionStatus
+from pytask import Task
+from pytask import TaskOutcome
+from pytask import cli
+
+
+@pytest.mark.parametrize("fail", [False, True])
+def test_compact_build(tmp_path, runner, monkeypatch, fail):
+    monkeypatch.setattr(console, "is_interactive", True)
+    source = "def task_build(): pass"
+    if fail:
+        source = "def task_build(): raise ValueError('bad input')"
+    (tmp_path / "task_model.py").write_text(source)
+    result = runner.invoke(cli, [str(tmp_path)])
+    assert "1 task" in result.output, result.output
+    assert "task_model.py" in result.output
+    assert "Summary" not in result.output
+    if fail:
+        assert result.exit_code == 1
+        assert "1 failed" in result.output
+        assert "bad input" in result.output
+        assert "1/1" not in result.output
+        assert "task_build  ValueError" not in result.output
+    else:
+        assert result.exit_code == 0
+        assert "1 succeeded" in result.output
+        rerun = runner.invoke(cli, [str(tmp_path)])
+        assert "1 unchanged" in rerun.output, rerun.output
+
+
+@pytest.mark.parametrize("width", [40, 80, 120])
+def test_parallel_progress(width, monkeypatch):
+    monkeypatch.setattr(console, "width", width)
+    counts = Counter({TaskOutcome.SUCCESS: 4, TaskOutcome.SKIP_UNCHANGED: 1})
+    with console.capture() as capture:
+        console.print(terminal.progress(counts, 8, 2, 0, 3.7))
+    output = capture.get()
+    assert "5/8" in output
+    assert "2 running" in output
+    assert "1 waiting" in output
+    assert "1 unchanged" in output
+
+
+def test_concurrent_rows(tmp_path):
+    live = LiveExecution(
+        live_manager=LiveManager(),
+        n_entries_in_table=1,
+        verbose=1,
+        editor_url_scheme="no_link",
+        render_immediately=False,
+        compact=True,
+        n_tasks=3,
+    )
+    for model, status in [
+        ("ols", TaskExecutionStatus.RUNNING),
+        ("iv", TaskExecutionStatus.PENDING),
+    ]:
+        task = Task(
+            base_name=f"task_fit[{model}]",
+            path=tmp_path / "task_model.py",
+            function=lambda: None,
+        )
+        task.name = f"task_model.py::task_fit[{model}]"
+        live.add_task(task, status)
+    with console.capture() as capture:
+        console.print(
+            live._generate_table(reduce_table=True, sort_table=False, add_caption=True)
+        )
+    output = capture.get()
+    assert output.count("task_model.py") == 1
+    assert "task_fit[ols]" in output
+    assert "task_fit[iv]" in output
+    assert "1 running" in output
+    assert "1 pending" in output
+    assert "1 waiting" in output
+
+
+@pytest.mark.parametrize("show_traceback", [True, False])
+def test_failure_index(tmp_path, runner, monkeypatch, show_traceback):
+    monkeypatch.setattr(console, "is_interactive", True)
+    (tmp_path / "task_a.py").write_text(
+        "def task_fit(): raise ValueError('bad input')\n"
+        "def task_check(): raise TypeError('bad type')\n"
+    )
+    (tmp_path / "task_b.py").write_text("def task_fit(): raise KeyError('missing')")
+    args = [str(tmp_path)]
+    if not show_traceback:
+        args.append("--show-no-traceback")
+    result = runner.invoke(cli, args)
+    assert result.exit_code == 1, result.output
+    assert "3 failed" in result.output
+    lines = [
+        " ".join(line.split()) for line in result.output.splitlines() if line.strip()
+    ]
+    index = lines[-4:-1]
+    assert set(index) == {
+        "✗ task_a.py::task_fit ValueError",
+        "✗ task_b.py::task_fit KeyError",
+        "✗ task_check TypeError",
+    }
+    headings = [line for line in lines[:-4] if line.startswith("✗ ") and "::" in line]
+    if show_traceback:
+        assert len(headings) == len(index)
+        for heading, row in zip(headings, index, strict=True):
+            assert heading.startswith("✗ task_")
+            assert heading.endswith(row.split()[1])
+    else:
+        assert "Traceback" not in result.output
+        assert not headings

@@ -7,6 +7,7 @@ import io
 import logging
 import platform
 import sys
+from collections import Counter
 from pathlib import Path
 from typing import TYPE_CHECKING
 from typing import Any
@@ -17,11 +18,14 @@ import pluggy
 from rich.text import Text
 
 import _pytask
+from _pytask import terminal
 from _pytask.capture_utils import ShowCapture
 from _pytask.console import console
+from _pytask.outcomes import TaskOutcome
 from _pytask.pluginmanager import hookimpl
 from _pytask.reports import ExecutionReport
 from _pytask.shared import convert_to_enum
+from _pytask.traceback import TRACEBACK_MODES
 from _pytask.traceback import Traceback
 
 if TYPE_CHECKING:
@@ -33,7 +37,6 @@ if TYPE_CHECKING:
     from _pytask.live import LiveManager
     from _pytask.node_protocols import PTask
     from _pytask.outcomes import CollectionOutcome
-    from _pytask.outcomes import TaskOutcome
     from _pytask.session import Session
 
 
@@ -141,6 +144,13 @@ def pytask_extend_command_line_interface(cli: click.Group) -> None:
 
 @hookimpl
 def pytask_parse_config(config: dict[str, Any]) -> None:
+    mode = config.get("tb", "auto")
+    if mode not in TRACEBACK_MODES:
+        choices = ", ".join(TRACEBACK_MODES)
+        msg = f"Unknown traceback format {mode!r}. Choose from {choices}."
+        raise ValueError(msg)
+    config["tb"] = mode if config["show_traceback"] else "no"
+    config["show_traceback"] = config["tb"] != "no"
     config["show_capture"] = convert_to_enum(config["show_capture"], ShowCapture)
     config["log_cli_level"] = _parse_log_level(
         config["log_cli_level"], option_name="log_cli_level"
@@ -168,6 +178,7 @@ def pytask_post_parse(config: dict[str, Any]) -> None:
     ExecutionReport.editor_url_scheme = config["editor_url_scheme"]
     ExecutionReport.show_capture = config["show_capture"]
     ExecutionReport.show_locals = config["show_locals"]
+    ExecutionReport.tb = config["tb"]
 
     config["pm"].register(LoggingManager.from_config(config), "loggingmanager")
 
@@ -175,6 +186,9 @@ def pytask_post_parse(config: dict[str, Any]) -> None:
 @hookimpl
 def pytask_log_session_header(session: Session) -> None:
     """Log the header of a pytask session."""
+    ExecutionReport.compact = terminal.compact(session)
+    if ExecutionReport.compact:
+        return
     console.rule("Start pytask session", style="default")
     console.print(
         f"Platform: {sys.platform} -- Python {platform.python_version()}, "
@@ -212,10 +226,15 @@ def _format_plugin_names_and_versions(
 
 @hookimpl
 def pytask_log_session_footer(
+    session: Session,
     duration: float,
     outcome: CollectionOutcome | TaskOutcome,
 ) -> None:
     """Format the footer of the log message."""
+    if terminal.compact(session) and isinstance(outcome, TaskOutcome):
+        counts = Counter(report.outcome for report in session.execution_reports)
+        console.print(terminal.line(terminal.summary(counts), f"{duration:.2f}s"))
+        return
     formatted_duration = _format_duration(duration)
     message = Text(
         f"{outcome.description} in {formatted_duration}", style=outcome.style
@@ -230,6 +249,8 @@ def pytask_unconfigure() -> None:
     ExecutionReport.editor_url_scheme = "file"
     ExecutionReport.show_capture = ShowCapture.ALL
     ExecutionReport.show_locals = False
+    ExecutionReport.compact = False
+    ExecutionReport.tb = "auto"
 
 
 _TIME_UNITS: list[_TimeUnit] = [
