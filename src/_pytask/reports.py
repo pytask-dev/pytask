@@ -117,10 +117,6 @@ class ExecutionReport:
     def __rich_console__(
         self, console: Console, console_options: ConsoleOptions
     ) -> RenderResult:
-        yield from self.render_failure(console)
-
-    def render_failure(self, console: Console, position: str = "") -> RenderResult:
-        """Render a failure with an optional position in the final report."""
         task_name = format_task_name(
             task=self.task, editor_url_scheme=self.editor_url_scheme
         )
@@ -129,7 +125,7 @@ class ExecutionReport:
         traceback = Traceback(self.exc_info)
 
         if self.compact:
-            yield Text.assemble(("✗  ", "bold red"), (position, "dim"), task_name)
+            yield Text.assemble(("✗  ", "bold red"), task_name)
         else:
             yield Rule(text, style=self.outcome.style)
         yield ""

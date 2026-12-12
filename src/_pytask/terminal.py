@@ -127,14 +127,11 @@ def task_row(
 
 def print_failures(failures: list[ExecutionReport], *, show_traceback: bool) -> None:
     """Keep the compact index in the same order as the detailed reports."""
-    total = len(failures)
     if show_traceback:
-        for index, report in enumerate(failures, 1):
-            position = f"{index}/{total}  " if total > 1 else ""
-            for part in report.render_failure(console, position):
-                console.print(part, markup=False, highlight=False)
+        for report in failures:
+            console.print(report, markup=False, highlight=False)
 
-    if total <= 1:
+    if len(failures) <= 1:
         return
     names = [format_task_name(r.task, r.editor_url_scheme) for r in failures]
     short = [name.plain.partition("::")[2] or name.plain for name in names]
