@@ -108,10 +108,12 @@ def test_failure_index(tmp_path, runner, monkeypatch, show_traceback):
         "✗ task_b.py::task_fit KeyError",
         "✗ task_check TypeError",
     }
+    headings = [line for line in lines[:-4] if line.startswith("✗ ") and "::" in line]
     if show_traceback:
-        for i, row in enumerate(index, 1):
-            heading = next(line for line in lines if line.startswith(f"✗ {i}/3 "))
+        assert len(headings) == len(index)
+        for heading, row in zip(headings, index, strict=True):
+            assert heading.startswith("✗ task_")
             assert heading.endswith(row.split()[1])
     else:
         assert "Traceback" not in result.output
-        assert "1/3" not in result.output
+        assert not headings
