@@ -202,8 +202,7 @@ def not_expr(s: Scanner) -> ast.expr:
         else:
             ret = name
         return ret
-    s.reject((TokenType.NOT, TokenType.LPAREN, TokenType.IDENT))
-    return None  # ty: ignore[invalid-return-type]  # Unreachable: reject() raises
+    return s.reject((TokenType.NOT, TokenType.LPAREN, TokenType.IDENT))
 
 
 BUILTIN_MATCHERS = {"True": True, "False": False, "None": None}

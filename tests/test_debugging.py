@@ -332,7 +332,8 @@ def test_pdb_set_trace_kwargs(tmp_path):
 
     child = pexpect.spawn(f"pytask {tmp_path.as_posix()}")
     child.expect("== my_header ==")
-    assert "PDB set_trace" not in child.before.decode()  # type: ignore[union-attr]
+    assert isinstance(child.before, bytes)
+    assert "PDB set_trace" not in child.before.decode()
     child.expect("Pdb")
     child.sendline("c")
     rest = child.read().decode("utf-8")
@@ -494,9 +495,10 @@ def test_pdb_with_injected_do_debug(tmp_path):
     child.expect(r"\(Pdb\)")
     child.sendline("c")
     child.expect("LEAVING RECURSIVE DEBUGGER")
-    assert b"PDB continue" not in child.before  # type: ignore[operator]
+    assert isinstance(child.before, bytes)
+    assert b"PDB continue" not in child.before
     # No extra newline.
-    output = _escape_ansi(child.before.decode()).replace("\n\r", "\r\n")  # type: ignore[union-attr]
+    output = _escape_ansi(child.before.decode()).replace("\n\r", "\r\n")
     assert output.endswith("c\r\nprint_from_foo\r\n")
 
     # set_debug should not raise outcomes. Exit, if used recursively.
