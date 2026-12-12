@@ -1,0 +1,62 @@
+<div class="pytask-replay" style="--rows: 38">
+<pre class="transcript">$ pytask markers
+┏━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┳━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓
+┃ Marker                           ┃ Description                               ┃
+┡━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━╇━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┩
+│ pytask.mark.filterwarnings       │ Add a filter for a warning to a task.     │
+│                                  │                                           │
+│ pytask.mark.persist              │ Prevent execution of a task if all        │
+│                                  │ products exist and even if something has  │
+│                                  │ changed (dependencies, source file,       │
+│                                  │ products). This decorator might be useful │
+│                                  │ for expensive tasks where only the        │
+│                                  │ formatting of the file has changed. The   │
+│                                  │ state of the files which have changed     │
+│                                  │ will also be remembered and another run   │
+│                                  │ will skip the task with success.          │
+│                                  │                                           │
+│ pytask.mark.skip                 │ Skip a task and all its dependent tasks.  │
+│                                  │                                           │
+│ pytask.mark.skip_ancestor_failed │ Internal decorator applied to tasks if    │
+│                                  │ any of its preceding tasks failed.        │
+│                                  │                                           │
+│ pytask.mark.skip_unchanged       │ Internal decorator applied to tasks which │
+│                                  │ have already been executed and have not   │
+│                                  │ been changed.                             │
+│                                  │                                           │
+│ pytask.mark.skipif               │ Skip a task and all its dependent tasks   │
+│                                  │ if a condition is met.                    │
+│                                  │                                           │
+│ pytask.mark.task                 │ Mark a function as a task regardless of   │
+│                                  │ its name. Or mark tasks which are         │
+│                                  │ repeated in a loop. See this tutorial for │
+│                                  │ more information: https://bit.ly/3DWrXS3. │
+│                                  │                                           │
+│ pytask.mark.try_first            │ Try to execute a task a early as          │
+│                                  │ possible.                                 │
+│                                  │                                           │
+│ pytask.mark.try_last             │ Try to execute a task a late as possible. │
+└──────────────────────────────────┴───────────────────────────────────────────┘</pre>
+<template>
+<pre>$ pytask markers</pre>
+<pre>$ pytask markers
+┏━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┳━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓
+┃ Marker                           ┃ Description                               ┃
+┡━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━╇━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┩
+│ pytask.mark.filterwarnings       │ Add a filter for a warning to a task.     │
+│                                  │                                           │
+│ pytask.mark.persist              │ Prevent execution of a task if all        │
+│                                  │ products exist and even if something has  │
+│                                  │ changed (dependencies, source file,       │
+│                                  │ products). This decorator might be useful │
+│                                  │ for expensive tasks where only the        │
+│                                  │ formatting of the file has changed. The   │
+│                                  │ state of the files which have changed     │
+│                                  │ will also be remembered and another run   │
+│                                  │ will skip the task with success.          │
+│                                  │                                           │
+│ pytask.mark.skip                 │ Skip a task and all its dependent tasks.  │
+│                                  │                                           │
+│ pytask.mark.skip_ancestor_failed │ Internal decorator applied to tasks if    │</pre>
+</template>
+</div>

@@ -1,0 +1,57 @@
+<div class="pytask-replay" style="--rows: 35">
+<pre class="transcript">$ pytask --log-cli --log-cli-level=INFO --show-capture=log --verbose 0
+───────────────────────────── Start pytask session ─────────────────────────────
+Platform: linux -- Python 3.13.0, pytask 0.7.0, pluggy 1.6.0
+Root: <span class="fg-magenta">/home/example/</span><span class="fg-brightmagenta">my_project</span>
+Configuration: <span class="fg-magenta">/home/example/my_project/</span><span class="fg-brightmagenta">pyproject.toml</span>
+Plugins: parallel-<span class="fg-cyan">0.5</span>.<span class="fg-cyan">5</span>
+Collected 2 tasks.
+
+WARNING  task_logging:task_logging.py:13 publishing report is about to fail
+<span class="fg-af0000">F</span>INFO     task_logging:task_logging.py:9 preparing report.txt
+<span class="fg-00875f">.</span>
+<span class="fg-af0000">─────────────────────────────────── Failures ───────────────────────────────────</span>
+
+<span class="fg-af0000">─────────────── Task task_logging.py::task_publish_report failed ───────────────</span>
+
+<span class="fg-red">╭───────────────────── Traceback (most recent call last) ──────────────────────╮</span>
+<span class="fg-red">│</span> <span class="fg-brightblack">/home/example/my_project/</span>task_logging.py:16 in task_publish_report           <span class="fg-red">│</span>
+<span class="fg-red">│</span>                                                                              <span class="fg-red">│</span>
+<span class="fg-red">│</span>   <span class="fg-brightblack">13 │   </span>logger.warning(<span class="fg-brown">&quot;publishing report is about to fail&quot;</span>)                <span class="fg-red">│</span>
+<span class="fg-red">│</span>   <span class="fg-brightblack">14 │   </span><span class="fg-brightcyan">print</span>(<span class="fg-brown">&quot;stdout from publish&quot;</span>)                                        <span class="fg-red">│</span>
+<span class="fg-red">│</span>   <span class="fg-brightblack">15 │   </span>sys.stderr.write(<span class="fg-brown">&quot;stderr from publish\n&quot;</span>)                           <span class="fg-red">│</span>
+<span class="fg-red">│</span> <span class="fg-red">❱ </span>16 <span class="fg-brightblack">│   </span><span class="fg-brightblue">raise</span> <span class="fg-brightcyan">RuntimeError</span>(<span class="fg-brown">&quot;simulated publish failure&quot;</span>)                     <span class="fg-red">│</span>
+<span class="fg-red">│</span>   <span class="fg-brightblack">17 </span>                                                                        <span class="fg-red">│</span>
+<span class="fg-red">╰──────────────────────────────────────────────────────────────────────────────╯</span>
+<span class="fg-brightred">RuntimeError: </span>simulated publish failure
+
+─────────────────────────── Captured log during call ───────────────────────────
+WARNING  task_logging:task_logging.py:<span class="fg-cyan">13</span> publishing report is about to fail
+<span class="fg-brightblack">────────────────────────────────────────────────────────────────────────────────</span>
+<span class="fg-af0000">╭───────────</span><span class="fg-eeeeee"> Summary </span><span class="fg-af0000">───────────╮</span>
+<span class="fg-af0000">│</span> <span class="fg-eeeeee"> 2  Collected tasks          </span> <span class="fg-af0000">│</span>
+<span class="fg-af0000">│</span> <span class="fg-eeeeee"> 1  Succeeded        (50.0%) </span> <span class="fg-af0000">│</span>
+<span class="fg-af0000">│</span> <span class="fg-eeeeee"> 1  Failed           (50.0%) </span> <span class="fg-af0000">│</span>
+<span class="fg-af0000">╰───────────────────────────────╯</span>
+<span class="fg-af0000">──────────────────────────── Failed in 0.05 seconds ────────────────────────────</span></pre>
+<template>
+<pre>$ pytask --log-cli --log-cli-level=INFO --show-capture=log --verbose 0</pre>
+<pre>$ pytask --log-cli --log-cli-level=INFO --show-capture=log --verbose 0
+───────────────────────────── Start pytask session ─────────────────────────────
+Platform: linux -- Python 3.13.0, pytask 0.7.0, pluggy 1.6.0
+Root: <span class="fg-magenta">/home/example/</span><span class="fg-brightmagenta">my_project</span>
+Configuration: <span class="fg-magenta">/home/example/my_project/</span><span class="fg-brightmagenta">pyproject.toml</span>
+Plugins: parallel-<span class="fg-cyan">0.5</span>.<span class="fg-cyan">5</span>
+Collected 2 tasks.
+
+WARNING  task_logging:task_logging.py:13 publishing report is about to fail
+<span class="fg-af0000">F</span>INFO     task_logging:task_logging.py:9 preparing report.txt
+<span class="fg-00875f">.</span>
+<span class="fg-af0000">─────────────────────────────────── Failures ───────────────────────────────────</span>
+
+<span class="fg-af0000">─────────────── Task task_logging.py::task_publish_report failed ───────────────</span>
+
+<span class="fg-red">╭───────────────────── Traceback (most recent call last) ──────────────────────╮</span>
+<span class="fg-red">│</span> <span class="fg-brightblack">/home/example/my_project/</span>task_logging.py:16 in task_publish_report           <span class="fg-red">│</span></pre>
+</template>
+</div>

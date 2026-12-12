@@ -4,7 +4,7 @@
     background: #14181f;
     color: #e6ebf0;
     border-radius: .45rem;
-    padding: 1.1em 1.2em;
+    padding: 1.7em 1.2em 1.1em;
     container-type: inline-size;
 }
 .md-typeset .pytask-replay pre {
@@ -20,7 +20,7 @@
 .pytask-replay pre[hidden] { display: none; }
 .pytask-replay button {
     position: absolute;
-    top: .7em;
+    top: .3em;
     right: 1em;
     padding: .25em .6em;
     color: #65d8ca;
@@ -34,3 +34,9 @@
 .pytask-replay .fg-brightblack { color: #a4afbf; }
 .pytask-replay .fg-brightblue { color: #b6a1fa; }
 .pytask-replay .fg-brown { color: #f0bf74; }
+.pytask-replay .fg-00875f { color: #80d49a; }
+.pytask-replay .fg-ffaf5f, .pytask-replay .fg-d75f00 { color: #f0bf74; }
+.pytask-replay .fg-5f5f5f { color: #a4afbf; }
+.pytask-replay .fg-af0000, .pytask-replay .fg-ff0000 { color: #ff858d; }
+.pytask-replay .fg-blue { color: #8ebfff; }
+.pytask-replay .fg-magenta, .pytask-replay .fg-brightmagenta { color: #d7adff; }

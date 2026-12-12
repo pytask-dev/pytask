@@ -30,7 +30,7 @@ check: lint typing test
 
 # Regenerate tutorial recordings on Linux or macOS with a pseudo-terminal.
 terminal-recordings:
-    uv run --isolated --no-default-groups --with pexpect --with pyte==0.8.2 --with pandas --with matplotlib --with pytask-parallel==0.5.5 python scripts/generate_terminal_recordings.py
+    uv run --isolated --no-default-groups --with pexpect --with pyte==0.8.2 --with "pandas>=3" --with matplotlib --with pillow --with pytask-parallel==0.5.5 python scripts/generate_terminal_recordings.py
 
 # Build documentation
 docs *FLAGS:

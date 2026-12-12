@@ -82,7 +82,7 @@ You can also use a dictionary to group multiple dependencies or products.
 Finally, execute your newly defined tasks with pytask. Assuming your scripts lie in the
 current directory of your terminal or a subsequent directory, run the following.
 
---8<-- "docs/source/_static/md/migrating-from-scripts-to-pytask.md"
+--8<-- "docs/source/_static/md/migrating-from-scripts-to-pytask.html"
 
 Otherwise, pass the paths explicitly to the pytask executable.
 

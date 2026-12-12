@@ -1,0 +1,37 @@
+<div class="pytask-replay" style="--rows: 24">
+<pre class="transcript">$ pytask --pdb
+<span class="fg-cyan">pytask</span><span class="fg-brightblack"> 0.7.0 · my_project</span>                                                 <span class="fg-brightblack">1 task</span>
+
+
+&gt;&gt;&gt;&gt;&gt;&gt;&gt;&gt;&gt;&gt;&gt;&gt;&gt;&gt;&gt;&gt;&gt;&gt;&gt;&gt;&gt;&gt;&gt;&gt;&gt;&gt;&gt;&gt;&gt;&gt;&gt;&gt;&gt;&gt; Traceback &gt;&gt;&gt;&gt;&gt;&gt;&gt;&gt;&gt;&gt;&gt;&gt;&gt;&gt;&gt;&gt;&gt;&gt;&gt;&gt;&gt;&gt;&gt;&gt;&gt;&gt;&gt;&gt;&gt;&gt;&gt;&gt;&gt;&gt;&gt;
+<span class="fg-red">╭───────────────────── Traceback (most recent call last) ──────────────────────╮</span>
+<span class="fg-red">│</span> <span class="fg-brightblack">/home/example/my_project/src/my_project/</span>task_data_preparation.py:15 in       <span class="fg-red">│</span>
+<span class="fg-red">│</span> task_create_random_data                                                      <span class="fg-red">│</span>
+<span class="fg-red">│</span>                                                                              <span class="fg-red">│</span>
+<span class="fg-red">│</span>   <span class="fg-brightblack">12 │   </span>path: Annotated[Path, Product] = BLD / <span class="fg-brown">&quot;data.pkl&quot;</span>,  <span class="fg-brightblack"># (1)!</span>          <span class="fg-red">│</span>
+<span class="fg-red">│</span>   <span class="fg-brightblack">13 </span>) -&gt; <span class="fg-brightblue">None</span>:                                                              <span class="fg-red">│</span>
+<span class="fg-red">│</span>   <span class="fg-brightblack">14 │   </span>rng = np.random.default_rng(<span class="fg-brightblue">0</span>)                                      <span class="fg-red">│</span>
+<span class="fg-red">│</span> <span class="fg-red">❱ </span>15 <span class="fg-brightblack">│   </span>beta = <span class="fg-brightblue">2</span> / <span class="fg-brightblue">0</span>                                                        <span class="fg-red">│</span>
+<span class="fg-red">│</span>   <span class="fg-brightblack">16 │   </span>                                                                    <span class="fg-red">│</span>
+<span class="fg-red">│</span>   <span class="fg-brightblack">17 │   </span>x = rng.normal(loc=<span class="fg-brightblue">5</span>, scale=<span class="fg-brightblue">10</span>, size=<span class="fg-brightblue">1_000</span>)                         <span class="fg-red">│</span>
+<span class="fg-red">│</span>   <span class="fg-brightblack">18 │   </span>epsilon = rng.standard_normal(<span class="fg-brightblue">1_000</span>)                                <span class="fg-red">│</span>
+<span class="fg-red">╰──────────────────────────────────────────────────────────────────────────────╯</span>
+<span class="fg-brightred">ZeroDivisionError: </span>division by zero
+
+&gt;&gt;&gt;&gt;&gt;&gt;&gt;&gt;&gt;&gt;&gt;&gt;&gt;&gt;&gt;&gt;&gt;&gt; PDB post_mortem (IO-capturing turned off) &gt;&gt;&gt;&gt;&gt;&gt;&gt;&gt;&gt;&gt;&gt;&gt;&gt;&gt;&gt;&gt;&gt;&gt;&gt;
+&gt; /home/example/my_project/src/my_project/task_data_preparation.py(15)task_creat
+e_random_data()
+-&gt; beta = 2 / 0
+(Pdb)</pre>
+<template>
+<pre>$ pytask --pdb</pre>
+<pre>$ pytask --pdb
+<span class="fg-cyan">pytask</span><span class="fg-brightblack"> 0.7.0 · my_project</span>                                                 <span class="fg-brightblack">1 task</span>
+
+<span class="fg-brightblack">task_data_preparation.py</span>
+<span class="fg-cyan">⠋</span>  task_create_random_data                                                 <span class="fg-brightblack">0.00s</span>
+
+<span class="fg-cyan">━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━</span> <span class="fg-brightblack">0/1  0.00s</span>
+<span class="fg-cyan">1 running</span></pre>
+</template>
+</div>
