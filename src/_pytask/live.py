@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from dataclasses import dataclass
 from dataclasses import field
+from time import perf_counter
 from typing import TYPE_CHECKING
 from typing import Any
 from typing import NamedTuple
@@ -17,6 +19,7 @@ from rich.style import Style
 from rich.table import Table
 from rich.text import Text
 
+from _pytask import terminal
 from _pytask.console import console
 from _pytask.console import format_task_name
 from _pytask.logging_utils import TaskExecutionStatus
@@ -87,6 +90,7 @@ def pytask_execute(session: Session) -> Generator[None, None, None]:
         live_execution = session.config["pm"].get_plugin("live_execution")
         if live_execution:
             live_execution.n_tasks = len(session.tasks)
+            live_execution.compact = terminal.compact(session)
     return (yield)
 
 
@@ -172,12 +176,14 @@ class LiveManager:
 class _TaskEntry:
     task: PTask
     status: TaskExecutionStatus
+    started: float = field(default_factory=perf_counter)
 
 
 class _ReportEntry(NamedTuple):
     name: str
     outcome: TaskOutcome
     task: PTask
+    duration: float
 
 
 @dataclass(eq=False, kw_only=True)
@@ -191,6 +197,8 @@ class LiveExecution:
     initial_status: TaskExecutionStatus = TaskExecutionStatus.RUNNING
     sort_final_table: bool = False
     render_immediately: bool = True
+    compact: bool = False
+    started: float = field(default_factory=perf_counter)
     n_tasks: int | str = "x"
     _reports: list[_ReportEntry] = field(default_factory=list)
     _running_tasks: dict[str, _TaskEntry] = field(default_factory=dict)
@@ -198,6 +206,7 @@ class LiveExecution:
     @hookimpl(wrapper=True)
     def pytask_execute_build(self) -> Generator[None, None, None]:
         """Wrap the execution with the live manager and yield a table at the end."""
+        self.started = perf_counter()
         self.live_manager.start()
         try:
             return (yield)
@@ -208,6 +217,8 @@ class LiveExecution:
             )
             if table is not None:
                 console.print(table)
+                if self.compact:
+                    console.print()
 
     @hookimpl(tryfirst=True)
     def pytask_execute_task_log_start(self, task: PTask) -> bool:
@@ -259,6 +270,9 @@ class LiveExecution:
         if sort_table:
             relevant_reports.sort(key=lambda report: report.name)
 
+        if self.compact:
+            return self._compact_table(relevant_reports, add_caption)
+
         table: Table | None
         if add_caption:
             table = Table(
@@ -293,6 +307,53 @@ class LiveExecution:
             return None
         return table
 
+    def _compact_table(self, reports: list[_ReportEntry], live: bool) -> Table | None:
+        table = Table.grid(expand=True, padding=(0, 1))
+        table.add_column(ratio=1, overflow="fold")
+        table.add_column(no_wrap=True, justify="right")
+        previous = ""
+        for report in reports:
+            marker = {
+                TaskOutcome.SUCCESS: ("✓", "green"),
+                TaskOutcome.FAIL: ("✗", "bold red"),
+                TaskOutcome.WOULD_BE_EXECUTED: (">", "cyan"),
+            }[report.outcome]
+            previous = terminal.task_row(
+                table,
+                format_task_name(report.task, self.editor_url_scheme),
+                previous,
+                marker,
+                report.duration,
+            )
+        now = perf_counter()
+        running = 0
+        for entry in self._running_tasks.values():
+            active = entry.status == TaskExecutionStatus.RUNNING
+            running += active
+            previous = terminal.task_row(
+                table,
+                format_task_name(entry.task, self.editor_url_scheme),
+                previous,
+                ("⠋", "cyan") if active else ("·", "dim"),
+                now - entry.started,
+            )
+        if live and isinstance(self.n_tasks, int):
+            grid = Table.grid(expand=True)
+            if table.rows:
+                grid.add_row(table)
+                grid.add_row()
+            grid.add_row(
+                terminal.progress(
+                    Counter(r.outcome for r in self._reports),
+                    self.n_tasks,
+                    running,
+                    len(self._running_tasks) - running,
+                    now - self.started,
+                )
+            )
+            return grid
+        return table if table.rows else None
+
     def _update_table(
         self,
         reduce_table: bool = True,
@@ -315,18 +376,29 @@ class LiveExecution:
 
     def update_task(self, signature: str, status: TaskExecutionStatus) -> None:
         """Update the status of a running task."""
-        self._running_tasks[signature].status = status
+        entry = self._running_tasks[signature]
+        if status != entry.status:
+            entry.started = perf_counter()
+        entry.status = status
         if self.render_immediately:
             self._update_table()
 
     def update_report(self, new_report: ExecutionReport) -> None:
         """Update the status of a running task by adding its report."""
-        self._running_tasks.pop(new_report.task.signature)
+        entry = self._running_tasks.pop(new_report.task.signature)
+        duration = perf_counter() - entry.started
+        if (
+            new_report.outcome == TaskOutcome.SUCCESS
+            and "duration" in new_report.task.attributes
+        ):
+            start, end = new_report.task.attributes["duration"]
+            duration = end - start
         self._reports.append(
             _ReportEntry(
                 name=new_report.task.name,
                 outcome=new_report.outcome,
                 task=new_report.task,
+                duration=duration,
             )
         )
         if self.render_immediately:
