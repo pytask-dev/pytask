@@ -52,13 +52,9 @@ If you are just getting started, `INFO` and `WARNING` are usually the most usefu
 levels.
 
 Here is what this looks like with live logging enabled and failure output restricted to
-captured logs:
+captured logs. Use `--verbose 0` to hide the task table and focus on the log messages.
 
-```console
-$ pytask --log-cli --log-cli-level=INFO --show-capture=log
-```
-
---8<-- "docs/source/_static/md/logging-live.md"
+--8<-- "docs/source/_static/md/logging-live.html"
 
 ## Show captured logs for failing tasks
 

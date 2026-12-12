@@ -1,0 +1,35 @@
+<div class="pytask-replay" style="--rows: 20">
+<pre class="transcript">$ pytask --verbose 2
+───────────────────────────── Start pytask session ─────────────────────────────
+Platform: linux -- Python 3.13.0, pytask 0.7.0, pluggy 1.6.0
+Root: <span class="fg-magenta">/home/example/</span><span class="fg-brightmagenta">my_project</span>
+Configuration: <span class="fg-magenta">/home/example/my_project/</span><span class="fg-brightmagenta">pyproject.toml</span>
+Plugins: parallel-<span class="fg-cyan">0.5</span>.<span class="fg-cyan">5</span>
+Collected 1 task.
+
+╭───────────────────────────────────────┬─────────╮
+│ Task                                  │ Outcome │
+├───────────────────────────────────────┼─────────┤
+│ <span class="fg-brightblack">task_persist.py::</span>task_make_input_bold │ <span class="fg-00875f">s      </span> │
+╰───────────────────────────────────────┴─────────╯
+
+<span class="fg-brightblack">────────────────────────────────────────────────────────────────────────────────</span>
+<span class="fg-00875f">╭────────────────</span><span class="fg-eeeeee"> Summary </span><span class="fg-00875f">─────────────────╮</span>
+<span class="fg-00875f">│</span> <span class="fg-eeeeee"> 1  Collected task                      </span> <span class="fg-00875f">│</span>
+<span class="fg-00875f">│</span> <span class="fg-eeeeee"> 1  Skipped because unchanged  (100.0%) </span> <span class="fg-00875f">│</span>
+<span class="fg-00875f">╰──────────────────────────────────────────╯</span>
+<span class="fg-00875f">────────────────────────── Succeeded in 0.01 seconds ───────────────────────────</span></pre>
+<template>
+<pre>$ pytask --verbose 2</pre>
+<pre>$ pytask --verbose 2
+───────────────────────────── Start pytask session ─────────────────────────────
+Platform: linux -- Python 3.13.0, pytask 0.7.0, pluggy 1.6.0
+Root: <span class="fg-magenta">/home/example/</span><span class="fg-brightmagenta">my_project</span>
+Configuration: <span class="fg-magenta">/home/example/my_project/</span><span class="fg-brightmagenta">pyproject.toml</span>
+Plugins: parallel-<span class="fg-cyan">0.5</span>.<span class="fg-cyan">5</span>
+Collected 1 task.
+
+╭───────────────────────────────────────┬─────────╮
+│ Task                                  │ Outcome │</pre>
+</template>
+</div>

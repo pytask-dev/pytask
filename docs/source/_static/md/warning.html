@@ -1,0 +1,39 @@
+<div class="pytask-replay" style="--rows: 26">
+<pre class="transcript">$ pytask
+<span class="fg-cyan">pytask</span><span class="fg-brightblack"> 0.7.0 · my_project</span>                                                 <span class="fg-brightblack">1 task</span>
+
+<span class="fg-brightblack">task_example.py</span>
+<span class="fg-green">✓  </span>task_warning                                                            <span class="fg-brightblack">0.03s</span>
+
+<span class="fg-green">1 succeeded</span><span class="fg-brightblack">                                                               </span> <span class="fg-brightblack">0.04s</span>
+<span class="fg-ffaf5f">╭──────────────────────────────────</span><span class="fg-eeeeee"> Warnings </span><span class="fg-ffaf5f">──────────────────────────────────╮</span>
+<span class="fg-ffaf5f">│ task_example.py::task_warning                                                │</span>
+<span class="fg-ffaf5f">│     /home/example/my_project/task_example.py:11: ChainedAssignmentError: A   │</span>
+<span class="fg-ffaf5f">│     value is being set on a copy of a DataFrame or Series through chained    │</span>
+<span class="fg-ffaf5f">│     assignment.                                                              │</span>
+<span class="fg-ffaf5f">│     Such chained assignment never works to update the original DataFrame or  │</span>
+<span class="fg-ffaf5f">│     Series, because the intermediate object on which we are setting values   │</span>
+<span class="fg-ffaf5f">│     always behaves as a copy (due to Copy-on-Write).                         │</span>
+<span class="fg-ffaf5f">│                                                                              │</span>
+<span class="fg-ffaf5f">│     Try using &#x27;.loc = value&#x27; instead, to perform the assignment in a single  │</span>
+<span class="fg-ffaf5f">│     step.                                                                    │</span>
+<span class="fg-ffaf5f">│                                                                              │</span>
+<span class="fg-ffaf5f">│     See the documentation for a more detailed explanation:                   │</span>
+<span class="fg-ffaf5f">│     https://pandas.pydata.org/docs/dev/user_guide/migration.html#chained-ass │</span>
+<span class="fg-ffaf5f">│     ignment                                                                  │</span>
+<span class="fg-ffaf5f">│       df[df[&quot;a&quot;] &lt; 5][&quot;b&quot;] = 1                                               │</span>
+<span class="fg-ffaf5f">│                                                                              │</span>
+<span class="fg-ffaf5f">│ </span><span class="fg-red">♥</span><span class="fg-ffaf5f"> https://pytask-dev.rtfd.io/en/stable/how_to_guides/capture_warnings.html   │</span>
+<span class="fg-ffaf5f">╰──────────────────────────────────────────────────────────────────────────────╯</span></pre>
+<template>
+<pre>$ pytask</pre>
+<pre>$ pytask
+<span class="fg-cyan">pytask</span><span class="fg-brightblack"> 0.7.0 · my_project</span>                                                 <span class="fg-brightblack">1 task</span>
+
+<span class="fg-brightblack">task_example.py</span>
+<span class="fg-cyan">⠴</span>  task_warning                                                            <span class="fg-brightblack">0.00s</span>
+
+<span class="fg-cyan">━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━</span> <span class="fg-brightblack">0/1  0.00s</span>
+<span class="fg-cyan">1 running</span></pre>
+</template>
+</div>

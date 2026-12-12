@@ -1,0 +1,44 @@
+<div class="pytask-replay" style="--rows: 26">
+<pre class="transcript">$ pytask --explain
+<span class="fg-cyan">pytask</span><span class="fg-brightblack"> 0.7.0 · my_project</span>                                                <span class="fg-brightblack">3 tasks</span>
+
+<span class="fg-brightblack">task_data.py</span>
+<span class="fg-cyan">&gt;  </span>task_analyze                                                            <span class="fg-brightblack">0.00s</span>
+<span class="fg-cyan">&gt;  </span>task_create_data                                                        <span class="fg-brightblack">0.01s</span>
+
+
+<span class="fg-blue">───────────────────────────────── Explanation ──────────────────────────────────</span>
+
+<span class="fg-00875f">─── Tasks that would be executed</span> <span class="fg-00875f">───────────────────────────────────────────────</span>
+
+<span class="fg-brightblack">task_data.py::</span>task_create_data
+  • task_data.py::task_create_data: Not in database (first run or database
+cleared)
+  • my_project/data.txt: Missing
+
+<span class="fg-brightblack">task_data.py::</span>task_analyze
+  • Preceding task_data.py::task_create_data would be executed
+
+<span class="fg-ffaf5f">─── Skipped tasks</span> <span class="fg-ffaf5f">──────────────────────────────────────────────────────────────</span>
+
+<span class="fg-brightblack">task_data.py::</span>task_plot
+  • Skipped by marker
+
+<span class="fg-brown">1 skipped</span><span class="fg-brightblack"> · </span><span class="fg-cyan">2 would run</span><span class="fg-brightblack">                                                   </span> <span class="fg-brightblack">0.02s</span></pre>
+<template>
+<pre>$ pytask --explain</pre>
+<pre>$ pytask --explain
+<span class="fg-cyan">pytask</span><span class="fg-brightblack"> 0.7.0 · my_project</span>                                                <span class="fg-brightblack">3 tasks</span>
+
+<span class="fg-brightblack">task_data.py</span>
+<span class="fg-cyan">&gt;  </span>task_analyze                                                            <span class="fg-brightblack">0.00s</span>
+<span class="fg-cyan">&gt;  </span>task_create_data                                                        <span class="fg-brightblack">0.01s</span>
+
+
+<span class="fg-blue">───────────────────────────────── Explanation ──────────────────────────────────</span>
+
+<span class="fg-00875f">─── Tasks that would be executed</span> <span class="fg-00875f">───────────────────────────────────────────────</span>
+
+<span class="fg-brightblack">task_data.py::</span>task_create_data</pre>
+</template>
+</div>

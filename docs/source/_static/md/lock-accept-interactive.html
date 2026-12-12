@@ -1,0 +1,32 @@
+<div class="pytask-replay" style="--rows: 12">
+<pre class="transcript">$ pytask lock accept -k train
+───────────────────────────── Start pytask session ─────────────────────────────
+Platform: linux -- Python 3.13.0, pytask 0.7.0, pluggy 1.6.0
+Root: <span class="fg-magenta">/home/example/</span><span class="fg-brightmagenta">my_project</span>
+Configuration: <span class="fg-magenta">/home/example/my_project/</span><span class="fg-brightmagenta">pyproject.toml</span>
+Plugins: parallel-<span class="fg-cyan">0.5</span>.<span class="fg-cyan">5</span>
+Collected 2 tasks.
+Accept recorded state for task_train.py::task_evaluate? [y/N]: y
+Accept recorded state for task_train.py::task_train? [y/N]: n
+Accept recorded state for task_train.py::task_evaluate.
+
+────────────────────────────────────────────────────────────────────────────────</pre>
+<template>
+<pre>$ pytask lock accept -k train</pre>
+<pre>$ pytask lock accept -k train
+───────────────────────────── Start pytask session ─────────────────────────────
+Platform: linux -- Python 3.13.0, pytask 0.7.0, pluggy 1.6.0
+Root: <span class="fg-magenta">/home/example/</span><span class="fg-brightmagenta">my_project</span>
+Configuration: <span class="fg-magenta">/home/example/my_project/</span><span class="fg-brightmagenta">pyproject.toml</span>
+Plugins: parallel-<span class="fg-cyan">0.5</span>.<span class="fg-cyan">5</span>
+Collected 2 tasks.</pre>
+<pre>$ pytask lock accept -k train
+───────────────────────────── Start pytask session ─────────────────────────────
+Platform: linux -- Python 3.13.0, pytask 0.7.0, pluggy 1.6.0
+Root: <span class="fg-magenta">/home/example/</span><span class="fg-brightmagenta">my_project</span>
+Configuration: <span class="fg-magenta">/home/example/my_project/</span><span class="fg-brightmagenta">pyproject.toml</span>
+Plugins: parallel-<span class="fg-cyan">0.5</span>.<span class="fg-cyan">5</span>
+Collected 2 tasks.
+Accept recorded state for task_train.py::task_evaluate? [y/N]: y</pre>
+</template>
+</div>

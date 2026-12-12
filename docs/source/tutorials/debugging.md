@@ -9,7 +9,7 @@ Using [`pytask build --pdb`](../reference_guides/commands.md#pytask-build--pdb) 
 the post-mortem debugger. Whenever an exception is raised inside a task, the prompt will
 enter the debugger enabling you to find out the cause of the exception.
 
---8<-- "docs/source/_static/md/pdb.md"
+--8<-- "docs/source/_static/md/pdb.html"
 
 !!! tip
 
@@ -28,7 +28,7 @@ enter the debugger enabling you to find out the cause of the exception.
 If you want to enter the debugger at the start of every task, use
 [`pytask build --trace`](../reference_guides/commands.md#pytask-build--trace).
 
---8<-- "docs/source/_static/md/trace.md"
+--8<-- "docs/source/_static/md/trace.html"
 
 ## Tracebacks
 
@@ -36,7 +36,7 @@ You can enrich the display of tracebacks by showing local variables in each stac
 Just execute
 [`pytask build --show-locals`](../reference_guides/commands.md#pytask-build--show-locals).
 
---8<-- "docs/source/_static/md/show-locals.md"
+--8<-- "docs/source/_static/md/show-locals.html"
 
 ## Custom debugger
 
