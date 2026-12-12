@@ -1,0 +1,22 @@
+<div class="pytask-replay" style="--rows: 9">
+<pre class="transcript">$ pytask --trace
+<span class="fg-cyan">pytask</span><span class="fg-brightblack"> 0.7.0 · my_project</span>                                                 <span class="fg-brightblack">1 task</span>
+
+
+&gt;&gt;&gt;&gt;&gt;&gt;&gt;&gt;&gt;&gt;&gt;&gt;&gt;&gt;&gt;&gt;&gt;&gt;&gt;&gt; PDB runcall (IO-capturing turned off) &gt;&gt;&gt;&gt;&gt;&gt;&gt;&gt;&gt;&gt;&gt;&gt;&gt;&gt;&gt;&gt;&gt;&gt;&gt;&gt;&gt;
+&gt; /home/example/my_project/src/my_project/task_data_preparation.py(14)task_creat
+e_random_data()
+-&gt; rng = np.random.default_rng(0)
+(Pdb)</pre>
+<template>
+<pre>$ pytask --trace</pre>
+<pre>$ pytask --trace
+<span class="fg-cyan">pytask</span><span class="fg-brightblack"> 0.7.0 · my_project</span>                                                 <span class="fg-brightblack">1 task</span>
+
+<span class="fg-brightblack">task_data_preparation.py</span>
+<span class="fg-cyan">⠴</span>  task_create_random_data                                                 <span class="fg-brightblack">0.00s</span>
+
+<span class="fg-cyan">━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━</span> <span class="fg-brightblack">0/1  0.00s</span>
+<span class="fg-cyan">1 running</span></pre>
+</template>
+</div>

@@ -96,7 +96,7 @@ def task_hello_earth(path: Annotated[Path, Product] = Path("hello_earth.txt")):
 
 To execute the task, enter `pytask` on the command-line
 
-![image](https://github.com/pytask-dev/pytask/raw/main/docs/source/_static/images/readme.gif)
+![pytask runs task_hello_earth once and skips it on the unchanged rerun](https://github.com/pytask-dev/pytask/raw/main/docs/source/_static/images/readme.gif)
 
 # Documentation
 

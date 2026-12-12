@@ -40,7 +40,7 @@ def task_second():
 The execution yields (use [`-s`](../reference_guides/commands.md#pytask-build--s) to
 make the output visible in the terminal)
 
---8<-- "docs/source/_static/md/try-first.md"
+--8<-- "docs/source/_static/md/try-first.html"
 
 Replacing
 [`pytask.mark.try_first`](../reference_guides/api/marks.md#pytaskmarktry_first) with
@@ -61,4 +61,4 @@ def task_second():
 
 and
 
---8<-- "docs/source/_static/md/try-last.md"
+--8<-- "docs/source/_static/md/try-last.html"

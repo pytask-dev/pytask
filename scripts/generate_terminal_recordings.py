@@ -1,0 +1,437 @@
+"""Record the tutorial CLIs in a POSIX terminal. Run just terminal-recordings."""
+
+from __future__ import annotations
+
+import html
+import json
+import os
+import re
+import shutil
+import sys
+import time
+from itertools import groupby
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+import pexpect
+import pyte
+from matplotlib import get_data_path
+from PIL import Image
+from PIL import ImageDraw
+from PIL import ImageFont
+
+ROOT = Path(__file__).resolve().parents[1]
+DOCS = ROOT / "docs/source"
+EXAMPLES = ROOT / "docs_src/tutorials"
+GUIDES = EXAMPLES.parent / "how_to_guides"
+CASTS = ROOT / ".pytask/recordings"
+WIDTH, HEIGHT = 80, 48
+MIN_LINES = 4
+FRAME_LIMIT = 8
+SAMPLE_INTERVAL = 0.22
+
+
+def snippet(path: Path, marker: str, index: int = 1) -> str:
+    return (
+        path.read_text(encoding="utf-8").split(marker)[index].split("```")[0].lstrip()
+    )
+
+
+def prepare(project: Path, name: str) -> None:
+    project.mkdir()
+    (project / "pyproject.toml").write_text(
+        '[tool.pytask.ini_options]\neditor_url_scheme = "no_link"\n'
+    )
+    if name.startswith(("clean-", "collect", "lock-", "persist-")):
+        prepare_files(project, name)
+    elif name in {
+        "write-a-task",
+        "trace",
+        "pdb",
+        "show-locals",
+        "profiling-tasks",
+        "defining-dependencies-products",
+    }:
+        prepare_data(project, name)
+    elif name in {
+        "dry-run",
+        "explain",
+        "repeating-tasks",
+        "markers",
+        "help-page",
+        "parallel",
+    }:
+        prepare_commands(project, name)
+    else:
+        prepare_guide(project, name)
+
+
+def prepare_guide(project: Path, name: str) -> None:
+    guides = DOCS / "how_to_guides"
+    if name == "readme":
+        (project / "task_hello.py").write_text(
+            snippet(ROOT / "README.md", "```python\n# Content of task_hello.py.")
+        )
+    elif name.startswith("try-"):
+        source = guides / "how_to_influence_build_order.md"
+        (project / "task_example.py").write_text(
+            snippet(
+                source, 'py title="task_example.py"', 1 if name == "try-first" else 2
+            )
+        )
+    elif name == "logging-live":
+        (project / "task_logging.py").write_text(
+            snippet(guides / "logging.md", 'py title="task_logging.py"')
+        )
+    elif name == "warning":
+        shutil.copy(GUIDES / "capturing_warnings_1.py", project / "task_example.py")
+    elif name == "migrating-from-scripts-to-pytask":
+        (project / "data.csv").write_text("x,y\n1,2\n")
+        shutil.copy(
+            GUIDES / "migrating_from_scripts_to_pytask_4.py",
+            project / "task_data_management.py",
+        )
+    elif name == "capture":
+        tutorial = (DOCS / "tutorials/capturing_output.md").read_text(encoding="utf-8")
+        code = tutorial.split('```py title="task_capture.py"', 1)[1].split("```", 1)[0]
+        (project / "task_capture.py").write_text(code.lstrip())
+
+
+def prepare_files(project: Path, name: str) -> None:
+    if name.startswith("clean-"):
+        folder = project / "svgs/obsolete_folder"
+        folder.mkdir(parents=True)
+        (folder.parent / "keep.txt").touch()
+        for i in range(1, 4):
+            ((folder.parent if i == 1 else folder) / f"obsolete_file_{i}.md").touch()
+        (project / "task_example.py").write_text(
+            "from pathlib import Path\n"
+            "def task_example(path=Path('svgs/keep.txt')): pass\n"
+        )
+    elif name.startswith("collect"):
+        (project / "in.txt").touch()
+        shutil.copy(EXAMPLES / "collecting_tasks.py", project / "task_module.py")
+    elif name.startswith("lock-"):
+        task = project / "task_train.py"
+        task.write_text(
+            "from pathlib import Path\n"
+            'def task_train(produces=Path("model.txt")):\n'
+            '    produces.write_text("model")\n'
+            'def task_evaluate(depends_on=Path("model.txt"),'
+            ' produces=Path("score.txt")):\n'
+            '    produces.write_text("score")\n'
+        )
+        if name == "lock-clean":
+            run(project, "pytask", 0)
+            task.rename(project / "task_model.py")
+        else:
+            (project / "model.txt").write_text("model")
+            (project / "score.txt").write_text("score")
+    elif name.startswith("persist-"):
+        task = project / "task_persist.py"
+        shutil.copy(EXAMPLES / "making_tasks_persist.py", task)
+        (project / "input.md").write_text("Here is the text.")
+        if name != "persist-executed":
+            run(project, "pytask", 0)
+            task.write_text(task.read_text().replace(" + ", "+"))
+        if name == "persist-skipped":
+            run(project, "pytask", 0)
+
+
+def prepare_commands(project: Path, name: str) -> None:
+    if name == "repeating-tasks":
+        example = (
+            EXAMPLES / "repeating_tasks_with_different_inputs1_py310.py"
+        ).read_text()
+        (project / "task_repeating.py").write_text(
+            "import pandas as pd\nimport numpy as np\n"
+            + example.replace(
+                " ...",
+                "\n        rng = np.random.default_rng(seed)\n"
+                '        pd.DataFrame({"x": rng.normal(size=100)}).to_pickle(path)',
+            )
+        )
+    elif name in {"dry-run", "explain"}:
+        (project / "task_data.py").write_text(
+            "import pytask\nfrom pathlib import Path\n"
+            'def task_create_data(produces=Path("data.txt")):\n'
+            '    produces.write_text("data")\n'
+            'def task_analyze(depends_on=Path("data.txt")):\n'
+            "    print(depends_on.read_text())\n"
+            "@pytask.mark.skip\n"
+            "def task_plot(): pass\n"
+        )
+    elif name in {"markers", "help-page"}:
+        return
+    elif name == "parallel":
+        shutil.copy(EXAMPLES / "task_parallel.py", project)
+
+
+def prepare_data(project: Path, name: str) -> None:
+    package = project / "src/my_project"
+    package.mkdir(parents=True)
+    (package / "__init__.py").touch()
+    (project / "bld").mkdir()
+    (package / "config.py").write_text(
+        'from pathlib import Path\nBLD = Path(__file__).parents[2] / "bld"\n'
+    )
+    if name in {"write-a-task", "trace", "pdb", "show-locals"}:
+        code = (EXAMPLES / "write_a_task_py310.py").read_text()
+        if name in {"pdb", "show-locals"}:
+            code = code.replace("beta = 2", "beta = 2 / 0")
+        (package / "task_data_preparation.py").write_text(code)
+        return
+    for kind, task in [
+        ("products", "data_preparation"),
+        ("dependencies", "plot_data"),
+    ]:
+        source = EXAMPLES / f"defining_dependencies_products_{kind}_py310.py"
+        shutil.copy(source, package / f"task_{task}.py")
+
+    if name == "profiling-tasks":
+        run(project, "pytask", 0)
+
+
+def run(project: Path, command: str, expected: int) -> list[tuple[float, str]]:
+    env = dict(
+        os.environ,
+        TERM="xterm-256color",
+        COLUMNS=str(WIDTH),
+        LINES=str(HEIGHT),
+        PYTHONPATH=os.pathsep.join([str(ROOT / "src"), str(project / "src")]),
+        MPLBACKEND="Agg",
+        PYTHONUTF8="1",
+        PYTHONDONTWRITEBYTECODE="1",
+    )
+    for key in ("CI", "NO_COLOR", "TTY_INTERACTIVE", "FORCE_COLOR", "COLORTERM"):
+        env.pop(key, None)
+    events = []
+    replies = ["y", "y"] if command == "pytask lock clean" else ["y", "n"]
+    pending = ""
+    debugging = False
+    with pexpect.spawn(
+        str(Path(sys.executable).with_name("pytask")),
+        command.split()[1:],
+        cwd=str(project),
+        env=env,
+        encoding="utf-8",
+        dimensions=(HEIGHT, WIDTH),
+    ) as child:
+        while True:
+            try:
+                chunk = child.read_nonblocking(65536, timeout=60)
+            except pexpect.EOF:
+                break
+            if not debugging:
+                events.append((time.monotonic(), chunk))
+            pending += chunk
+            if "[y/N]" in pending:
+                child.sendline(replies.pop(0))
+                pending = ""
+            if "(Pdb)" in pending:
+                debugging = True
+                child.sendline("continue")
+                pending = ""
+    if child.exitstatus != expected:
+        raise RuntimeError("".join(chunk for _, chunk in events))
+    return events
+
+
+def render(screen: pyte.Screen) -> str:
+    lines = []
+    for y in range(screen.lines):
+        row = screen.buffer[y]
+        end = max((x + 1 for x in row if row[x].data.strip()), default=0)
+        cells = (row[x] for x in range(end))
+        parts = []
+        for color, group in groupby(cells, key=lambda cell: cell.fg):
+            text = html.escape("".join(cell.data for cell in group))
+            parts.append(
+                text
+                if color == "default"
+                else f'<span class="fg-{color}">{text}</span>'
+            )
+        lines.append("".join(parts).rstrip())
+    return "\n".join(lines).rstrip()
+
+
+def save_readme(frames: list[str], rows: int) -> None:
+    """Render the same terminal frames for GitHub, which cannot run the replay JS."""
+    font = ImageFont.truetype(
+        str(Path(get_data_path()) / "fonts/ttf/DejaVuSansMono.ttf"), 22
+    )
+    colors = {"cyan": "#56dace", "green": "#80d49a", "brightblack": "#a4afbf"}
+    images = []
+    durations = []
+    for frame in frames:
+        image = Image.new("RGB", (WIDTH * 14 + 72, rows * 34 + 64), "#14181f")
+        draw = ImageDraw.Draw(image)
+        for row, line in enumerate(frame.splitlines()):
+            x = 36
+            color = "#e6ebf0"
+            for part in re.split(r'(<span class="fg-[^"]+">|</span>)', line):
+                if part.startswith("<span"):
+                    color = colors.get(part[16:-2], "#e6ebf0")
+                elif part == "</span>":
+                    color = "#e6ebf0"
+                else:
+                    for char in html.unescape(part):
+                        draw.text((x, 30 + row * 34), char, font=font, fill=color)
+                        x += 14
+        images.append(image)
+        durations.append(900 if frame.endswith("$ pytask") else 1700)
+    durations[-1] = 3500
+    images[0].save(
+        DOCS / "_static/images/readme.gif",
+        save_all=True,
+        append_images=images[1:],
+        duration=durations,
+        loop=0,
+    )
+
+
+def record(name: str, commands: list[str], checks: list[str]) -> None:
+    if len(sys.argv) > 1 and name not in sys.argv[1:]:
+        return
+    screen = pyte.Screen(WIDTH, HEIGHT)
+    terminal = pyte.Stream(screen)
+    cast = [json.dumps({"version": 2, "width": WIDTH, "height": HEIGHT})]
+    frames = []
+    elapsed = 0.0
+
+    def emit(delay: float, output: str) -> None:
+        nonlocal elapsed
+        elapsed += delay
+        cast.append(json.dumps([round(elapsed, 3), "o", output], ensure_ascii=False))
+        # pyte does not model faint text. Use a distinct gray for the browser.
+        terminal.feed(output.replace("\x1b[2m", "\x1b[90m"))
+
+    # Match the width of /home/example so traceback borders stay aligned.
+    with TemporaryDirectory(dir="/tmp", prefix="") as tmp:
+        project = Path(tmp) / "my_project"
+        prepare(project, name)
+        for command in commands:
+            emit(1 if frames else 0, ("\r\n" if frames else "") + f"$ {command}\r\n")
+            frames.append(render(screen))
+            events = run(
+                project,
+                command,
+                int(name in {"capture", "logging-live", "pdb", "show-locals"}),
+            )
+            previous = events[0][0]
+            sampled = elapsed
+            for stamp, chunk in events:
+                emit(min(stamp - previous, 0.4), chunk.replace(tmp, "/home/example"))
+                previous = stamp
+                if elapsed - sampled > SAMPLE_INTERVAL and "running" in "".join(
+                    screen.display
+                ):
+                    frames.append(render(screen))
+                    sampled = elapsed
+            finish_frames(name, screen, frames)
+    save_recording(name, checks, cast, frames, tmp)
+
+
+def finish_frames(name: str, screen: pyte.Screen, frames: list[str]) -> None:
+    if name == "capture":
+        # A fast failure can arrive in one read. Pause at the traceback.
+        lines = render(screen).splitlines()
+        stop = next(i for i, line in enumerate(lines) if "Captured stdout" in line)
+        frames.append("\n".join(lines[:stop]).rstrip())
+    final = render(screen)
+    lines = final.splitlines()
+    if len(frames) == 1 and len(lines) > MIN_LINES:
+        # Fast commands may finish within a single terminal read.
+        stops = [i for i, line in enumerate(lines) if "[y/N]" in line]
+        frames.extend(
+            "\n".join(lines[:stop]).rstrip() for stop in stops or [len(lines) // 2]
+        )
+    frames.append(final)
+
+
+def save_recording(
+    name: str,
+    checks: list[str],
+    cast: list[str],
+    frames: list[str],
+    tmp: str,
+) -> None:
+    data = "\n".join(cast) + "\n"
+    if any(path in data for path in (tmp, "file://", str(Path.home()), str(ROOT))):
+        msg = f"Local path in {name}"
+        raise ValueError(msg)
+    screen_text = html.unescape(re.sub("<[^>]+>", "", frames[-1]))
+    for check in checks:
+        if check not in data and check not in screen_text:
+            msg = f"Missing {check} in {name}"
+            raise ValueError(msg)
+    CASTS.mkdir(parents=True, exist_ok=True)
+    (CASTS / f"{name}.cast").write_text(data, encoding="utf-8")
+    # Keep a bounded number of snapshots even on slow machines.
+    if len(frames) > FRAME_LIMIT:
+        frames = [
+            frames[round(i * (len(frames) - 1) / (FRAME_LIMIT - 1))]
+            for i in range(FRAME_LIMIT)
+        ]
+    rows = max(frame.count("\n") for frame in frames) + 1
+    if name == "readme":
+        save_readme(frames, rows)
+        return
+    output = [
+        f'<div class="pytask-replay" style="--rows: {rows}">',
+        f'<pre class="transcript">{frames[-1]}</pre>',
+        "<template>",
+    ]
+    output.extend(f"<pre>{frame}</pre>" for frame in frames[:-1])
+    output.extend(["</template>", "</div>", ""])
+    (DOCS / f"_static/md/{name}.html").write_text("\n".join(output), encoding="utf-8")
+
+
+if __name__ == "__main__":
+    record("readme", ["pytask", "pytask"], ["task_hello_earth", "unchanged"])
+    record("clean-dry-run", ["pytask clean"], ["obsolete_file_2"])
+    record(
+        "clean-dry-run-directories", ["pytask clean --directories"], ["obsolete_folder"]
+    )
+    record("collect", ["pytask collect"], ["task_write_file"])
+    record("collect-nodes", ["pytask collect --nodes"], ["in.txt", "out.txt"])
+    record("dry-run", ["pytask --dry-run"], ["task_create_data"])
+    record("explain", ["pytask --explain"], ["task_analyze"])
+    record("help-page", ["pytask --help"], ["Usage"])
+    record("markers", ["pytask markers"], ["persist"])
+    record(
+        "lock-accept-dry-run",
+        ["pytask lock accept -k train --dry-run"],
+        ["Would accept"],
+    )
+    record("lock-accept-interactive", ["pytask lock accept -k train"], ["[y/N]"])
+    record("lock-clean", ["pytask lock clean"], ["[y/N]"])
+    record(
+        "logging-live",
+        ["pytask --log-cli --log-cli-level=INFO --show-capture=log --verbose 0"],
+        ["preparing report.txt", "simulated publish failure", "Captured log"],
+    )
+    record("migrating-from-scripts-to-pytask", ["pytask"], ["task_prepare_data"])
+    record("pdb", ["pytask --pdb"], ["(Pdb)"])
+    record("trace", ["pytask --trace"], ["(Pdb)"])
+    record("show-locals", ["pytask --show-locals"], ["ZeroDivisionError"])
+    record("persist-executed", ["pytask"], ["succeeded"])
+    record("persist-persisted", ["pytask"], ["1 persisted"])
+    record("persist-skipped", ["pytask --verbose 2"], ["unchanged"])
+    record("profiling-tasks", ["pytask profile"], ["Duration"])
+    record("repeating-tasks", ["pytask"], ["10 succeeded"])
+    record("try-first", ["pytask -s"], ["first.", "second."])
+    record("try-last", ["pytask -s"], ["first.", "second."])
+    record("warning", ["pytask"], ["ChainedAssignmentError"])
+    record("write-a-task", ["pytask"], ["task_create_random_data"])
+    record(
+        "defining-dependencies-products",
+        ["pytask", "pytask"],
+        ["2 succeeded", "2 unchanged"],
+    )
+    record("parallel", ["pytask -n 2"], ["2 running", "3 succeeded"])
+    record(
+        "capture",
+        ["pytask"],
+        ["1 failed", "Captured stdout during call", "Debug statement"],
+    )

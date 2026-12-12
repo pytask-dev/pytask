@@ -1,0 +1,27 @@
+<div class="pytask-replay" style="--rows: 15">
+<pre class="transcript">$ pytask collect --nodes
+───────────────────────────── Start pytask session ─────────────────────────────
+Platform: linux -- Python 3.13.0, pytask 0.7.0, pluggy 1.6.0
+Root: <span class="fg-magenta">/home/example/</span><span class="fg-brightmagenta">my_project</span>
+Configuration: <span class="fg-magenta">/home/example/my_project/</span><span class="fg-brightmagenta">pyproject.toml</span>
+Plugins: parallel-<span class="fg-cyan">0.5</span>.<span class="fg-cyan">5</span>
+Collected 1 task.
+
+Collected tasks:
+└── 🐍 &lt;Module my_project/task_module.py&gt;
+    └── 📝 &lt;Function <span class="fg-brightblack">task_module.py::</span>task_write_file&gt;
+        ├── 📄 &lt;Dependency my_project/in.txt&gt;
+        └── 📄 &lt;Product my_project/out.txt&gt;
+
+────────────────────────────────────────────────────────────────────────────────</pre>
+<template>
+<pre>$ pytask collect --nodes</pre>
+<pre>$ pytask collect --nodes
+───────────────────────────── Start pytask session ─────────────────────────────
+Platform: linux -- Python 3.13.0, pytask 0.7.0, pluggy 1.6.0
+Root: <span class="fg-magenta">/home/example/</span><span class="fg-brightmagenta">my_project</span>
+Configuration: <span class="fg-magenta">/home/example/my_project/</span><span class="fg-brightmagenta">pyproject.toml</span>
+Plugins: parallel-<span class="fg-cyan">0.5</span>.<span class="fg-cyan">5</span>
+Collected 1 task.</pre>
+</template>
+</div>

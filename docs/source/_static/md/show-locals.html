@@ -1,0 +1,41 @@
+<div class="pytask-replay" style="--rows: 28">
+<pre class="transcript">$ pytask --show-locals
+<span class="fg-cyan">pytask</span><span class="fg-brightblack"> 0.7.0 · my_project</span>                                                 <span class="fg-brightblack">1 task</span>
+
+<span class="fg-brightblack">task_data_preparation.py</span>
+<span class="fg-red">✗  </span>task_create_random_data                                                 <span class="fg-brightblack">0.01s</span>
+
+<span class="fg-red">✗  </span><span class="fg-brightblack">task_data_preparation.py::</span>task_create_random_data
+
+<span class="fg-red">╭───────────────────── Traceback (most recent call last) ──────────────────────╮</span>
+<span class="fg-red">│</span> <span class="fg-brightblack">/home/example/my_project/src/my_project/</span>task_data_preparation.py:15 in       <span class="fg-red">│</span>
+<span class="fg-red">│</span> task_create_random_data                                                      <span class="fg-red">│</span>
+<span class="fg-red">│</span>                                                                              <span class="fg-red">│</span>
+<span class="fg-red">│</span>   <span class="fg-brightblack">12 │   </span>path: Annotated[Path, Product] = BLD / <span class="fg-brown">&quot;data.pkl&quot;</span>,  <span class="fg-brightblack"># (1)!</span>          <span class="fg-red">│</span>
+<span class="fg-red">│</span>   <span class="fg-brightblack">13 </span>) -&gt; <span class="fg-brightblue">None</span>:                                                              <span class="fg-red">│</span>
+<span class="fg-red">│</span>   <span class="fg-brightblack">14 │   </span>rng = np.random.default_rng(<span class="fg-brightblue">0</span>)                                      <span class="fg-red">│</span>
+<span class="fg-red">│</span> <span class="fg-red">❱ </span>15 <span class="fg-brightblack">│   </span>beta = <span class="fg-brightblue">2</span> / <span class="fg-brightblue">0</span>                                                        <span class="fg-red">│</span>
+<span class="fg-red">│</span>   <span class="fg-brightblack">16 │   </span>                                                                    <span class="fg-red">│</span>
+<span class="fg-red">│</span>   <span class="fg-brightblack">17 │   </span>x = rng.normal(loc=<span class="fg-brightblue">5</span>, scale=<span class="fg-brightblue">10</span>, size=<span class="fg-brightblue">1_000</span>)                         <span class="fg-red">│</span>
+<span class="fg-red">│</span>   <span class="fg-brightblack">18 │   </span>epsilon = rng.standard_normal(<span class="fg-brightblue">1_000</span>)                                <span class="fg-red">│</span>
+<span class="fg-red">│</span>                                                                              <span class="fg-red">│</span>
+<span class="fg-red">│</span> <span class="fg-blue">╭───────────────────────── locals ──────────────────────────╮</span>                <span class="fg-red">│</span>
+<span class="fg-red">│</span> <span class="fg-blue">│</span> <span class="fg-brown">path</span><span class="fg-red"> =</span> <span class="fg-magenta">PosixPath</span>(<span class="fg-green">&#x27;/home/example/my_project/bld/data.pkl&#x27;</span>) <span class="fg-blue">│</span>                <span class="fg-red">│</span>
+<span class="fg-red">│</span> <span class="fg-blue">│</span>  <span class="fg-brown">rng</span><span class="fg-red"> =</span> <span class="fg-magenta">Generator</span>(PCG64) at <span class="fg-cyan">0x7933F2462DC0</span>                 <span class="fg-blue">│</span>                <span class="fg-red">│</span>
+<span class="fg-red">│</span> <span class="fg-blue">╰───────────────────────────────────────────────────────────╯</span>                <span class="fg-red">│</span>
+<span class="fg-red">╰──────────────────────────────────────────────────────────────────────────────╯</span>
+<span class="fg-brightred">ZeroDivisionError: </span>division by zero
+
+<span class="fg-red">1 failed</span><span class="fg-brightblack">                                                                  </span> <span class="fg-brightblack">0.02s</span></pre>
+<template>
+<pre>$ pytask --show-locals</pre>
+<pre>$ pytask --show-locals
+<span class="fg-cyan">pytask</span><span class="fg-brightblack"> 0.7.0 · my_project</span>                                                 <span class="fg-brightblack">1 task</span>
+
+<span class="fg-brightblack">task_data_preparation.py</span>
+<span class="fg-cyan">⠙</span>  task_create_random_data                                                 <span class="fg-brightblack">0.00s</span>
+
+<span class="fg-cyan">━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━</span> <span class="fg-brightblack">0/1  0.00s</span>
+<span class="fg-cyan">1 running</span></pre>
+</template>
+</div>
