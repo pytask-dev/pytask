@@ -182,7 +182,7 @@ unused-ignore-comment = "ignore"
 include = ["src/_pytask/click.py"]
 
 [tool.ty.overrides.rules]
-unresolved-attribute = "ignore"
+missing-attribute = "ignore"
 unused-ignore-comment = "ignore"
 
 [[tool.ty.overrides]]
@@ -195,22 +195,22 @@ unsupported-base = "ignore"
 include = ["src/_pytask/hookspecs.py"]
 
 [tool.ty.overrides.rules]
-empty-body = "ignore"
+invalid-implicit-return-in-function-with-stub-body = "ignore"
 
 [[tool.ty.overrides]]
 include = ["src/_pytask/warnings_utils.py"]
 
 [tool.ty.overrides.rules]
-unresolved-attribute = "ignore"
+missing-attribute = "ignore"
 
 [[tool.ty.overrides]]
 include = ["tests/**/*.py", "tests/**/*.ipynb"]
 
 [tool.ty.overrides.rules]
-call-non-callable = "ignore"
+not-callable = "ignore"
 invalid-argument-type = "ignore"
-invalid-return-type = "ignore"
-unresolved-attribute = "ignore"
+invalid-explicit-return = "ignore"
+missing-attribute = "ignore"
 unresolved-reference = "ignore"
 unsupported-operator = "ignore"
 

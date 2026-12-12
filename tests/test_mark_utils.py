@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 
 import pytask
+from _pytask.mark_utils import TaskFunction
 from pytask import CollectionMetadata
 from pytask import Task
 from pytask import get_all_marks
@@ -240,4 +241,5 @@ def test_set_marks_to_obj(markers):
     def func(): ...
 
     result = set_marks(func, markers)
-    assert result.pytask_meta.markers == markers  # type: ignore[union-attr]
+    assert isinstance(result, TaskFunction)
+    assert result.pytask_meta.markers == markers
