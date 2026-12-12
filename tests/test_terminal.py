@@ -29,6 +29,8 @@ def test_compact_build(tmp_path, runner, monkeypatch, fail):
         assert result.exit_code == 1
         assert "1 failed" in result.output
         assert "bad input" in result.output
+        assert "1/1" not in result.output
+        assert "task_build  ValueError" not in result.output
     else:
         assert result.exit_code == 0
         assert "1 succeeded" in result.output
@@ -81,3 +83,37 @@ def test_concurrent_rows(tmp_path):
     assert "1 running" in output
     assert "1 pending" in output
     assert "1 waiting" in output
+
+
+@pytest.mark.parametrize("show_traceback", [True, False])
+def test_failure_index(tmp_path, runner, monkeypatch, show_traceback):
+    monkeypatch.setattr(console, "is_interactive", True)
+    (tmp_path / "task_a.py").write_text(
+        "def task_fit(): raise ValueError('bad input')\n"
+        "def task_check(): raise TypeError('bad type')\n"
+    )
+    (tmp_path / "task_b.py").write_text("def task_fit(): raise KeyError('missing')")
+    args = [str(tmp_path)]
+    if not show_traceback:
+        args.append("--show-no-traceback")
+    result = runner.invoke(cli, args)
+    assert result.exit_code == 1, result.output
+    assert "3 failed" in result.output
+    lines = [
+        " ".join(line.split()) for line in result.output.splitlines() if line.strip()
+    ]
+    index = lines[-4:-1]
+    assert set(index) == {
+        "✗ task_a.py::task_fit ValueError",
+        "✗ task_b.py::task_fit KeyError",
+        "✗ task_check TypeError",
+    }
+    headings = [line for line in lines[:-4] if line.startswith("✗ ") and "::" in line]
+    if show_traceback:
+        assert len(headings) == len(index)
+        for heading, row in zip(headings, index, strict=True):
+            assert heading.startswith("✗ task_")
+            assert heading.endswith(row.split()[1])
+    else:
+        assert "Traceback" not in result.output
+        assert not headings

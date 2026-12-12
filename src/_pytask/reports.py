@@ -9,6 +9,7 @@ from typing import ClassVar
 
 from rich.rule import Rule
 from rich.text import Text
+from rich.theme import Theme
 
 from _pytask.capture_utils import ShowCapture
 from _pytask.console import format_task_name
@@ -76,6 +77,17 @@ class DagReport:
         yield traceback
 
 
+_COMPACT_TRACEBACK = Theme(
+    {
+        "traceback.border": "dim",
+        "traceback.border.syntax_error": "dim",
+        "traceback.group.border": "dim",
+        "traceback.title": "dim",
+    },
+    inherit=False,
+)
+
+
 @dataclass
 class ExecutionReport:
     """A report for an executed task."""
@@ -117,7 +129,11 @@ class ExecutionReport:
         else:
             yield Rule(text, style=self.outcome.style)
         yield ""
-        yield traceback
+        if self.compact:
+            with console.use_theme(_COMPACT_TRACEBACK):
+                yield traceback
+        else:
+            yield traceback
         yield ""
 
         for when, key, content in self.sections:
