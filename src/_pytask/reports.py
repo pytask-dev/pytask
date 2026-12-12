@@ -17,6 +17,8 @@ from _pytask.outcomes import CollectionOutcome
 from _pytask.outcomes import TaskOutcome
 from _pytask.traceback import OptionalExceptionInfo
 from _pytask.traceback import Traceback
+from _pytask.traceback import TracebackMode
+from _pytask.traceback import exception_summary
 
 if TYPE_CHECKING:
     from rich.console import Console
@@ -101,6 +103,7 @@ class ExecutionReport:
     show_locals: ClassVar[bool] = False
     show_capture: ClassVar[ShowCapture] = ShowCapture.ALL
     compact: ClassVar[bool] = False
+    tb: ClassVar[TracebackMode] = "auto"
 
     @classmethod
     def from_task_and_exception(
@@ -126,7 +129,14 @@ class ExecutionReport:
         )
         text = Text.assemble("Task ", task_name, " failed", style="failed")
         assert self.exc_info is not None
-        traceback = Traceback(self.exc_info)
+        if self.tb == "no":
+            return
+        if self.tb == "line":
+            yield Text.assemble(
+                task_name, " - ", (exception_summary(self.exc_info), "red")
+            )
+            return
+        traceback = Traceback(self.exc_info, mode=self.tb)
 
         if self.compact:
             yield Text.assemble(("✗  ", "bold red"), (position, "dim"), task_name)

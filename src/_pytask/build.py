@@ -28,7 +28,9 @@ from _pytask.pluginmanager import get_plugin_manager
 from _pytask.pluginmanager import hookimpl
 from _pytask.pluginmanager import storage
 from _pytask.session import Session
+from _pytask.traceback import TRACEBACK_MODES
 from _pytask.traceback import Traceback
+from _pytask.traceback import TracebackMode
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -107,6 +109,7 @@ def build(  # noqa: PLR0913
     strict_markers: bool = False,
     tasks: Callable[..., Any] | PTask | Iterable[Callable[..., Any] | PTask] = (),
     task_files: Iterable[str] = ("task_*.py",),
+    tb: TracebackMode = "auto",
     trace: bool = False,
     verbose: int = 1,
     **kwargs: Any,
@@ -203,6 +206,9 @@ def build(  # noqa: PLR0913
         A task or collection of tasks as callables or [`pytask.PTask`][] instances.
     task_files : Iterable[str], default=("task_*.py",)
         A pattern to describe modules that contain tasks.
+    tb : {"auto", "long", "short", "line", "native", "no"}, default="auto"
+        Choose the traceback format for failed tasks. Setting show_traceback to
+        False suppresses tracebacks regardless of this option.
     trace : bool, default=False
         Enter debugger in the beginning of each task.
     verbose : int, default=1
@@ -258,6 +264,7 @@ def build(  # noqa: PLR0913
             "strict_markers": strict_markers,
             "tasks": tasks,
             "task_files": task_files,
+            "tb": tb,
             "trace": trace,
             "verbose": verbose,
         } | kwargs
@@ -336,6 +343,13 @@ def build(  # noqa: PLR0913
     is_flag=True,
     default=False,
     help="Show errors with tracebacks as soon as the task fails.",
+)
+@click.option(
+    "--tb",
+    type=click.Choice(TRACEBACK_MODES),
+    default="auto",
+    show_default=True,
+    help="Format task failures. Auto abbreviates intermediate frames and groups.",
 )
 @click.option(
     "--show-traceback/--show-no-traceback",

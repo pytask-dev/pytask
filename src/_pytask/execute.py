@@ -61,7 +61,7 @@ if TYPE_CHECKING:
 @hookimpl
 def pytask_post_parse(config: dict[str, Any]) -> None:
     """Adjust the configuration after intermediate values have been parsed."""
-    if config["show_errors_immediately"]:
+    if config["show_errors_immediately"] and config["tb"] not in ("no", "line"):
         config["pm"].register(ShowErrorsImmediatelyPlugin)
 
 
@@ -409,7 +409,10 @@ def pytask_execute_log_end(session: Session, reports: list[ExecutionReport]) -> 
 
     compact = terminal.compact(session)
     failures = [report for report in reports if report.outcome == TaskOutcome.FAIL]
-    if compact:
+    if session.config["tb"] == "line":
+        for report in failures:
+            console.print(report, no_wrap=True, overflow="ellipsis")
+    elif compact:
         terminal.print_failures(
             failures,
             show_traceback=session.config["show_traceback"],

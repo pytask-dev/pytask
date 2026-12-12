@@ -12,6 +12,7 @@ import _pytask
 from _pytask.console import console
 from _pytask.console import format_task_name
 from _pytask.outcomes import TaskOutcome
+from _pytask.traceback import exception_summary
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -144,10 +145,10 @@ def print_failures(failures: list[ExecutionReport], *, show_traceback: bool) -> 
     table.add_column(overflow="fold")
     for report, name, label in zip(failures, names, short, strict=True):
         display_name = name[-len(label) :] if occurrences[label] == 1 else name
-        error = report.exc_info[0] if report.exc_info else None
+        error = exception_summary(report.exc_info, message=False)
         table.add_row(
             Text.assemble(("✗  ", "bold red"), display_name),
-            Text(error.__name__ if error else "Failed", style="dim"),
+            Text(error, style="dim"),
         )
     console.print(table)
     console.print()
