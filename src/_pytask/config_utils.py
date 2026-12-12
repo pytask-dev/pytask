@@ -80,7 +80,16 @@ def set_defaults_from_config(
     if context.default_map is None:
         context.default_map = {}
     context.default_map.update(config_from_file)
-    context.params.update(config_from_file)
+    # Click reads declared options from default_map. Pre-filling params as well
+    # can prevent an explicit command-line value from winning over the file.
+    options = {
+        param.name
+        for param in context.command.params
+        if isinstance(param, click.Option) and param.expose_value
+    }
+    context.params.update(
+        {k: v for k, v in config_from_file.items() if k not in options}
+    )
 
     return context.params["config"]
 
