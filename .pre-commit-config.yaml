@@ -21,12 +21,12 @@ repos:
     -   id: trailing-whitespace
         exclude: (__snapshots__)
 -   repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: v0.17.3
+    rev: v0.17.6
     hooks:
       - id: ruff-format
       - id: ruff-check
 -   repo: https://github.com/astral-sh/uv-pre-commit
-    rev: 0.13.6
+    rev: 0.13.13
     hooks:
       - id: uv-lock
 -   repo: local
@@ -58,12 +58,12 @@ repos:
         files: (docs/.)
         exclude: (docs/source/reference_guides/hookspecs\.md|docs/source/reference_guides/api/.*\.md|docs/source/how_to_guides/capture_warnings\.md|docs/source/how_to_guides/hashing_inputs_of_tasks\.md|docs/source/how_to_guides/provisional_nodes_and_task_generators\.md|docs/source/how_to_guides/remote_files\.md|docs/source/how_to_guides/writing_custom_nodes\.md|docs/source/tutorials/defining_dependencies_products\.md|docs/source/tutorials/using_a_data_catalog\.md|docs/source/tutorials/write_a_task\.md|docs/source/tutorials/visualizing_the_dag\.md|docs/source/how_to_guides/bp_complex_task_repetitions\.md|docs/source/tutorials/repeating_tasks_with_different_inputs\.md)
 -   repo: https://github.com/kynan/nbstripout
-    rev: 0.9.1
+    rev: 0.9.2
     hooks:
     -   id: nbstripout
         exclude: (docs)
 -   repo: https://github.com/crate-ci/typos
-    rev: v1.51.1
+    rev: v1.53.0
     hooks:
     -   id: typos
         exclude: (\.ipynb)
