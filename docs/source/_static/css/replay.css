@@ -40,3 +40,7 @@
 .pytask-replay .fg-af0000, .pytask-replay .fg-ff0000 { color: #ff858d; }
 .pytask-replay .fg-blue { color: #8ebfff; }
 .pytask-replay .fg-magenta, .pytask-replay .fg-brightmagenta { color: #d7adff; }
+.pytask-replay pre[aria-hidden] > span {
+    display: block;
+    height: 1.5em;
+}

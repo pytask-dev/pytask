@@ -26,9 +26,7 @@ EXAMPLES = ROOT / "docs_src/tutorials"
 GUIDES = EXAMPLES.parent / "how_to_guides"
 CASTS = ROOT / ".pytask/recordings"
 WIDTH, HEIGHT = 80, 48
-MIN_LINES = 4
-FRAME_LIMIT = 8
-SAMPLE_INTERVAL = 0.22
+FRAME_MS = 50
 
 
 def snippet(path: Path, marker: str, index: int = 1) -> str:
@@ -255,7 +253,7 @@ def render(screen: pyte.Screen) -> str:
     return "\n".join(lines).rstrip()
 
 
-def save_readme(frames: list[str], rows: int) -> None:
+def save_readme(frames: list[tuple[int, str]], rows: int) -> None:
     """Render the same terminal frames for GitHub, which cannot run the replay JS."""
     font = ImageFont.truetype(
         str(Path(get_data_path()) / "fonts/ttf/DejaVuSansMono.ttf"), 22
@@ -263,7 +261,7 @@ def save_readme(frames: list[str], rows: int) -> None:
     colors = {"cyan": "#56dace", "green": "#80d49a", "brightblack": "#a4afbf"}
     images = []
     durations = []
-    for frame in frames:
+    for duration, frame in frames:
         image = Image.new("RGB", (WIDTH * 14 + 72, rows * 34 + 64), "#14181f")
         draw = ImageDraw.Draw(image)
         for row, line in enumerate(frame.splitlines()):
@@ -279,8 +277,7 @@ def save_readme(frames: list[str], rows: int) -> None:
                         draw.text((x, 30 + row * 34), char, font=font, fill=color)
                         x += 14
         images.append(image)
-        durations.append(900 if frame.endswith("$ pytask") else 1700)
-    durations[-1] = 3500
+        durations.append(duration)
     images[0].save(
         DOCS / "_static/images/readme.gif",
         save_all=True,
@@ -290,100 +287,146 @@ def save_readme(frames: list[str], rows: int) -> None:
     )
 
 
+def add_frame(frames: list[tuple[int, str]], text: str, duration: int) -> None:
+    """Hold identical screens without writing duplicate frames."""
+    if frames and frames[-1][1] == text:
+        frames[-1] = (frames[-1][0] + duration, text)
+    else:
+        frames.append((duration, text))
+
+
+def playback(cast: list[str]) -> list[tuple[int, str]]:
+    """Compile the asciicast into timed screens without shipping a terminal emulator."""
+    screen = pyte.Screen(WIDTH, HEIGHT)
+    stream = pyte.Stream(screen)
+    frames = []
+    last = 0
+    for event in cast[1:]:
+        stamp, _, output = json.loads(event)
+        now = round(stamp * 1000)
+        if output.lstrip("\r\n").startswith("$ pytask"):
+            prefix = render(screen)
+            if prefix:
+                add_frame(frames, prefix, 1000)
+            prefix = prefix + "\n\n" if prefix else ""
+            command = output.strip()
+            for end in range(2, len(command), max(1, len(command) // 16)):
+                add_frame(frames, prefix + command[:end], FRAME_MS)
+            add_frame(frames, prefix + command, 500)
+            last = now
+        elif now - last >= FRAME_MS:
+            # Show the previous state for the elapsed interval before this write.
+            text = render(screen)
+            add_frame(
+                frames, text, 600 if text.endswith("[y/N]:") else min(now - last, 500)
+            )
+            last = now
+        stream.feed(output.replace("\x1b[2m", "\x1b[90m"))
+    final = render(screen)
+    lines = final.splitlines()
+    # Many commands print their entire result in a single terminal write.
+    # Reveal new rows even when the last write also replaced a live progress bar.
+    previous_rows = frames[-1][1].count("\n") + 1
+    for i in range(previous_rows + 1, len(lines)):
+        pause = 500 if "Captured " in lines[i] else FRAME_MS
+        add_frame(frames, "\n".join(lines[:i]).rstrip(), pause)
+    add_frame(frames, final, 3500)
+    return frames
+
+
 def record(name: str, commands: list[str], checks: list[str]) -> None:
     if len(sys.argv) > 1 and name not in sys.argv[1:]:
         return
-    screen = pyte.Screen(WIDTH, HEIGHT)
-    terminal = pyte.Stream(screen)
     cast = [json.dumps({"version": 2, "width": WIDTH, "height": HEIGHT})]
-    frames = []
     elapsed = 0.0
-
-    def emit(delay: float, output: str) -> None:
-        nonlocal elapsed
-        elapsed += delay
-        cast.append(json.dumps([round(elapsed, 3), "o", output], ensure_ascii=False))
-        # pyte does not model faint text. Use a distinct gray for the browser.
-        terminal.feed(output.replace("\x1b[2m", "\x1b[90m"))
-
-    # Match the width of /home/example so traceback borders stay aligned.
     with TemporaryDirectory(dir="/tmp", prefix="") as tmp:
         project = Path(tmp) / "my_project"
         prepare(project, name)
         for command in commands:
-            emit(1 if frames else 0, ("\r\n" if frames else "") + f"$ {command}\r\n")
-            frames.append(render(screen))
+            prompt = ("\r\n" if elapsed else "") + f"$ {command}\r\n"
+            cast.append(json.dumps([elapsed, "o", prompt]))
             events = run(
                 project,
                 command,
                 int(name in {"capture", "logging-live", "pdb", "show-locals"}),
             )
-            previous = events[0][0]
-            sampled = elapsed
+            start = events[0][0]
             for stamp, chunk in events:
-                emit(min(stamp - previous, 0.4), chunk.replace(tmp, "/home/example"))
-                previous = stamp
-                if elapsed - sampled > SAMPLE_INTERVAL and "running" in "".join(
-                    screen.display
-                ):
-                    frames.append(render(screen))
-                    sampled = elapsed
-            finish_frames(name, screen, frames)
-    save_recording(name, checks, cast, frames, tmp)
+                output = chunk.replace(tmp, "/home/example")
+                cast.append(
+                    json.dumps(
+                        [round(elapsed + stamp - start, 3), "o", output],
+                        ensure_ascii=False,
+                    )
+                )
+            elapsed += events[-1][0] - start + 1
+    save_recording(name, checks, cast, tmp)
 
 
-def finish_frames(name: str, screen: pyte.Screen, frames: list[str]) -> None:
-    if name == "capture":
-        # A fast failure can arrive in one read. Pause at the traceback.
-        lines = render(screen).splitlines()
-        stop = next(i for i, line in enumerate(lines) if "Captured stdout" in line)
-        frames.append("\n".join(lines[:stop]).rstrip())
-    final = render(screen)
-    lines = final.splitlines()
-    if len(frames) == 1 and len(lines) > MIN_LINES:
-        # Fast commands may finish within a single terminal read.
-        stops = [i for i, line in enumerate(lines) if "[y/N]" in line]
-        frames.extend(
-            "\n".join(lines[:stop]).rstrip() for stop in stops or [len(lines) // 2]
-        )
-    frames.append(final)
+def encode_frames(frames: list[tuple[int, str]]) -> tuple[str, str]:
+    """Intern colored lines once and send only changed row positions per frame."""
+    rows: dict[str, int] = {}
+    timeline = []
+    previous = []
+    commands = [
+        line for line in frames[-1][1].splitlines() if line.startswith("$ pytask")
+    ]
+    for duration, text in frames[:-1]:
+        current = text.split("\n")
+        changes = []
+        for i, line in enumerate(current):
+            if i < len(previous) and line == previous[i]:
+                continue
+            # Store each command once, even while typing.
+            source = next(
+                (
+                    cmd
+                    for cmd in commands
+                    if line.startswith("$ ") and cmd.startswith(line)
+                ),
+                line,
+            )
+            change = [i, rows.setdefault(source, len(rows))]
+            if source != line:
+                change.append(len(line))
+            changes.append(change)
+        timeline.append([duration, len(current), changes])
+        previous = current
+    return json.dumps(timeline, separators=(",", ":")), "".join(
+        f"<pre>{line}</pre>" for line in rows
+    )
 
 
 def save_recording(
     name: str,
     checks: list[str],
     cast: list[str],
-    frames: list[str],
     tmp: str,
 ) -> None:
     data = "\n".join(cast) + "\n"
     if any(path in data for path in (tmp, "file://", str(Path.home()), str(ROOT))):
         msg = f"Local path in {name}"
         raise ValueError(msg)
-    screen_text = html.unescape(re.sub("<[^>]+>", "", frames[-1]))
+    frames = playback(cast)
+    screen_text = html.unescape(re.sub("<[^>]+>", "", frames[-1][1]))
     for check in checks:
         if check not in data and check not in screen_text:
             msg = f"Missing {check} in {name}"
             raise ValueError(msg)
     CASTS.mkdir(parents=True, exist_ok=True)
     (CASTS / f"{name}.cast").write_text(data, encoding="utf-8")
-    # Keep a bounded number of snapshots even on slow machines.
-    if len(frames) > FRAME_LIMIT:
-        frames = [
-            frames[round(i * (len(frames) - 1) / (FRAME_LIMIT - 1))]
-            for i in range(FRAME_LIMIT)
-        ]
-    rows = max(frame.count("\n") for frame in frames) + 1
+    rows = max(frame.count("\n") for _, frame in frames) + 1
     if name == "readme":
         save_readme(frames, rows)
         return
+    timeline, lines = encode_frames(frames)
     output = [
         f'<div class="pytask-replay" style="--rows: {rows}">',
-        f'<pre class="transcript">{frames[-1]}</pre>',
-        "<template>",
+        f'<pre class="transcript">{frames[-1][1]}</pre>',
+        f'<template data-timeline="{timeline}">{lines}</template>',
+        "</div>",
+        "",
     ]
-    output.extend(f"<pre>{frame}</pre>" for frame in frames[:-1])
-    output.extend(["</template>", "</div>", ""])
     (DOCS / f"_static/md/{name}.html").write_text("\n".join(output), encoding="utf-8")
 
 
