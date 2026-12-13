@@ -14,6 +14,7 @@ from _pytask._inspect import get_annotations
 from _pytask.collect import _find_shortest_uniquely_identifiable_name_for_tasks
 from _pytask.collect import pytask_collect_node
 from _pytask.node_protocols import PPathNode
+from _pytask.node_protocols import PTask
 from _pytask.path import import_path
 from _pytask.pluginmanager import get_plugin_manager
 from _pytask.task_utils import validate_unique_task_signatures
@@ -426,9 +427,8 @@ def test_collect_tasks_from_modules_with_the_same_name(tmp_path):
     modules = set()
     for report in session.collection_reports:
         node = report.node
-        assert node is not None
-        assert node.function is not None  # type: ignore[union-attr]
-        modules.add(node.function.__module__)  # type: ignore[union-attr]
+        assert isinstance(node, PTask)
+        modules.add(node.function.__module__)
     assert modules == {"a.task_module", "b.task_module"}
 
 
@@ -932,7 +932,8 @@ def test_setting_name_for_path_node_via_annotation(tmp_path):
     produces = session.tasks[0].produces
     assert produces is not None
     product = produces["path"]
-    assert product.name == "product"  # type: ignore[union-attr]
+    assert isinstance(product, PPathNode)
+    assert product.name == "product"
 
 
 def test_error_when_dependency_is_defined_in_kwargs_and_annotation(runner, tmp_path):
@@ -1056,7 +1057,9 @@ def test_default_name_of_path_nodes(tmp_path, node):
     assert tmp_path.joinpath("file.txt").exists()
     produces = session.tasks[0].produces
     assert produces is not None
-    assert produces["return"].name == tmp_path.name + "/file.txt"  # type: ignore[union-attr]
+    product = produces["return"]
+    assert isinstance(product, PPathNode)
+    assert product.name == tmp_path.name + "/file.txt"
 
 
 def test_error_when_return_annotation_cannot_be_parsed(runner, tmp_path):

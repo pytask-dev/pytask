@@ -6,18 +6,23 @@ from collections import Counter
 from pathlib import Path
 
 import pexpect
+import pluggy
 import pytest
 from rich.spinner import Spinner
 
+from _pytask import hookspecs
+from _pytask import logging
 from _pytask import terminal
 from _pytask.console import console
 from _pytask.live import LiveExecution
 from _pytask.live import LiveManager
 from _pytask.logging_utils import TaskExecutionStatus
+from pytask import ExecutionReport
 from pytask import Session
 from pytask import Task
 from pytask import TaskOutcome
 from pytask import cli
+from pytask import hookimpl
 
 
 @pytest.mark.parametrize(
@@ -81,8 +86,50 @@ def test_parallel_progress(width, monkeypatch):
     output = capture.get()
     assert "5/8  3.70s" in output
     assert "2 running" in output
-    assert "1 waiting" in output
-    assert "1 unchanged" in output
+    assert len(output.splitlines()) == 1
+    if width >= 80:
+        assert "1 waiting" in output
+        assert "1 unchanged" in output
+
+
+def test_header_delay(monkeypatch):
+    header = terminal.CollectionHeader(
+        Session(config={"root": Path("project")}), 0, 0, Spinner("dots"), 0
+    )
+    monkeypatch.setattr(terminal, "perf_counter", lambda: 0.299)
+    with console.capture() as capture:
+        console.print(header)
+    assert capture.get().strip().endswith("project")
+    monkeypatch.setattr(terminal, "perf_counter", lambda: 0.3)
+    with console.capture() as capture:
+        console.print(header)
+    assert capture.get().strip().endswith("collecting")
+
+
+def test_fast_parallel_tasks_keep_start_order(tmp_path):
+    live = LiveExecution(
+        live_manager=LiveManager(),
+        n_entries_in_table=5,
+        verbose=1,
+        editor_url_scheme="no_link",
+        render_immediately=False,
+        compact=True,
+        n_tasks=2,
+    )
+    for name in ("task_z", "task_a"):
+        task = Task(
+            base_name=name, path=tmp_path / "task_module.py", function=lambda: None
+        )
+        task.name = f"task_module.py::{name}"
+        live.add_task(task, TaskExecutionStatus.RUNNING)
+    live.update_report(ExecutionReport.from_task(task))
+    with console.capture() as capture:
+        console.print(
+            live._generate_table(reduce_table=True, sort_table=False, add_caption=True)
+        )
+    output = capture.get()
+    assert output.index("task_z") < output.index("task_a")
+    assert "running" not in output
 
 
 def test_concurrent_rows(tmp_path):
@@ -94,6 +141,7 @@ def test_concurrent_rows(tmp_path):
         render_immediately=False,
         compact=True,
         n_tasks=3,
+        started=0,
     )
     for model, status in [
         ("ols", TaskExecutionStatus.RUNNING),
@@ -149,3 +197,59 @@ def task_slow():
     assert "captured message" in captured
     assert "1 running" not in captured
     assert "1 failed" in captured
+
+
+@pytest.mark.parametrize("compact", [True, False])
+def test_plugin_header(compact, monkeypatch):
+    class Workers:
+        @hookimpl
+        def pytask_log_session_header(self):
+            return "4 workers"
+
+    class Backend:
+        @hookimpl
+        def pytask_log_session_header(self):
+            return "[remote]"
+
+    class Legacy:
+        @hookimpl
+        def pytask_log_session_header(self):
+            console.print("legacy output")
+
+    monkeypatch.setattr(ExecutionReport, "compact", False)
+    pm = pluggy.PluginManager("pytask")
+    pm.add_hookspecs(hookspecs)
+    for plugin in (logging, Workers(), Backend(), Legacy()):
+        pm.register(plugin)
+    session = Session(
+        config={
+            "root": Path("project"),
+            "pm": pm,
+            "config": None,
+            "command": "build",
+            "verbose": 1,
+        }
+    )
+    monkeypatch.setattr(console, "is_interactive", compact)
+    monkeypatch.setattr(console, "width", 100)
+    with console.capture() as capture:
+        pm.hook.pytask_log_session_header(session=session)
+        if compact:
+            console.print(terminal.header(session, 2))
+    output = capture.get()
+    for part in ("4 workers", "[remote]", "legacy output"):
+        assert output.count(part) == 1
+    if compact:
+        assert "project · [remote] · 4 workers" in output
+        assert output.strip().endswith("2 tasks")
+    else:
+        assert "Start pytask session" in output
+
+
+def test_header_prioritizes_count(monkeypatch):
+    session = Session(config={"root": Path("project")}, header_extras=["remote" * 30])
+    monkeypatch.setattr(console, "width", 60)
+    with console.capture() as capture:
+        console.print(terminal.header(session, 12))
+    assert len(capture.get().splitlines()) == 1
+    assert capture.get().strip().endswith("12 tasks")

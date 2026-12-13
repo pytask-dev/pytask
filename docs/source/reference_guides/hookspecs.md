@@ -23,6 +23,24 @@ exceptions which are handled and stored in a report.
 ::: _pytask.hookspecs.pytask_post_parse
 ::: _pytask.hookspecs.pytask_unconfigure
 
+## Session logging
+
+::: _pytask.hookspecs.pytask_log_session_header
+
+Return a short string and let pytask handle alignment and separators. For example,
+a parallel execution plugin can report the number of workers.
+
+```python
+from pytask import Session, hookimpl
+
+
+@hookimpl
+def pytask_log_session_header(session: Session) -> str:
+    return f"{session.config['n_workers']} workers"
+```
+
+::: _pytask.hookspecs.pytask_log_session_footer
+
 ## Collection
 
 ::: _pytask.hookspecs.pytask_collect

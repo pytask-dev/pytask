@@ -532,7 +532,7 @@ HashPathCache = Cache()
 
 @HashPathCache.memoize
 def hash_path(
-    path: Path,
+    path: NodePath,
     modification_time: float,  # noqa: ARG001
     digest: str = "sha256",
 ) -> str:
@@ -543,5 +543,6 @@ def hash_path(
 
     """
     with path.open("rb") as f:
-        hash_ = file_digest(f, digest)
+        # UPath.open("rb") returns a binary stream compatible with file_digest.
+        hash_ = file_digest(f, digest)  # ty: ignore[no-matching-overload]
     return hash_.hexdigest()
