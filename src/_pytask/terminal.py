@@ -17,6 +17,8 @@ from _pytask.traceback import exception_summary
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
+    from rich.spinner import Spinner
+
     from _pytask.reports import ExecutionReport
     from _pytask.session import Session
 
@@ -30,20 +32,31 @@ def compact(session: Session) -> bool:
     )
 
 
-def line(left: Text, right: str) -> Table:
+def line(left: Text, right: str | Spinner) -> Table:
     grid = Table.grid(expand=True, padding=(0, 1))
     grid.add_column(ratio=1, overflow="fold")
     grid.add_column(justify="right", style="dim", no_wrap=True)
-    grid.add_row(left, Text(right))
+    grid.add_row(left, Text(right) if isinstance(right, str) else right)
     return grid
 
 
-def header(session: Session, total: int) -> Table:
+def header(
+    session: Session, total: int, *, spinner: Spinner | None = None, errors: int = 0
+) -> Table:
     title = Text.assemble(
         ("pytask", "bold cyan"),
         (f" {_pytask.__version__} · {session.config['root'].name}", "dim"),
     )
-    return line(title, f"{total} task" if total == 1 else f"{total} tasks")
+    count = "1 task" if total == 1 else f"{total} tasks"
+    if spinner is None:
+        return line(title, count)
+    label = Text(count if total else "collecting")
+    if errors:
+        label.append(
+            " · 1 error" if errors == 1 else f" · {errors} errors", style="red"
+        )
+    spinner.update(text=label)
+    return line(title, spinner)
 
 
 _LABELS = {
