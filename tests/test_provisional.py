@@ -5,6 +5,7 @@ import textwrap
 import cloudpickle
 import pytest
 
+from _pytask.node_protocols import PTask
 from _pytask.pluginmanager import get_plugin_manager
 from pytask import CollectionOutcome
 from pytask import ExitCode
@@ -276,6 +277,7 @@ def test_generated_annotation_snapshots_are_released_after_collection(
     ]
     assert len(children) == 2
     for child in children:
+        assert isinstance(child, PTask)
         assert child.function.pytask_meta.annotation_locals is None
         cloudpickle.dumps(child.function)
 
