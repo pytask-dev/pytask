@@ -1,4 +1,5 @@
 .pytask-replay {
+    --row-height: 1.08em;
     position: relative;
     margin: 1.5em 0;
     background: #14181f;
@@ -10,9 +11,9 @@
 .md-typeset .pytask-replay pre {
     margin: 0;
     overflow-x: auto;
-    font: clamp(11px, 2cqi, 15px)/1.5 Consolas, "Liberation Mono", monospace;
+    font: clamp(11px, 2cqi, 15px)/var(--row-height) Consolas, "Liberation Mono", monospace;
     font-variant-ligatures: none;
-    min-height: calc(var(--rows) * 1.5em);
+    min-height: calc(var(--rows) * var(--row-height));
     white-space: pre;
     color: inherit;
     background: transparent;
@@ -42,5 +43,5 @@
 .pytask-replay .fg-magenta, .pytask-replay .fg-brightmagenta { color: #d7adff; }
 .pytask-replay pre[aria-hidden] > span {
     display: block;
-    height: 1.5em;
+    height: var(--row-height);
 }
