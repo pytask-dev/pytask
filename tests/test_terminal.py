@@ -6,9 +6,12 @@ from collections import Counter
 from pathlib import Path
 
 import pexpect
+import pluggy
 import pytest
 from rich.spinner import Spinner
 
+from _pytask import hookspecs
+from _pytask import logging
 from _pytask import terminal
 from _pytask.console import console
 from _pytask.live import LiveExecution
@@ -19,6 +22,7 @@ from pytask import Session
 from pytask import Task
 from pytask import TaskOutcome
 from pytask import cli
+from pytask import hookimpl
 
 
 @pytest.mark.parametrize(
@@ -193,3 +197,59 @@ def task_slow():
     assert "captured message" in captured
     assert "1 running" not in captured
     assert "1 failed" in captured
+
+
+@pytest.mark.parametrize("compact", [True, False])
+def test_plugin_header(compact, monkeypatch):
+    class Workers:
+        @hookimpl
+        def pytask_log_session_header(self):
+            return "4 workers"
+
+    class Backend:
+        @hookimpl
+        def pytask_log_session_header(self):
+            return "[remote]"
+
+    class Legacy:
+        @hookimpl
+        def pytask_log_session_header(self):
+            console.print("legacy output")
+
+    monkeypatch.setattr(ExecutionReport, "compact", False)
+    pm = pluggy.PluginManager("pytask")
+    pm.add_hookspecs(hookspecs)
+    for plugin in (logging, Workers(), Backend(), Legacy()):
+        pm.register(plugin)
+    session = Session(
+        config={
+            "root": Path("project"),
+            "pm": pm,
+            "config": None,
+            "command": "build",
+            "verbose": 1,
+        }
+    )
+    monkeypatch.setattr(console, "is_interactive", compact)
+    monkeypatch.setattr(console, "width", 100)
+    with console.capture() as capture:
+        pm.hook.pytask_log_session_header(session=session)
+        if compact:
+            console.print(terminal.header(session, 2))
+    output = capture.get()
+    for part in ("4 workers", "[remote]", "legacy output"):
+        assert output.count(part) == 1
+    if compact:
+        assert "project · [remote] · 4 workers" in output
+        assert output.strip().endswith("2 tasks")
+    else:
+        assert "Start pytask session" in output
+
+
+def test_header_prioritizes_count(monkeypatch):
+    session = Session(config={"root": Path("project")}, header_extras=["remote" * 30])
+    monkeypatch.setattr(console, "width", 60)
+    with console.capture() as capture:
+        console.print(terminal.header(session, 12))
+    assert len(capture.get().splitlines()) == 1
+    assert capture.get().strip().endswith("12 tasks")

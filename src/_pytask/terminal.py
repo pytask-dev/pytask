@@ -1,11 +1,14 @@
-"""Compact Rich output for interactive builds."""
+"""Rich rendering for session headers and compact interactive builds."""
 
 from __future__ import annotations
 
+import platform
+import sys
 from dataclasses import dataclass
 from time import perf_counter
 from typing import TYPE_CHECKING
 
+import pluggy
 from rich.spinner import Spinner
 from rich.table import Table
 from rich.text import Text
@@ -17,6 +20,8 @@ from _pytask.outcomes import TaskOutcome
 if TYPE_CHECKING:
     from collections import Counter
     from collections.abc import Mapping
+
+    from pluggy._manager import DistFacade
 
     from _pytask.session import Session
 
@@ -68,6 +73,43 @@ def line(left: Text, right: str | Elapsed | Spinner) -> Table:
     return grid
 
 
+def print_session_info(session: Session) -> None:
+    """Print the full header outside compact mode."""
+    console.rule("Start pytask session", style="default")
+    console.print(
+        f"Platform: {sys.platform} -- Python {platform.python_version()}, "
+        f"pytask {_pytask.__version__}, pluggy {pluggy.__version__}",
+        highlight=False,
+        soft_wrap=True,
+    )
+    console.print(f"Root: {session.config['root']}")
+    if session.config["config"] is not None:
+        console.print(f"Configuration: {session.config['config']}")
+
+    plugin_info = session.config["pm"].list_plugin_distinfo()
+    if plugin_info:
+        formatted_plugins_w_versions = ", ".join(
+            _format_plugin_names_and_versions(plugin_info)
+        )
+        console.print(f"Plugins: {formatted_plugins_w_versions}")
+
+
+def _format_plugin_names_and_versions(
+    plugininfo: list[tuple[str, DistFacade]],
+) -> list[str]:
+    """Format name and version of loaded plugins."""
+    values: list[str] = []
+    for _, dist in plugininfo:
+        # Gets us name and version!
+        name = f"{dist.project_name}-{dist.version}"
+        # Questionable convenience, but it keeps things short.
+        name = name.removeprefix("pytask-")
+        # We decided to print python package names they can have more than one plugin.
+        if name not in values:
+            values.append(name)
+    return values
+
+
 def header(
     session: Session,
     total: int | None,
@@ -79,6 +121,10 @@ def header(
         ("pytask", "bold cyan"),
         (f" {_pytask.__version__} · {session.config['root'].name}", "dim"),
     )
+    for extra in session.header_extras:
+        title.append(f" · {extra}", style="dim")
+    title.no_wrap = True
+    title.overflow = "ellipsis"
     if total is None:
         return line(title, "")
     count = "1 task" if total == 1 else f"{total} tasks"
