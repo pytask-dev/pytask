@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections import Counter
+from contextlib import contextmanager
 from dataclasses import dataclass
 from dataclasses import field
 from time import perf_counter
@@ -14,6 +15,7 @@ import click
 from rich.box import ROUNDED
 from rich.errors import LiveError
 from rich.live import Live
+from rich.spinner import Spinner
 from rich.status import Status
 from rich.style import Style
 from rich.table import Table
@@ -119,6 +121,22 @@ class LiveManager:
             renderable=None, console=console, auto_refresh=False
         )
     )
+
+    @contextmanager
+    def collection(self, *, animate: bool) -> Generator[None, None, None]:
+        """Refresh the spinner during imports, before task capture starts."""
+        original = self._live
+        if animate:
+            self._live = Live(console=console, transient=True, refresh_per_second=8)
+        try:
+            self.start()
+            try:
+                yield
+            finally:
+                if self.is_started:
+                    self.stop(transient=True)
+        finally:
+            self._live = original
 
     def start(self) -> None:
         global _LIVE_DISPLAY_OWNER  # noqa: PLW0603
@@ -411,20 +429,26 @@ class LiveCollection:
 
     live_manager: LiveManager
     render_immediately: bool = True
+    _spinner: Spinner = field(default_factory=lambda: Spinner("dots", style="cyan"))
     _n_collected_tasks: int = 0
     _n_errors: int = 0
 
     @hookimpl(wrapper=True)
-    def pytask_collect(self) -> Generator[None, None, None]:
-        """Start the status of the collection."""
-        self.live_manager.start()
-        return (yield)
+    def pytask_collect(self, session: Session) -> Generator[None, None, None]:
+        """Show the project immediately, including while importing the first file."""
+        compact = terminal.compact(session)
+        with self.live_manager.collection(animate=compact):
+            if compact:
+                self._update_status(session)
+            return (yield)
 
     @hookimpl
-    def pytask_collect_file_log(self, reports: list[CollectionReport]) -> None:
+    def pytask_collect_file_log(
+        self, session: Session, reports: list[CollectionReport]
+    ) -> None:
         """Update the status after a file is collected."""
         self._update_statistics(reports)
-        self._update_status()
+        self._update_status(session)
 
     @hookimpl(wrapper=True)
     def pytask_collect_log(self) -> Generator[None, None, None]:
@@ -440,12 +464,21 @@ class LiveCollection:
             else:
                 self._n_errors += 1
 
-    def _update_status(self) -> None:
+    def _update_status(self, session: Session) -> None:
         """Update the status."""
         if not self.render_immediately:
             return
-        status = self._generate_status()
-        self.live_manager.update(status)
+        if terminal.compact(session):
+            self.live_manager.update(
+                terminal.header(
+                    session,
+                    self._n_collected_tasks,
+                    spinner=self._spinner,
+                    errors=self._n_errors,
+                )
+            )
+        else:
+            self.live_manager.update(self._generate_status())
 
     def _generate_status(self) -> Status:
         """Generate the status."""

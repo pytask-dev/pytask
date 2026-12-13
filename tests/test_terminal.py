@@ -1,17 +1,49 @@
 from __future__ import annotations
 
 from collections import Counter
+from pathlib import Path
 
 import pytest
+from rich.spinner import Spinner
 
 from _pytask import terminal
 from _pytask.console import console
 from _pytask.live import LiveExecution
 from _pytask.live import LiveManager
 from _pytask.logging_utils import TaskExecutionStatus
+from pytask import Session
 from pytask import Task
 from pytask import TaskOutcome
 from pytask import cli
+
+
+@pytest.mark.parametrize(
+    ("total", "collecting", "errors", "label"),
+    [
+        (0, True, 0, "collecting"),
+        (1, True, 0, "1 task"),
+        (12, True, 1, "12 tasks · 1 error"),
+        (0, True, 2, "collecting · 2 errors"),
+        (0, False, 0, "0 tasks"),
+        (1, False, 0, "1 task"),
+    ],
+)
+def test_collection_header(monkeypatch, total, collecting, errors, label):
+    monkeypatch.setattr(console, "width", 100)
+    session = Session(config={"root": Path("project")})
+    spinner = Spinner("dots")
+    with console.capture() as capture:
+        console.print(
+            terminal.header(
+                session, total, spinner=spinner if collecting else None, errors=errors
+            )
+        )
+    row = capture.get().strip()
+    assert row.startswith("pytask ")
+    assert " · project" in row
+    assert row.endswith(label)
+    assert any(frame in row for frame in spinner.frames) is collecting
+    assert len(row) == 100
 
 
 @pytest.mark.parametrize("fail", [False, True])
