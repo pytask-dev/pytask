@@ -11,6 +11,7 @@ from _pytask.console import console
 from _pytask.live import LiveExecution
 from _pytask.live import LiveManager
 from _pytask.logging_utils import TaskExecutionStatus
+from pytask import ExecutionReport
 from pytask import Session
 from pytask import Task
 from pytask import TaskOutcome
@@ -79,8 +80,50 @@ def test_parallel_progress(width, monkeypatch):
     output = capture.get()
     assert "5/8" in output
     assert "2 running" in output
-    assert "1 waiting" in output
-    assert "1 unchanged" in output
+    assert len(output.splitlines()) == 1
+    if width >= 80:
+        assert "1 waiting" in output
+        assert "1 unchanged" in output
+
+
+def test_header_delay(monkeypatch):
+    header = terminal.CollectionHeader(
+        Session(config={"root": Path("project")}), 0, 0, Spinner("dots"), 0
+    )
+    monkeypatch.setattr(terminal, "perf_counter", lambda: 0.299)
+    with console.capture() as capture:
+        console.print(header)
+    assert capture.get().strip().endswith("project")
+    monkeypatch.setattr(terminal, "perf_counter", lambda: 0.3)
+    with console.capture() as capture:
+        console.print(header)
+    assert capture.get().strip().endswith("collecting")
+
+
+def test_fast_parallel_tasks_keep_start_order(tmp_path):
+    live = LiveExecution(
+        live_manager=LiveManager(),
+        n_entries_in_table=5,
+        verbose=1,
+        editor_url_scheme="no_link",
+        render_immediately=False,
+        compact=True,
+        n_tasks=2,
+    )
+    for name in ("task_z", "task_a"):
+        task = Task(
+            base_name=name, path=tmp_path / "task_module.py", function=lambda: None
+        )
+        task.name = f"task_module.py::{name}"
+        live.add_task(task, TaskExecutionStatus.RUNNING)
+    live.update_report(ExecutionReport.from_task(task))
+    with console.capture() as capture:
+        console.print(
+            live._generate_table(reduce_table=True, sort_table=False, add_caption=True)
+        )
+    output = capture.get()
+    assert output.index("task_z") < output.index("task_a")
+    assert "running" not in output
 
 
 def test_concurrent_rows(tmp_path):
@@ -92,6 +135,7 @@ def test_concurrent_rows(tmp_path):
         render_immediately=False,
         compact=True,
         n_tasks=3,
+        started=0,
     )
     for model, status in [
         ("ols", TaskExecutionStatus.RUNNING),

@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+from _pytask.node_protocols import PTask
 from _pytask.skipping import pytask_execute_task_setup
 from pytask import ExitCode
 from pytask import Mark
@@ -171,11 +172,11 @@ def test_if_skipif_decorator_is_applied_skipping(tmp_path):
 
     session = build(paths=tmp_path)
     node = session.collection_reports[0].node
-    assert node is not None
-    assert len(node.markers) == 1  # type: ignore[union-attr]
-    assert node.markers[0].name == "skipif"  # type: ignore[union-attr]
-    assert node.markers[0].args == ()  # type: ignore[union-attr]
-    assert node.markers[0].kwargs == {"condition": True, "reason": "bla"}  # type: ignore[union-attr]
+    assert isinstance(node, PTask)
+    assert len(node.markers) == 1
+    assert node.markers[0].name == "skipif"
+    assert node.markers[0].args == ()
+    assert node.markers[0].kwargs == {"condition": True, "reason": "bla"}
 
     assert session.execution_reports[0].outcome == TaskOutcome.SKIP
     exc_info_0 = session.execution_reports[0].exc_info
@@ -203,11 +204,11 @@ def test_if_skipif_decorator_is_applied_execute(tmp_path):
 
     session = build(paths=tmp_path)
     node = session.collection_reports[0].node
-    assert node is not None
-    assert len(node.markers) == 1  # type: ignore[union-attr]
-    assert node.markers[0].name == "skipif"  # type: ignore[union-attr]
-    assert node.markers[0].args == (False,)  # type: ignore[union-attr]
-    assert node.markers[0].kwargs == {"reason": "bla"}  # type: ignore[union-attr]
+    assert isinstance(node, PTask)
+    assert len(node.markers) == 1
+    assert node.markers[0].name == "skipif"
+    assert node.markers[0].args == (False,)
+    assert node.markers[0].kwargs == {"reason": "bla"}
     assert session.execution_reports[0].outcome == TaskOutcome.SUCCESS
     assert session.execution_reports[0].exc_info is None
     assert session.execution_reports[1].outcome == TaskOutcome.SUCCESS
@@ -232,14 +233,14 @@ def test_if_skipif_decorator_is_applied_any_condition_matches(tmp_path):
 
     session = build(paths=tmp_path)
     node = session.collection_reports[0].node
-    assert node is not None
-    assert len(node.markers) == 2  # type: ignore[union-attr]
-    assert node.markers[0].name == "skipif"  # type: ignore[union-attr]
-    assert node.markers[0].args == ()  # type: ignore[union-attr]
-    assert node.markers[0].kwargs == {"condition": True, "reason": "No, I am not."}  # type: ignore[union-attr]
-    assert node.markers[1].name == "skipif"  # type: ignore[union-attr]
-    assert node.markers[1].args == ()  # type: ignore[union-attr]
-    assert node.markers[1].kwargs == {"condition": False, "reason": "I am fine"}  # type: ignore[union-attr]
+    assert isinstance(node, PTask)
+    assert len(node.markers) == 2
+    assert node.markers[0].name == "skipif"
+    assert node.markers[0].args == ()
+    assert node.markers[0].kwargs == {"condition": True, "reason": "No, I am not."}
+    assert node.markers[1].name == "skipif"
+    assert node.markers[1].args == ()
+    assert node.markers[1].kwargs == {"condition": False, "reason": "I am fine"}
 
     assert session.execution_reports[0].outcome == TaskOutcome.SKIP
     exc_info_0 = session.execution_reports[0].exc_info
