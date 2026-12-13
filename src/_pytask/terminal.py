@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+from time import perf_counter
 from typing import TYPE_CHECKING
 
 from rich.table import Table
@@ -18,6 +20,25 @@ if TYPE_CHECKING:
     from rich.spinner import Spinner
 
     from _pytask.session import Session
+
+
+PROGRESS_DELAY = 0.3
+
+
+@dataclass(frozen=True)
+class CollectionHeader:
+    session: Session
+    started: float
+    total: int
+    spinner: Spinner
+    errors: int
+
+    def __rich__(self) -> Table:
+        if not self.errors and perf_counter() - self.started < PROGRESS_DELAY:
+            return header(self.session, None)
+        return header(
+            self.session, self.total, spinner=self.spinner, errors=self.errors
+        )
 
 
 def compact(session: Session) -> bool:
@@ -38,12 +59,18 @@ def line(left: Text, right: str | Spinner) -> Table:
 
 
 def header(
-    session: Session, total: int, *, spinner: Spinner | None = None, errors: int = 0
+    session: Session,
+    total: int | None,
+    *,
+    spinner: Spinner | None = None,
+    errors: int = 0,
 ) -> Table:
     title = Text.assemble(
         ("pytask", "bold cyan"),
         (f" {_pytask.__version__} · {session.config['root'].name}", "dim"),
     )
+    if total is None:
+        return line(title, "")
     count = "1 task" if total == 1 else f"{total} tasks"
     if spinner is None:
         return line(title, count)
@@ -81,20 +108,6 @@ def progress(
 ) -> Table:
     done = counts.total()
     waiting = max(0, total - done - running - pending)
-    bar = Text()
-    width = max(1, console.width - len(f" {done}/{total}  {elapsed:.2f}s"))
-    scale = max(total, done + running + pending, 1)
-    n = 0
-    for count, style in [
-        *((counts[key], style) for key, (_, style) in _LABELS.items()),
-        (running, "cyan"),
-        (waiting + pending, "dim"),
-    ]:
-        n += count
-        end = round(width * n / scale)
-        bar.append("━" * (end - len(bar)), style)
-    grid = Table.grid(expand=True)
-    grid.add_row(line(bar, f"{done}/{total}  {elapsed:.2f}s"))
     detail = summary(counts) if done else Text()
     for count, label, style in [
         (running, "running", "cyan"),
@@ -105,8 +118,27 @@ def progress(
             if detail:
                 detail.append(" · ", "dim")
             detail.append(f"{count} {label}", style)
-    grid.add_row(detail)
-    return grid
+    if done == total:
+        return line(detail, f"{elapsed:.2f}s")
+    clock = f"{done}/{total}  {elapsed:.2f}s"
+    available = console.width - len(clock) - 1
+    if detail.cell_len > available:
+        detail = Text(f"{running} running", style="cyan")
+    width = available - detail.cell_len - 2
+    if width <= 0:
+        return line(detail, clock)
+    bar = Text()
+    scale = max(total, done + running + pending, 1)
+    n = 0
+    for count, style in [
+        *((counts[key], style) for key, (_, style) in _LABELS.items()),
+        (running, "cyan"),
+        (waiting + pending, "dim"),
+    ]:
+        n += count
+        end = round(width * n / scale)
+        bar.append("━" * (end - len(bar)), style)
+    return line(Text.assemble(detail, "  ", bar), clock)
 
 
 def task_row(
