@@ -408,10 +408,15 @@ def pytask_execute_log_end(session: Session, reports: list[ExecutionReport]) -> 
     counts = count_outcomes(reports, TaskOutcome)
 
     compact = terminal.compact(session)
-    if session.config["show_traceback"]:
-        if not compact:
-            console.print()
-        if counts[TaskOutcome.FAIL] and not compact:
+    failures = [report for report in reports if report.outcome == TaskOutcome.FAIL]
+    if compact:
+        terminal.print_failures(
+            failures,
+            show_traceback=session.config["show_traceback"],
+        )
+    elif session.config["show_traceback"]:
+        console.print()
+        if counts[TaskOutcome.FAIL]:
             console.rule(
                 Text("Failures", style=TaskOutcome.FAIL.style),
                 style=TaskOutcome.FAIL.style,
