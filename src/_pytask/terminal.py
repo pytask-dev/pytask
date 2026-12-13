@@ -41,7 +41,7 @@ class Elapsed:
         return Text(f"{self.prefix}{perf_counter() - self.started:.2f}s", style="dim")
 
 
-def line(left: Text, right: str | Elapsed) -> Table:
+def line(left: Text, right: str | Elapsed | Spinner) -> Table:
     grid = Table.grid(expand=True, padding=(0, 1))
     grid.add_column(ratio=1, overflow="fold")
     grid.add_column(justify="right", style="dim", no_wrap=True)
@@ -49,12 +49,23 @@ def line(left: Text, right: str | Elapsed) -> Table:
     return grid
 
 
-def header(session: Session, total: int) -> Table:
+def header(
+    session: Session, total: int, *, spinner: Spinner | None = None, errors: int = 0
+) -> Table:
     title = Text.assemble(
         ("pytask", "bold cyan"),
         (f" {_pytask.__version__} · {session.config['root'].name}", "dim"),
     )
-    return line(title, f"{total} task" if total == 1 else f"{total} tasks")
+    count = "1 task" if total == 1 else f"{total} tasks"
+    if spinner is None:
+        return line(title, count)
+    label = Text(count if total else "collecting")
+    if errors:
+        label.append(
+            " · 1 error" if errors == 1 else f" · {errors} errors", style="red"
+        )
+    spinner.update(text=label)
+    return line(title, spinner)
 
 
 _LABELS = {
