@@ -177,12 +177,12 @@ $ pytask build --n-entries-in-table 10
 
 ### `sort_table`
 
-You can decide whether the entries displayed in the live table are sorted alphabetically
-once all tasks have been executed, which can be helpful when working with many tasks.
-Use either `true` or `false`. This option is only supported in the configuration file.
+Compact interactive builds keep rows in task start order. Other modes sort the final
+table alphabetically. Set `sort_table` to `true` or pass `--sort-table` to sort the
+final table in either mode. Use `false` or `--do-not-sort-table` to disable sorting.
 
 ```toml
-sort_table = false  # default: true
+sort_table = false
 ```
 
 ### `paths`

@@ -1,0 +1,159 @@
+from __future__ import annotations
+
+from collections import Counter
+from pathlib import Path
+
+import pytest
+from rich.spinner import Spinner
+
+from _pytask import terminal
+from _pytask.console import console
+from _pytask.live import LiveExecution
+from _pytask.live import LiveManager
+from _pytask.logging_utils import TaskExecutionStatus
+from pytask import ExecutionReport
+from pytask import Session
+from pytask import Task
+from pytask import TaskOutcome
+from pytask import cli
+
+
+@pytest.mark.parametrize(
+    ("total", "collecting", "errors", "label"),
+    [
+        (0, True, 0, "collecting"),
+        (1, True, 0, "1 task"),
+        (12, True, 1, "12 tasks · 1 error"),
+        (0, True, 2, "collecting · 2 errors"),
+        (0, False, 0, "0 tasks"),
+        (1, False, 0, "1 task"),
+    ],
+)
+def test_collection_header(monkeypatch, total, collecting, errors, label):
+    monkeypatch.setattr(console, "width", 100)
+    session = Session(config={"root": Path("project")})
+    spinner = Spinner("dots")
+    with console.capture() as capture:
+        console.print(
+            terminal.header(
+                session, total, spinner=spinner if collecting else None, errors=errors
+            )
+        )
+    row = capture.get().strip()
+    assert row.startswith("pytask ")
+    assert " · project" in row
+    assert row.endswith(label)
+    assert any(frame in row for frame in spinner.frames) is collecting
+    assert len(row) == 100
+
+
+@pytest.mark.parametrize("fail", [False, True])
+def test_compact_build(tmp_path, runner, monkeypatch, fail):
+    monkeypatch.setattr(console, "is_interactive", True)
+    source = "def task_build(): pass"
+    if fail:
+        source = "def task_build(): raise ValueError('bad input')"
+    (tmp_path / "task_model.py").write_text(source)
+    result = runner.invoke(cli, [str(tmp_path)])
+    assert "1 task" in result.output, result.output
+    assert "task_model.py" in result.output
+    assert "Summary" not in result.output
+    if fail:
+        assert result.exit_code == 1
+        assert "1 failed" in result.output
+        assert "bad input" in result.output
+    else:
+        assert result.exit_code == 0
+        assert "1 succeeded" in result.output
+        rerun = runner.invoke(cli, [str(tmp_path)])
+        assert "1 unchanged" in rerun.output, rerun.output
+
+
+@pytest.mark.parametrize("width", [40, 80, 120])
+def test_parallel_progress(width, monkeypatch):
+    monkeypatch.setattr(console, "width", width)
+    counts = Counter({TaskOutcome.SUCCESS: 4, TaskOutcome.SKIP_UNCHANGED: 1})
+    with console.capture() as capture:
+        console.print(terminal.progress(counts, 8, 2, 0, 3.7))
+    output = capture.get()
+    assert "5/8" in output
+    assert "2 running" in output
+    assert len(output.splitlines()) == 1
+    if width >= 80:
+        assert "1 waiting" in output
+        assert "1 unchanged" in output
+
+
+def test_header_delay(monkeypatch):
+    header = terminal.CollectionHeader(
+        Session(config={"root": Path("project")}), 0, 0, Spinner("dots"), 0
+    )
+    monkeypatch.setattr(terminal, "perf_counter", lambda: 0.299)
+    with console.capture() as capture:
+        console.print(header)
+    assert capture.get().strip().endswith("project")
+    monkeypatch.setattr(terminal, "perf_counter", lambda: 0.3)
+    with console.capture() as capture:
+        console.print(header)
+    assert capture.get().strip().endswith("collecting")
+
+
+def test_fast_parallel_tasks_keep_start_order(tmp_path):
+    live = LiveExecution(
+        live_manager=LiveManager(),
+        n_entries_in_table=5,
+        verbose=1,
+        editor_url_scheme="no_link",
+        render_immediately=False,
+        compact=True,
+        n_tasks=2,
+    )
+    for name in ("task_z", "task_a"):
+        task = Task(
+            base_name=name, path=tmp_path / "task_module.py", function=lambda: None
+        )
+        task.name = f"task_module.py::{name}"
+        live.add_task(task, TaskExecutionStatus.RUNNING)
+    live.update_report(ExecutionReport.from_task(task))
+    with console.capture() as capture:
+        console.print(
+            live._generate_table(reduce_table=True, sort_table=False, add_caption=True)
+        )
+    output = capture.get()
+    assert output.index("task_z") < output.index("task_a")
+    assert "running" not in output
+
+
+def test_concurrent_rows(tmp_path):
+    live = LiveExecution(
+        live_manager=LiveManager(),
+        n_entries_in_table=1,
+        verbose=1,
+        editor_url_scheme="no_link",
+        render_immediately=False,
+        compact=True,
+        n_tasks=3,
+        started=0,
+    )
+    for model, status in [
+        ("ols", TaskExecutionStatus.RUNNING),
+        ("iv", TaskExecutionStatus.PENDING),
+    ]:
+        task = Task(
+            base_name=f"task_fit[{model}]",
+            path=tmp_path / "task_model.py",
+            function=lambda: None,
+        )
+        task.name = f"task_model.py::task_fit[{model}]"
+        live.add_task(task, status)
+    with console.capture() as capture:
+        console.print(
+            live._generate_table(reduce_table=True, sort_table=False, add_caption=True)
+        )
+    output = capture.get()
+    assert output.count("task_model.py") == 1
+    assert "task_fit[ols]" in output
+    assert "task_fit[iv]" in output
+    assert "1 running" in output
+    assert "1 pending" in output
+    assert "1 waiting" in output
