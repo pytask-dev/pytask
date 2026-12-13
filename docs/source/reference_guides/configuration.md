@@ -271,3 +271,15 @@ task_files = ["task_*.py"]  # default
 
 task_files = ["task_*.py", "tasks_*.py"]
 ```
+
+### `tb`
+
+Set the default [traceback format](../tutorials/debugging.md#tracebacks) for failed
+tasks. Choose from `auto` (default), `long`, `short`, `line`, `native`, and `no`.
+
+```toml
+[tool.pytask.ini_options]
+tb = "short"
+```
+
+Override this setting for a single run with `pytask --tb=long`.

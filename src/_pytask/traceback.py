@@ -2,16 +2,26 @@
 
 from __future__ import annotations
 
+import linecache
+from copy import copy
 from dataclasses import dataclass
 from dataclasses import field
+from dataclasses import replace
 from pathlib import Path
+from traceback import format_exception
 from types import TracebackType
 from typing import TYPE_CHECKING
 from typing import ClassVar
+from typing import Literal
+from typing import get_args
 
 import pluggy
+from rich.console import Group
+from rich.text import Text
+from rich.traceback import Stack
 from rich.traceback import Trace
 from rich.traceback import Traceback as RichTraceback
+from rich.tree import Tree
 
 import _pytask
 from _pytask.outcomes import Exit
@@ -47,10 +57,101 @@ OptionalExceptionInfo: TypeAlias = (
 )
 
 
+TracebackMode: TypeAlias = Literal["auto", "long", "short", "line", "native", "no"]
+TRACEBACK_MODES = get_args(TracebackMode)
+
+
+def _leaf_count(error: BaseException) -> int:
+    if isinstance(error, BaseExceptionGroup):
+        return sum(_leaf_count(child) for child in error.exceptions)
+    return 1
+
+
+def exception_summary(
+    info: OptionalExceptionInfo | None, *, message: bool = True
+) -> str:
+    """Summarize a failure without formatting or expanding its traceback."""
+    if not info or info[0] is None:
+        return "Failed"
+    error = info[1]
+    label = info[0].__name__
+    if isinstance(error, BaseExceptionGroup):
+        count = _leaf_count(error)
+        label += f" · {count} error" if count == 1 else f" · {count} errors"
+    if message and error is not None:
+        try:
+            value = (
+                error.message if isinstance(error, BaseExceptionGroup) else str(error)
+            )
+        except Exception:  # noqa: BLE001
+            value = "<exception str() failed>"
+        if value:
+            label += ": " + " ".join(value.splitlines())
+    return label
+
+
+class _AutoTraceback(RichTraceback):
+    """Reuse Rich's syntax and locals rendering with per-frame context."""
+
+    def _render_stack(self, stack: Stack) -> Group:
+        if not stack.frames[1:-1]:
+            return super()._render_stack(stack)
+        middle = copy(self)
+        middle.extra_lines = 0
+        return Group(
+            super()._render_stack(replace(stack, frames=stack.frames[:1])),
+            RichTraceback._render_stack(
+                middle, replace(stack, frames=stack.frames[1:-1])
+            ),
+            super()._render_stack(replace(stack, frames=stack.frames[-1:])),
+        )
+
+
+def _stack_label(stack: Stack, *, grouped: bool) -> Text:
+    label = Text(stack.exc_type, style="bold red")
+    if stack.exc_value:
+        label.append(f": {stack.exc_value}", style="default")
+    for note in getattr(stack, "notes", ()):
+        label.append(f"\n{note}", style="dim")
+    frames = stack.frames[-1:] if grouped else stack.frames
+    for frame in frames:
+        label.append(f"\n{frame.filename}:{frame.lineno} in {frame.name}", style="dim")
+        if not grouped:
+            source = frame.line or linecache.getline(frame.filename, frame.lineno)
+            if source.strip():
+                label.append(f"\n  {source.strip()}", style="default")
+    if stack.syntax_error:
+        syntax = stack.syntax_error
+        label.append(f"\n{syntax.filename}:{syntax.lineno}\n  {syntax.line.strip()}")
+    return label
+
+
+def _short_trace(
+    trace: Trace, *, grouped: bool = False
+) -> Generator[Text | Tree, None, None]:
+    """Keep cause chains, notes and group structure without repeated panels."""
+    for stack in reversed(trace.stacks):
+        children = getattr(stack, "exceptions", ())
+        label = _stack_label(stack, grouped=grouped)
+        if children:
+            tree = Tree(label, guide_style="dim")
+            for child in children:
+                tree.add(Group(*_short_trace(child, grouped=True)))
+            yield tree
+        else:
+            yield label
+        if stack is not trace.stacks[0]:
+            yield Text(
+                "The above exception caused:" if stack.is_cause else "During handling:",
+                style="dim",
+            )
+
+
 @dataclass
 class Traceback:
     exc_info: OptionalExceptionInfo
     show_locals: bool = field(default_factory=lambda: Traceback._show_locals)
+    mode: TracebackMode = "long"
 
     _show_locals: ClassVar[bool] = False
     suppress: ClassVar[tuple[Path, ...]] = (
@@ -69,19 +170,35 @@ class Traceback:
             self.exc_info, suppress=self.suppress
         )
 
-        if isinstance(filtered_exc_info[2], str):
-            yield filtered_exc_info[2]
-        elif isinstance(filtered_exc_info[2], Trace):
-            yield RichTraceback(
-                trace=filtered_exc_info[2], show_locals=self.show_locals
-            )
-        elif filtered_exc_info[0] is not None and filtered_exc_info[1] is not None:
-            yield RichTraceback.from_exception(
-                filtered_exc_info[0],
-                filtered_exc_info[1],
-                filtered_exc_info[2],
-                show_locals=self.show_locals,
-            )
+        kind, error, tb = filtered_exc_info
+        if self.mode == "no":
+            return
+        if self.mode == "line":
+            yield Text(exception_summary(filtered_exc_info))
+            return
+        if isinstance(tb, str):
+            yield Text(tb)
+            return
+        if isinstance(tb, Trace):
+            trace = tb
+        elif kind is not None and error is not None:
+            if self.mode == "native" or (
+                isinstance(error, BaseExceptionGroup) and not hasattr(Stack, "is_group")
+            ):
+                yield Text("".join(format_exception(kind, error, tb)).rstrip())
+                return
+            trace = RichTraceback.extract(kind, error, tb, show_locals=self.show_locals)
+        else:
+            return
+
+        grouped = any(getattr(stack, "exceptions", ()) for stack in trace.stacks)
+        if self.mode == "short" or (
+            self.mode == "auto" and grouped and not self.show_locals
+        ):
+            yield from _short_trace(trace)
+        else:
+            renderer = _AutoTraceback if self.mode == "auto" else RichTraceback
+            yield renderer(trace=trace, show_locals=self.show_locals)
 
 
 def remove_traceback_from_exc_info(

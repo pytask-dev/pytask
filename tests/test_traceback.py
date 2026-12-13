@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 import textwrap
 
 import pytest
@@ -98,3 +99,109 @@ def test_render_traceback_preserves_implicit_exception_context():
 
     assert exc.__context__ is not None
     assert not exc.__suppress_context__
+
+
+@pytest.mark.parametrize("mode", ["auto", "long", "short", "line", "native", "no"])
+def test_tb_modes(runner, tmp_path, mode, monkeypatch):
+    monkeypatch.setattr(console, "width", 240)
+    source = """
+    def task_outer():
+        # outer context
+        helper()
+
+
+    def helper():
+        # intermediate context
+        inner()
+
+
+    def inner():
+        # inner context
+        print("diagnostic")
+        raise ValueError("broken")
+    """
+    (tmp_path / "task_tb.py").write_text(textwrap.dedent(source))
+    result = runner.invoke(cli, [str(tmp_path), f"--tb={mode}"])
+    assert result.exit_code == ExitCode.FAILED, result.output
+    output = result.output
+    assert ("ValueError: broken" in output) is (mode != "no")
+    assert ("Captured stdout" in output) is (mode not in {"line", "no"})
+    assert ("# outer context" in output) is (mode in {"auto", "long"})
+    assert ("# intermediate context" in output) is (mode == "long")
+    assert ("# inner context" in output) is (mode in {"auto", "long"})
+    # Rich can wrap paths and function names across panel borders.
+    normalized = re.sub(r"[\s│]+", "", output)
+    assert ("inhelper" in normalized) is (mode not in {"line", "no"})
+    if mode == "line":
+        assert "task_tb.py::task_outer - ValueError: broken" in output
+    if mode == "native":
+        assert "File" in output
+        assert ", line " in output
+        assert "Traceback (most recent call last):" in output
+
+
+def test_tb_auto_is_default(runner, tmp_path, monkeypatch):
+    monkeypatch.setattr(console, "width", 240)
+    (tmp_path / "task_tb.py").write_text(
+        """def task_outer():
+    helper()
+
+
+def helper():
+    # intermediate context
+    inner()
+
+def inner():
+    raise ValueError("broken")
+"""
+    )
+    result = runner.invoke(cli, [str(tmp_path)])
+    assert result.exit_code == ExitCode.FAILED
+    assert "inhelper" in re.sub(r"[\s│]+", "", result.output)
+    assert "# intermediate context" not in result.output
+
+
+@pytest.mark.parametrize("mode", ["auto", "short"])
+def test_tb_nested_group(runner, tmp_path, mode):
+    source = """
+    def task_validate():
+        errors = [ValueError("age"), TypeError("income")]
+        raise ExceptionGroup("survey", [
+            ExceptionGroup("columns", errors), KeyError("ids")
+        ])
+    """
+    (tmp_path / "task_data.py").write_text(textwrap.dedent(source))
+    result = runner.invoke(cli, [str(tmp_path), "--tb", mode])
+    assert result.exit_code == ExitCode.FAILED
+    assert "ValueError: age" in result.output
+    assert "TypeError: income" in result.output
+    assert "KeyError: 'ids'" in result.output
+    assert "Sub-exception #" not in result.output
+
+
+@pytest.mark.parametrize("mode", ["auto", "long", "short", "native"])
+def test_tb_worker_trace(mode):
+    try:
+        msg = "remote failure"
+        raise ValueError(msg)  # noqa: TRY301
+    except ValueError as exc:
+        trace = RichTraceback.extract(type(exc), exc, exc.__traceback__)
+        info = (type(exc), exc, trace)
+    output = render_to_string(Traceback(info, mode=mode), console)
+    assert "remote failure" in output
+    assert "test_tb_worker_trace" in output
+    legacy = Traceback((ValueError, ValueError(), "worker text"), mode=mode)
+    assert "worker text" in render_to_string(legacy, console)
+
+
+def test_tb_config_and_override(tmp_path, runner):
+    (tmp_path / "task_tb.py").write_text("def task_bad(): raise ValueError('bad')")
+    (tmp_path / "pyproject.toml").write_text('[tool.pytask.ini_options]\ntb = "line"\n')
+    result = runner.invoke(cli, [str(tmp_path)])
+    assert "task_tb.py::task_bad - ValueError: bad" in result.output
+    result = runner.invoke(cli, [str(tmp_path), "--tb=long"])
+    assert "Traceback" in result.output
+    result = runner.invoke(
+        cli, [str(tmp_path), "--show-no-traceback", "--show-errors-immediately"]
+    )
+    assert "ValueError" not in result.output
