@@ -323,13 +323,6 @@ def playback(cast: list[str]) -> list[tuple[int, str]]:
             last = now
         stream.feed(output.replace("\x1b[2m", "\x1b[90m"))
     final = render(screen)
-    lines = final.splitlines()
-    # Many commands print their entire result in a single terminal write.
-    # Reveal new rows even when the last write also replaced a live progress bar.
-    previous_rows = frames[-1][1].count("\n") + 1
-    for i in range(previous_rows + 1, len(lines)):
-        pause = 500 if "Captured " in lines[i] else FRAME_MS
-        add_frame(frames, "\n".join(lines[:i]).rstrip(), pause)
     add_frame(frames, final, 3500)
     return frames
 
