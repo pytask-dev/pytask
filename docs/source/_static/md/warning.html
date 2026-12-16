@@ -1,26 +1,25 @@
-<div class="pytask-replay" style="--rows: 23">
+<div class="pytask-replay" style="--rows: 22">
 <pre class="transcript">$ pytask
 <span class="fg-cyan">pytask</span><span class="fg-brightblack"> 0.8.0 · my_project</span>                                                 <span class="fg-brightblack">1 task</span>
 
 <span class="fg-brightblack">task_example.py</span>
-<span class="fg-green">✓  </span>task_warning                                                            <span class="fg-brightblack">0.04s</span>
+<span class="fg-green">✓  </span>task_warning                                                            <span class="fg-brightblack">0.02s</span>
 
-<span class="fg-green">1 succeeded</span><span class="fg-brightblack">                                                               </span> <span class="fg-brightblack">0.05s</span>
+<span class="fg-green">1 succeeded</span><span class="fg-brightblack">                                                               </span> <span class="fg-brightblack">0.02s</span>
 
-<span class="fg-brown">Warnings · 1</span>
-<span class="fg-ffaf5f">/home/example/my_project/task_example.py:11: ChainedAssignmentError: A value is</span>
-<span class="fg-ffaf5f">being set on a copy of a DataFrame or Series through chained assignment.</span>
-<span class="fg-ffaf5f">Such chained assignment never works to update the original DataFrame or Series,</span>
-<span class="fg-ffaf5f">because the intermediate object on which we are setting values always behaves as</span>
-<span class="fg-ffaf5f">a copy (due to Copy-on-Write).</span>
+<span class="fg-brown">ChainedAssignmentError</span><span class="fg-brightblack">  task_example.py:11 · </span>task_warning
+  A value is being set on a copy of a DataFrame or Series through chained
+  assignment.
+  Such chained assignment never works to update the original DataFrame or
+  Series, because the intermediate object on which we are setting values always
+  behaves as a copy (due to Copy-on-Write).
 
-<span class="fg-ffaf5f">Try using &#x27;.loc[row_indexer, col_indexer] = value&#x27; instead, to perform the</span>
-<span class="fg-ffaf5f">assignment in a single step.</span>
+  Try using &#x27;.loc[row_indexer, col_indexer] = value&#x27; instead, to perform the
+  assignment in a single step.
 
-<span class="fg-ffaf5f">See the documentation for a more detailed explanation:</span>
-<span class="fg-ffaf5f">https://pandas.pydata.org/docs/dev/user_guide/migration.html#chained-assignment</span>
-<span class="fg-ffaf5f">  df[df[&quot;a&quot;] &lt; 5][&quot;b&quot;] = 1</span>
-  <span class="fg-brightblack">task_example.py::task_warning</span>
-<span class="fg-brightblack">https://pytask-dev.rtfd.io/en/stable/how_to_guides/capture_warnings.html</span></pre>
-<template data-timeline="[[50,1,[[0,0,2]]],[50,1,[[0,0,3]]],[50,1,[[0,0,4]]],[50,1,[[0,0,5]]],[50,1,[[0,0,6]]],[50,1,[[0,0,7]]],[500,1,[[0,0]]],[393,2,[[1,1]]],[128,2,[[1,2]]],[84,2,[[1,3]]],[50,5,[[1,4],[2,5],[3,6],[4,7]]]]"><pre>$ pytask</pre><pre><span class="fg-cyan">pytask</span><span class="fg-brightblack"> 0.8.0 · my_project</span></pre><pre><span class="fg-cyan">pytask</span><span class="fg-brightblack"> 0.8.0 · my_project</span>                                           <span class="fg-cyan">⠏</span><span class="fg-brightblack"> collecting</span></pre><pre><span class="fg-cyan">pytask</span><span class="fg-brightblack"> 0.8.0 · my_project</span>                                           <span class="fg-cyan">⠙</span><span class="fg-brightblack"> collecting</span></pre><pre><span class="fg-cyan">pytask</span><span class="fg-brightblack"> 0.8.0 · my_project</span>                                                 <span class="fg-brightblack">1 task</span></pre><pre></pre><pre><span class="fg-brightblack">task_example.py</span></pre><pre><span class="fg-cyan">⠹</span>  task_warning                                                            <span class="fg-brightblack">0.00s</span></pre></template>
+  See the documentation for a more detailed explanation:
+  https://pandas.pydata.org/docs/dev/user_guide/migration.html#chained-assignmen
+  t
+<span class="fg-brightblack">  11 │ df[df[&quot;a&quot;] &lt; 5][&quot;b&quot;] = 1</span></pre>
+<template data-timeline="[[50,1,[[0,0,2]]],[50,1,[[0,0,3]]],[50,1,[[0,0,4]]],[50,1,[[0,0,5]]],[50,1,[[0,0,6]]],[50,1,[[0,0,7]]],[500,1,[[0,0]]],[257,2,[[1,1]]],[50,2,[[1,2]]]]"><pre>$ pytask</pre><pre><span class="fg-cyan">pytask</span><span class="fg-brightblack"> 0.8.0 · my_project</span></pre><pre><span class="fg-cyan">pytask</span><span class="fg-brightblack"> 0.8.0 · my_project</span>                                                 <span class="fg-brightblack">1 task</span></pre></template>
 </div>

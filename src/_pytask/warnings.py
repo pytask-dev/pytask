@@ -6,6 +6,8 @@ https://github.com/pytest-dev/pytest/blob/main/src/_pytest/warnings.py
 
 from __future__ import annotations
 
+import linecache
+import os
 from collections import defaultdict
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
@@ -15,6 +17,7 @@ import click
 from rich.padding import Padding
 from rich.text import Text
 
+from _pytask import terminal
 from _pytask.console import console
 from _pytask.pluginmanager import hookimpl
 from _pytask.warnings_utils import WarningReport
@@ -23,6 +26,7 @@ from _pytask.warnings_utils import parse_filterwarnings
 
 if TYPE_CHECKING:
     from collections.abc import Generator
+    from pathlib import Path
 
     from rich.console import Console
     from rich.console import ConsoleOptions
@@ -86,10 +90,16 @@ class WarningsNameSpace:
         """Log warnings at the end of a session."""
         if session.warnings:
             console.print()
+            compact = terminal.compact(session)
+            if not compact:
+                console.print(
+                    Text(f"Warnings · {len(session.warnings)}", style="bold yellow")
+                )
             console.print(
-                Text(f"Warnings · {len(session.warnings)}", style="bold yellow")
+                _WarningsRenderable(
+                    session.warnings, root=session.config["root"] if compact else None
+                )
             )
-            console.print(_WarningsRenderable(session.warnings))
 
 
 @dataclass
@@ -98,11 +108,15 @@ class _WarningsRenderable:
 
     warnings: list[WarningReport]
     max_locations: int = 5
+    root: Path | None = None
 
     def __rich_console__(
         self, console: Console, options: ConsoleOptions
     ) -> RenderResult:
         """Group, sort, and display warnings."""
+        if self.root is not None:
+            yield from _compact_warnings(self.warnings, self.root, self.max_locations)
+            return
         msg_to_loc = defaultdict(list)
         for warning in self.warnings:
             location = warning.id_ or "{}:{}".format(*warning.fs_location)
@@ -125,3 +139,47 @@ class _WarningsRenderable:
             "https://pytask-dev.rtfd.io/en/stable/how_to_guides/capture_warnings.html",
             style="dim",
         )
+
+
+def _compact_warnings(
+    reports: list[WarningReport], root: Path, limit: int
+) -> RenderResult:
+    """Show the category, origin and source without changing public WarningReport."""
+    groups: dict[tuple[str, tuple[str, int]], list[str]] = defaultdict(list)
+    for report in reports:
+        groups[report.message, report.fs_location].append(report.id_ or "")
+    for index, ((message, (filename, number)), ids) in enumerate(groups.items()):
+        if index:
+            yield ""
+        category, detail, source = _warning_parts(message, filename, number)
+        path = filename.removeprefix(str(root) + os.sep)
+        heading = Text.assemble((category, "bold yellow"))
+        if len(ids) > 1:
+            heading.append(f" \N{MULTIPLICATION SIGN}{len(ids)}", style="bold yellow")
+        heading.append(f"  {path}:{number}", style="dim")
+        locations = sorted(set(ids) - {""})
+        if len(locations) == 1:
+            task = locations[0].removeprefix(f"{path}::")
+            heading.append(" · ", style="dim")
+            heading.append(task, style="default")
+        yield heading
+        yield Padding.indent(Text(detail, style="bold"), 2)
+        if source:
+            yield Text(f"  {number} │ {source}", style="dim")
+        if len(locations) > 1:
+            for location in locations[:limit]:
+                yield Text(f"  {location}", style="dim")
+            if len(locations) > limit:
+                yield Text(f"  … and {len(locations) - limit} more", style="dim")
+
+
+def _warning_parts(message: str, filename: str, number: int) -> tuple[str, str, str]:
+    # Python's formatwarning includes the filename and source in the message.
+    body = message.removeprefix(f"{filename}:{number}: ").rstrip()
+    category, separator, detail = body.partition(": ")
+    if not separator or "\n" in category:
+        category, detail = "Warning", body
+    source = linecache.getline(filename, number).strip()
+    if source:
+        detail = detail.removesuffix(f"\n  {source}")
+    return category, detail, source
