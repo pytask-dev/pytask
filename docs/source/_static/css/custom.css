@@ -65,3 +65,11 @@ li pre {
     text-decoration: none;
     border-bottom: 0;
 }
+
+/* Keep the dark outline of Open Check legible on either header palette. */
+.md-logo img {
+    background: #f3fbf9;
+    border-radius: 22%;
+    padding: 0.13rem;
+    box-sizing: content-box;
+}
