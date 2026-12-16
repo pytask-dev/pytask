@@ -246,6 +246,30 @@ def test_plugin_header(compact, monkeypatch):
         assert "Start pytask session" in output
 
 
+@pytest.mark.parametrize(
+    ("command", "count", "expected"),
+    [
+        ("clean", 0, "0 paths removed"),
+        ("collect", 1, "1 task shown"),
+        ("profile", 2, "2 tasks profiled"),
+        ("lock", 1, "1 entry changed"),
+        ("lock", 2, "2 entries changed"),
+    ],
+)
+def test_command_summary(monkeypatch, command, count, expected):
+    monkeypatch.setattr(console, "is_interactive", True)
+    session = Session(
+        config={"root": Path("project"), "command": command, "verbose": 1}
+    )
+    with console.capture() as capture:
+        console.print(terminal.header(session, 3))
+        terminal.finish_command(session, count, expected.split()[-1])
+    output = capture.get()
+    assert f"project · {command}" in output
+    assert "3 tasks" in output
+    assert expected in output
+
+
 def test_header_prioritizes_count(monkeypatch):
     session = Session(config={"root": Path("project")}, header_extras=["remote" * 30])
     monkeypatch.setattr(console, "width", 60)

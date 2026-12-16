@@ -12,6 +12,7 @@ from typing import Any
 
 import click
 
+from _pytask import terminal
 from _pytask.click import ColoredCommand
 from _pytask.click import EnumChoice
 from _pytask.console import console
@@ -129,10 +130,9 @@ def clean(**raw_config: Any) -> NoReturn:  # noqa: C901, PLR0912
                 *unknown_paths, *session.config["paths"]
             )
 
+            removed = 0
             if unknown_paths:
-                targets = "Files"
-                if session.config["directories"]:
-                    targets += " and directories"
+                targets = "Files and directories" if include_directories else "Files"
                 console.print(f"\n{targets} which can be removed:\n")
                 for path in unknown_paths:
                     short_path = relative_to(path, common_ancestor)
@@ -151,22 +151,26 @@ def clean(**raw_config: Any) -> NoReturn:  # noqa: C901, PLR0912
                                 shutil.rmtree(path)
                             else:
                                 path.unlink()
+                            removed += 1
             else:
                 console.print()
                 console.print(
                     "There are no files and directories which can be deleted."
                 )
 
-            console.print()
-            console.rule(style="default")
+            preview = session.config["mode"] == _CleanMode.DRY_RUN
+            terminal.finish_command(
+                session,
+                len(unknown_paths) if preview else removed,
+                "would be removed" if preview else "removed",
+            )
 
         except CollectionError:
             session.exit_code = ExitCode.COLLECTION_FAILED
-            console.rule(style="failed")
 
         except Exception:  # noqa: BLE001  # pragma: no cover
             console.print(Traceback(sys.exc_info()))
-            console.rule(style="failed")
+            console.print("Command failed", style="bold red")
             session.exit_code = ExitCode.FAILED
 
     session.hook.pytask_unconfigure(session=session)

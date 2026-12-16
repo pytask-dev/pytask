@@ -11,6 +11,7 @@ from typing import cast
 
 import click
 
+from _pytask import terminal
 from _pytask.click import ColoredCommand
 from _pytask.click import ColoredGroup
 from _pytask.console import console
@@ -267,8 +268,11 @@ def _run_lock_command(
             planned_changes = planner(session)
 
             if planned_changes:
-                _apply_changes(session, planned_changes)
+                if terminal.compact(session):
+                    console.print()
+                changes = _apply_changes(session, planned_changes)
             else:
+                changes = []
                 console.print()
                 console.print(empty_message)
 
@@ -278,17 +282,18 @@ def _run_lock_command(
             if not session.config["dry_run"]:
                 session.config["lockfile_state"].flush()
 
-            console.print()
-            console.rule(style="default")
+            terminal.finish_command(
+                session,
+                len(changes),
+                "would change" if session.config["dry_run"] else "changed",
+            )
         except CollectionError:
             session.exit_code = ExitCode.COLLECTION_FAILED
-            console.rule(style="failed")
         except ResolvingDependenciesError:
             session.exit_code = ExitCode.DAG_FAILED
-            console.rule(style="failed")
         except Exception:  # noqa: BLE001
             console.print(Traceback(sys.exc_info()))
-            console.rule(style="failed")
+            console.print("Command failed", style="bold red")
             session.exit_code = ExitCode.FAILED
 
     # Configuration can fail before the session receives the plugin manager's hook
