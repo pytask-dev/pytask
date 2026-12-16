@@ -217,6 +217,8 @@ class Skipped(PytaskOutcome):
 class SkippedAncestorFailed(PytaskOutcome):
     """Outcome if an ancestor failed."""
 
+    reasons: frozenset[str] = frozenset()
+
 
 class SkippedUnchanged(PytaskOutcome):
     """Outcome if task has run before and is unchanged."""

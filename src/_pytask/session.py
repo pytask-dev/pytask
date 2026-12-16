@@ -10,6 +10,7 @@ from typing import Any
 from pluggy import HookRelay
 
 from _pytask.dag_graph import DAG
+from _pytask.dag_utils import immediate_task_predecessors
 from _pytask.outcomes import ExitCode
 
 if TYPE_CHECKING:
@@ -77,6 +78,13 @@ class Session:
         """Publish the processed outcome before releasing dependent tasks."""
         self.execution_reports.append(report)
         self._task_reports[report.task.signature] = report
+
+    def _predecessor_reports(self, task: PTask) -> list[ExecutionReport]:
+        """Read completed producers from the current DAG, including after rebuilds."""
+        return [
+            self._task_reports[key]
+            for key in immediate_task_predecessors(task.signature, self.dag)
+        ]
 
     @classmethod
     def from_config(cls, config: dict[str, Any]) -> Session:
