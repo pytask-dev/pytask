@@ -21,7 +21,7 @@ def measure(size: int) -> float:
             source += (
                 f"def task_{i}(path=Path('{i - 1}'), produces=Path('{i}')): pass\n"
             )
-        (root / "task_chain.py").write_text(source)
+        (root / f"task_{root.name}.py").write_text(source)
         start = perf_counter()
         session = build(paths=root, dry_run=True, verbose=0, database_url="sqlite://")
         elapsed = perf_counter() - start
