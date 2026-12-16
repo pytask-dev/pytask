@@ -318,7 +318,9 @@ def playback(cast: list[str]) -> list[tuple[int, str]]:
             # Show the previous state for the elapsed interval before this write.
             text = render(screen)
             add_frame(
-                frames, text, 600 if text.endswith("[y/N]:") else min(now - last, 500)
+                frames,
+                text,
+                600 if text.endswith(("[y/N]:", "[y/N]")) else min(now - last, 500),
             )
             last = now
         stream.feed(output.replace("\x1b[2m", "\x1b[90m"))

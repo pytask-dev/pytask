@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING
 from typing import Any
 
 import click
+from rich.text import Text
 
 from _pytask import terminal
 from _pytask.click import ColoredCommand
@@ -159,7 +160,7 @@ def clean(**raw_config: Any) -> NoReturn:  # noqa: C901, PLR0912
                 )
 
             preview = session.config["mode"] == _CleanMode.DRY_RUN
-            terminal.finish_command(
+            _finish_clean(
                 session,
                 len(unknown_paths) if preview else removed,
                 "would be removed" if preview else "removed",
@@ -325,3 +326,13 @@ def _find_all_unknown_paths_per_recursive_node(
             yield from _find_all_unknown_paths_per_recursive_node(
                 n, include_directories
             )
+
+
+def _finish_clean(session: Session, count: int, action: str) -> None:
+    """Summarize the paths affected by a clean command."""
+    if not terminal.compact(session):
+        console.rule(style="neutral")
+        return
+    noun = "path" if count == 1 else "paths"
+    console.print()
+    console.print(Text(f"{count} {noun} {action}", style="dim"))

@@ -246,28 +246,32 @@ def test_plugin_header(compact, monkeypatch):
         assert "Start pytask session" in output
 
 
-@pytest.mark.parametrize(
-    ("command", "count", "expected"),
-    [
-        ("clean", 0, "0 paths removed"),
-        ("collect", 1, "1 task shown"),
-        ("profile", 2, "2 tasks profiled"),
-        ("lock", 1, "1 entry changed"),
-        ("lock", 2, "2 entries changed"),
-    ],
-)
-def test_command_summary(monkeypatch, command, count, expected):
+@pytest.mark.parametrize("command", ["clean", "collect", "profile", "lock"])
+def test_command_header(monkeypatch, command):
     monkeypatch.setattr(console, "is_interactive", True)
     session = Session(
         config={"root": Path("project"), "command": command, "verbose": 1}
     )
     with console.capture() as capture:
         console.print(terminal.header(session, 3))
-        terminal.finish_command(session, count, expected.split()[-1])
     output = capture.get()
-    assert f"project · {command}" in output
+    assert f"project · {command}" not in output
     assert "3 tasks" in output
-    assert expected in output
+
+
+def test_compact_collect_nodes(tmp_path, runner, monkeypatch):
+    monkeypatch.setattr(console, "is_interactive", True)
+    (tmp_path / "task_example.py").write_text(
+        "from pathlib import Path\n"
+        "def task_copy(dep=Path('in.txt'), produces=Path('out.txt')): ..."
+    )
+    result = runner.invoke(cli, ["collect", "--nodes", str(tmp_path)])
+    assert result.exit_code == 0, result.output
+    assert "task_copy" in result.output
+    assert "in  in.txt" in result.output
+    assert "out  out.txt" in result.output
+    assert "task shown" not in result.output
+    assert "<Function" not in result.output
 
 
 def test_header_prioritizes_count(monkeypatch):
