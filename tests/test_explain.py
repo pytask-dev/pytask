@@ -162,7 +162,7 @@ def test_explain_with_persist_marker(runner, tmp_path):
     # Test with default verbosity (should show summary)
     result = runner.invoke(cli, ["--explain", tmp_path.as_posix()])
     assert result.exit_code == ExitCode.OK
-    assert "persisted task(s)" in result.output.lower()
+    assert "persisted tasks" in result.output.lower()
     assert "use -vv to show details" in result.output.lower()
 
     # Change dependency again for verbose test
@@ -280,7 +280,7 @@ def test_explain_no_changes(runner, tmp_path):
         or "unchanged" in result.output.lower()
         or "0 " in result.output
     )
-    assert "1 task(s) with no changes (use -vv to show details)" in result.output
+    assert "Tasks with no changes · 1  (use -vv to show details)" in result.output
 
 
 def test_explain_with_dry_run(runner, tmp_path):
