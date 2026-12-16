@@ -239,6 +239,9 @@ def pytask_execute_build(session: Session) -> Any:
 
     This hook implements the main loop to execute tasks.
 
+    Execution backends must call ``session.record_task_report(report)`` after
+    processing each report and before releasing dependent tasks.
+
     """
 
 
