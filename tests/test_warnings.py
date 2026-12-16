@@ -321,3 +321,20 @@ def test_duplicate_warnings_keep_literal_task_id():
     assert "2 occurrences" in output
     assert output.count("task_load[red]") == 1
     assert output.count("[red]input[/red]") == 1
+
+
+def test_compact_warning_source(tmp_path):
+    path = tmp_path / "task_data.py"
+    path.write_text("warn('duplicate')\n")
+    report = WarningReport(
+        f"{path}:1: UserWarning: duplicate\n  warn('duplicate')\n",
+        (str(path), 1),
+        "task_data.py::task_load",
+    )
+    console = Console(width=80, color_system=None)
+    with console.capture() as capture:
+        console.print(_WarningsRenderable([report, report], root=tmp_path))
+    output = capture.get()
+    assert "UserWarning \N{MULTIPLICATION SIGN}2  task_data.py:1 · task_load" in output
+    assert output.count("warn('duplicate')") == 1
+    assert "https://" not in output
