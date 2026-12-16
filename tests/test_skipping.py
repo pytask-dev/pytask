@@ -305,3 +305,86 @@ def test_skipif_has_precedence_over_ancestor_failed(runner, tmp_path):
     assert result.exit_code == ExitCode.FAILED
     assert "1  Failed" in result.output
     assert "1  Skipped" in result.output
+
+
+@pytest.mark.parametrize(
+    ("decorator", "dry_run", "expected"),
+    [
+        ("@pytask.mark.skip", False, TaskOutcome.SKIP),
+        ("@pytask.mark.skip", True, TaskOutcome.SKIP),
+        ("", True, TaskOutcome.WOULD_BE_EXECUTED),
+        ("", False, TaskOutcome.SKIP_PREVIOUS_FAILED),
+    ],
+)
+def test_cascade_across_join(tmp_path, decorator, dry_run, expected):
+    source = f"""
+    from pathlib import Path
+    import pytask
+
+    {decorator}
+    def task_left(produces=Path("left")):
+        raise ValueError
+
+    def task_right(produces=Path("right")):
+        raise ValueError
+
+    def task_join(a=Path("left"), b=Path("right"), produces=Path("joined")):
+        raise AssertionError
+
+    def task_end(path=Path("joined")):
+        raise AssertionError
+    """
+    tmp_path.joinpath("task_join.py").write_text(textwrap.dedent(source))
+    session = build(paths=tmp_path, dry_run=dry_run)
+    outcomes = {r.task.base_name: r.outcome for r in session.execution_reports}
+    assert outcomes["task_join"] == outcomes["task_end"] == expected
+
+
+def test_failure_takes_precedence_over_persistence(tmp_path):
+    source = """
+    from pathlib import Path
+    import pytask
+
+    def task_start(produces=Path("a")):
+        raise ValueError
+
+    @pytask.mark.persist
+    def task_middle(path=Path("a"), produces=Path("b")):
+        raise AssertionError
+
+    def task_end(path=Path("b")):
+        raise AssertionError
+    """
+    tmp_path.joinpath("task_chain.py").write_text(textwrap.dedent(source))
+    for name in ("a", "b"):
+        tmp_path.joinpath(name).touch()
+    session = build(paths=tmp_path)
+    assert [r.outcome for r in session.execution_reports] == [
+        TaskOutcome.FAIL,
+        TaskOutcome.SKIP_PREVIOUS_FAILED,
+        TaskOutcome.SKIP_PREVIOUS_FAILED,
+    ]
+
+
+def test_generated_skip_cascades_after_rebuild(tmp_path):
+    source = """
+    from pathlib import Path
+    import pytask
+
+    @pytask.task(is_generator=True)
+    def task_generate():
+        @pytask.task
+        @pytask.mark.skip
+        def task_first(produces=Path("a")): ...
+
+        @pytask.task
+        def task_next(path=Path("a")):
+            raise AssertionError
+    """
+    tmp_path.joinpath("task_generate.py").write_text(textwrap.dedent(source))
+    session = build(paths=tmp_path)
+    assert [r.outcome for r in session.execution_reports] == [
+        TaskOutcome.SUCCESS,
+        TaskOutcome.SKIP,
+        TaskOutcome.SKIP,
+    ]
