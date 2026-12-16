@@ -21,14 +21,6 @@ $ pytask markers
 │ pytask.mark.skip                 │ Skip a task and all its dependent  │
 │                                  │ tasks.                             │
 │                                  │                                    │
-│ pytask.mark.skip_ancestor_failed │ Internal decorator applied to tasks│
-│                                  │ if any of its preceding tasks      │
-│                                  │ failed.                            │
-│                                  │                                    │
-│ pytask.mark.skip_unchanged       │ Internal decorator applied to tasks│
-│                                  │ which have already been executed   │
-│                                  │ and have not been changed.         │
-│                                  │                                    │
 │ pytask.mark.skipif               │ Skip a task and all its dependent  │
 │                                  │ tasks if a condition is met.       │
 │                                  │                                    │

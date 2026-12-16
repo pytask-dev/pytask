@@ -256,9 +256,6 @@ def test_if_skipif_decorator_is_applied_any_condition_matches(tmp_path):
 @pytest.mark.parametrize(
     ("marker_name", "force", "expectation"),
     [
-        ("skip_unchanged", False, pytest.raises(SkippedUnchanged)),
-        ("skip_unchanged", True, does_not_raise()),
-        ("skip_ancestor_failed", False, pytest.raises(SkippedAncestorFailed)),
         ("skip", False, pytest.raises(Skipped)),
         ("", False, does_not_raise()),
     ],
@@ -266,8 +263,8 @@ def test_if_skipif_decorator_is_applied_any_condition_matches(tmp_path):
 def test_pytask_execute_task_setup(marker_name, force, expectation):
     session = Session.from_config({"force": force})
     task = Task(base_name="task", path=Path(), function=noop)
-    kwargs = {"reason": ""} if marker_name == "skip_ancestor_failed" else {}
-    task.markers = [Mark(marker_name, (), kwargs)]
+    task.markers = [Mark(marker_name, (), {})]
+    session.dag.add_node(task.signature, task)
 
     with expectation:
         pytask_execute_task_setup(session=session, task=task)
@@ -342,6 +339,9 @@ def test_cascade_across_join(tmp_path, decorator, dry_run, expected):
     outcomes = {
         r.task.name.split("::")[-1]: r.outcome for r in session.task_reports.values()
     }
+    for report in session.execution_reports:
+        if report.task.name.endswith(("task_join", "task_end")):
+            assert not report.task.markers
     assert outcomes["task_join"] == outcomes["task_end"] == expected
 
 

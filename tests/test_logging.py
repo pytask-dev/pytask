@@ -74,16 +74,6 @@ def test_pytask_log_session_footer(capsys, duration, outcome, expected):
             "1  Skipped because unchanged",
         ),
         ("@pytask.mark.skip\n    def task_func(): pass", "1  Skipped", "1  Skipped"),
-        (
-            "@pytask.mark.skip_unchanged\n    def task_func(): pass",
-            "1  Skipped because unchanged",
-            "1  Skipped because unchanged",
-        ),
-        (
-            "@pytask.mark.skip_ancestor_failed\n    def task_func(): pass",
-            "1  Skipped because previous failed",
-            "1  Skipped because previous failed",
-        ),
         ("def task_func(): raise Exception", "1  Failed", "1  Failed"),
     ],
 )
