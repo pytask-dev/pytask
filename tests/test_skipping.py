@@ -336,7 +336,9 @@ def test_cascade_across_join(tmp_path, decorator, dry_run, expected):
     """
     tmp_path.joinpath("task_join.py").write_text(textwrap.dedent(source))
     session = build(paths=tmp_path, dry_run=dry_run)
-    outcomes = {r.task.base_name: r.outcome for r in session.execution_reports}
+    outcomes = {
+        r.task.name.split("::")[-1]: r.outcome for r in session.execution_reports
+    }
     assert outcomes["task_join"] == outcomes["task_end"] == expected
 
 

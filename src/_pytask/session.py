@@ -69,6 +69,15 @@ class Session:
     should_stop: bool = False
     warnings: list[WarningReport] = field(default_factory=list)
 
+    _task_reports: dict[str, ExecutionReport] = field(
+        default_factory=dict, init=False, repr=False, compare=False
+    )
+
+    def record_task_report(self, report: ExecutionReport) -> None:
+        """Publish the processed outcome before releasing dependent tasks."""
+        self.execution_reports.append(report)
+        self._task_reports[report.task.signature] = report
+
     @classmethod
     def from_config(cls, config: dict[str, Any]) -> Session:
         """Construct the class from a config."""
