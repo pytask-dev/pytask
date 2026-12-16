@@ -10,6 +10,7 @@ from typing import Any
 from typing import cast
 
 import click
+from rich.text import Text
 
 from _pytask import terminal
 from _pytask.click import ColoredCommand
@@ -201,22 +202,68 @@ def _plan_clean_changes(session: Session) -> list[_PlannedChange]:
 # Change application.
 
 
+def _review_changes(
+    session: Session, changes: list[_PlannedChange]
+) -> list[_PlannedChange]:
+    """Print one action per plan and keep the original prompt order."""
+    accept = changes[0].is_accept
+    action = "accept" if accept else "remove"
+    preview = session.config["dry_run"]
+    prompt = not preview and not session.config["yes"]
+    if preview:
+        title = f"Would {action} recorded state"
+    elif prompt:
+        title = f"{action.capitalize()} recorded state?"
+    else:
+        title = f"{action.capitalize()} recorded state"
+    console.print(Text(title))
+    previous = None
+    width = min(
+        max(len(item.task_id.rpartition("::")[2]) for item in changes),
+        max(0, console.width - 12),
+    )
+    accepted = []
+    for change in changes:
+        module, _, name = change.task_id.rpartition("::")
+        if module != previous:
+            console.print()
+            if module:
+                console.print(Text(module, style="dim"))
+            previous = module
+        label = name.ljust(width) if prompt else name
+        console.print(Text(f"  {label}", style="bold"), end="" if prompt else "\n")
+        if not prompt or click.confirm("", default=False, prompt_suffix=" "):
+            accepted.append(change)
+    return accepted
+
+
+def _confirm_changes(
+    session: Session, changes: list[_PlannedChange]
+) -> list[_PlannedChange]:
+    if session.config["dry_run"]:
+        for change in changes:
+            console.print(f"Would {change.describe().lower()}.")
+        return changes
+    if session.config["yes"]:
+        return changes
+    return [
+        change
+        for change in changes
+        if click.confirm(f"{change.describe()}?", default=False)
+    ]
+
+
 def _apply_changes(
     session: Session, planned_changes: list[_PlannedChange]
 ) -> list[_PlannedChange]:
+    compact = terminal.compact(session)
+    accepted = (
+        _review_changes(session, planned_changes)
+        if compact
+        else _confirm_changes(session, planned_changes)
+    )
     if session.config["dry_run"]:
-        for change in planned_changes:
-            console.print(f"Would {change.describe().lower()}.")
-        return planned_changes
-
-    accepted = planned_changes
-    if not session.config["yes"]:
-        accepted = []
-        for change in planned_changes:
-            prompt = f"{change.describe()}?"
-            if click.confirm(prompt, default=False):
-                accepted.append(change)
-
+        return accepted
     if not accepted:
         return []
 
@@ -231,10 +278,26 @@ def _apply_changes(
 
     state.flush()
 
-    for change in accepted:
-        console.print(f"{change.describe()}.")
+    if not compact:
+        for change in accepted:
+            console.print(f"{change.describe()}.")
 
     return accepted
+
+
+def _lock_summary(
+    session: Session, planned: list[_PlannedChange], changes: list[_PlannedChange]
+) -> None:
+    if not terminal.compact(session):
+        console.rule(style="default")
+    elif planned and not session.config["dry_run"]:
+        action = "accepted" if planned[0].is_accept else "removed"
+        result = Text.assemble((f"{len(changes)} {action}", "green"))
+        skipped = len(planned) - len(changes)
+        if skipped:
+            result.append(f" · {skipped} skipped", style="dim")
+        console.print()
+        console.print(result)
 
 
 # Command execution.
@@ -282,11 +345,7 @@ def _run_lock_command(
             if not session.config["dry_run"]:
                 session.config["lockfile_state"].flush()
 
-            terminal.finish_command(
-                session,
-                len(changes),
-                "would change" if session.config["dry_run"] else "changed",
-            )
+            _lock_summary(session, planned_changes, changes)
         except CollectionError:
             session.exit_code = ExitCode.COLLECTION_FAILED
         except ResolvingDependenciesError:

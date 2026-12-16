@@ -111,18 +111,6 @@ def _format_plugin_names_and_versions(
     return values
 
 
-def finish_command(session: Session, count: int, action: str) -> None:
-    """Summarize what the command actually displayed or changed."""
-    if not compact(session):
-        console.rule(style="neutral")
-        return
-    noun = {"clean": "path", "lock": "entry"}.get(session.config["command"], "task")
-    if count != 1:
-        noun = "entries" if noun == "entry" else noun + "s"
-    console.print()
-    console.print(Text(f"{count} {noun} {action}", style="dim"))
-
-
 def header(
     session: Session,
     total: int | None,
@@ -134,9 +122,6 @@ def header(
         ("pytask", "bold cyan"),
         (f" {_pytask.__version__} · {session.config['root'].name}", "dim"),
     )
-    command = session.config.get("command", "build")
-    if command != "build":
-        title.append(f" · {command}", style="cyan")
     for extra in session.header_extras:
         title.append(f" · {extra}", style="dim")
     title.no_wrap = True

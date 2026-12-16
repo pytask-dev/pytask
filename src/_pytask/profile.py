@@ -14,6 +14,7 @@ from typing import Any
 
 import click
 from rich.table import Table
+from rich.text import Text
 
 from _pytask import terminal
 from _pytask.click import ColoredCommand
@@ -153,11 +154,17 @@ def profile(**raw_config: Any) -> NoReturn:
             )
             profile = _process_profile(profile)
 
-            _print_profile_table(profile, session.tasks, session.config)
+            _print_profile_table(
+                profile,
+                session.tasks,
+                session.config,
+                grouped=terminal.compact(session),
+            )
 
             session.hook.pytask_profile_export_profile(session=session, profile=profile)
 
-            terminal.finish_command(session, len(profile), "profiled")
+            if not terminal.compact(session):
+                console.rule(style="neutral")
 
         except CollectionError:  # pragma: no cover
             session.exit_code = ExitCode.COLLECTION_FAILED
@@ -172,7 +179,11 @@ def profile(**raw_config: Any) -> NoReturn:
 
 
 def _print_profile_table(
-    profile: dict[str, dict[str, Any]], tasks: list[PTask], config: dict[str, Any]
+    profile: dict[str, dict[str, Any]],
+    tasks: list[PTask],
+    config: dict[str, Any],
+    *,
+    grouped: bool = False,
 ) -> None:
     """Print the profile table."""
     name_to_task = {task.name: task for task in tasks}
@@ -181,21 +192,44 @@ def _print_profile_table(
     console.print()
     if profile:
         table = Table(
-            "Task", box=None, header_style="bold cyan", padding=(0, 1), pad_edge=False
+            box=None,
+            header_style="bold cyan",
+            padding=(0, 1),
+            pad_edge=False,
+            expand=grouped,
         )
+        table.add_column("Task", ratio=1 if grouped else None, overflow="fold")
         for name in info_names:
-            label = {"Duration (in s)": "Duration (s)", "Size of Products": "Size"}.get(
-                name, name
-            )
+            label = {
+                "Duration (in s)": "Duration" if grouped else "Duration (s)",
+                "Size of Products": "Size",
+            }.get(name, name)
             table.add_column(label, justify="right")
 
+        previous = ""
         for task_name, info in profile.items():
             task_id = format_task_name(
                 task=name_to_task[task_name],
                 editor_url_scheme=config["editor_url_scheme"],
             )
+            if grouped:
+                module, sep, _ = task_name.partition("::")
+                if sep:
+                    if previous != module:
+                        table.add_row(Text(module, style="dim", overflow="fold"))
+                    task_id = Text.assemble(
+                        "  ", task_id[len(module) + 2 :], style="bold"
+                    )
+                previous = module if sep else ""
             task_id.overflow = "fold"
-            infos = [str(i) for i in info.values()]
+            infos = [
+                f"{value:.2f}s"
+                if grouped
+                and key == "Duration (in s)"
+                and isinstance(value, (int, float))
+                else str(value)
+                for key, value in info.items()
+            ]
             table.add_row(task_id, *infos)
 
         console.print(table)
