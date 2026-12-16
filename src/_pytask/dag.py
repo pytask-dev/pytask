@@ -2,14 +2,12 @@
 
 from __future__ import annotations
 
-import itertools
 import sys
 from typing import TYPE_CHECKING
 
 from rich.text import Text
 from rich.tree import Tree
 
-from _pytask.console import ARROW_DOWN_ICON
 from _pytask.console import FILE_ICON
 from _pytask.console import TASK_ICON
 from _pytask.console import console
@@ -55,7 +53,7 @@ def create_dag(session: Session) -> DAG:
 def create_dag_from_session(session: Session) -> DAG:
     """Create a DAG from a session."""
     dag = _create_dag_from_tasks(tasks=session.tasks)
-    _check_if_dag_has_cycles(dag)
+    _check_if_dag_has_cycles(dag, session.config["root"])
     _check_if_tasks_have_the_same_products(dag, session.config["paths"])
     dag = _modify_dag(session=session, dag=dag)
     select_tasks_by_marks_and_expressions(session=session, dag=dag)
@@ -121,37 +119,53 @@ def _modify_dag(session: Session, dag: DAG) -> DAG:
     return dag
 
 
-def _check_if_dag_has_cycles(dag: DAG) -> None:
-    """Check if DAG has cycles."""
+class _DependencyCycleError(ResolvingDependenciesError):
+    """Keep the rendered path available to both the CLI and API."""
+
+    def __init__(self, path: Text) -> None:
+        self.path = path
+        super().__init__(path.plain)
+
+
+def _check_if_dag_has_cycles(dag: DAG, root: Path) -> None:
     try:
         cycles = find_cycle(dag)
     except NoCycleError:
-        pass
-    else:
-        msg = (
-            "The DAG contains cycles. A task depends on its own output.\n"
-            "Break the loop by changing an input or writing to a different path.\n\n"
-            f"{_format_cycles(dag, cycles)}"
-        )
-        raise ResolvingDependenciesError(msg)
+        return
+    raise _DependencyCycleError(_format_cycles(dag, cycles, root))
 
 
-def _format_cycles(dag: DAG, cycles: list[tuple[str, str]]) -> str:
-    """Format cycles as a paths connected by arrows."""
-    chain = [
-        x for i, x in enumerate(itertools.chain.from_iterable(cycles)) if i % 2 == 0
-    ]
-    chain += [cycles[-1][1]]
-
-    lines: list[str] = []
-    for x in chain:
-        node = dag.nodes[x]
+def _format_cycles(dag: DAG, cycles: list[tuple[str, str]], root: Path) -> Text:
+    """Rotate a cycle to start at a task and show the edge back to it."""
+    nodes = [dag.nodes[source] for source, _ in cycles]
+    start = next((i for i, node in enumerate(nodes) if isinstance(node, PTask)), 0)
+    nodes = nodes[start:] + nodes[:start]
+    modules = {
+        node.name.rpartition("::")[0] for node in nodes if isinstance(node, PTask)
+    }
+    module = next(iter(modules)) if len(modules) == 1 else ""
+    result = Text.assemble(("Dependency cycle", "bold red"))
+    if module:
+        result.append(f"  {module}", style="dim")
+    result.append("\n\n")
+    for i, node in enumerate([*nodes, nodes[0]]):
+        prefix = "╭▶ " if i == 0 else "╰─ " if i == len(nodes) else "│  "
+        result.append(prefix, style="red")
         if isinstance(node, PTask):
-            short_name = format_task_name(node, editor_url_scheme="no_link").plain
+            name = format_task_name(node, editor_url_scheme="no_link")
+            if module:
+                name = name[len(module) + 2 :]
+            name.stylize("bold")
+            result.append_text(name)
         elif isinstance(node, (PNode, PProvisionalNode)):
-            short_name = node.name
-        lines.extend((short_name, "     " + ARROW_DOWN_ICON))
-    return "\n".join(lines[:-1])
+            result.append("  ↓  ", style="dim")
+            name = format_node_name(node, (root,)).plain.removeprefix(f"{root.name}/")
+            result.append(name, style="cyan")
+        if i == len(nodes):
+            result.append("  (back to start)", style="dim")
+        result.append("\n")
+    result.append("\nBreak the cycle by changing one input or output.", style="default")
+    return result
 
 
 def _format_dictionary_to_tree(dict_: dict[str, list[str]], title: str) -> str:
@@ -189,8 +203,9 @@ def _check_if_tasks_have_the_same_products(dag: DAG, paths: list[Path]) -> None:
             dictionary[short_node_name] = sorted(short_predecessors)
         text = _format_dictionary_to_tree(dictionary, "Products from multiple tasks:")
         msg = (
-            "Multiple tasks produce the same output. Give each product a single "
-            f"producer or choose distinct output paths.\n\n{text}"
+            "Multiple tasks produce the same output.\n"
+            "Give each product a single producer or choose distinct output paths."
+            f"\n\n{text}"
         )
         raise ResolvingDependenciesError(msg)
 
@@ -198,5 +213,9 @@ def _check_if_tasks_have_the_same_products(dag: DAG, paths: list[Path]) -> None:
 def _log_dag(report: DagReport) -> None:
     """Log errors which happened while resolving dependencies."""
     console.print()
+    error = report.exc_info[1]
+    if isinstance(error, _DependencyCycleError):
+        console.print(error.path)
+        return
     console.print(Text("Dependency resolution failed", style="bold red"))
     console.print(report)
