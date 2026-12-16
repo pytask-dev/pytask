@@ -41,6 +41,8 @@ class Session:
         Report for failed dependency resolution.
     execution_reports
         Reports for executed tasks.
+    task_reports
+        Completed task reports indexed by signature for dependency checks.
     n_tasks_failed
         Number of tests which have failed.
     should_stop
@@ -68,6 +70,13 @@ class Session:
     scheduler: PScheduler | None = None
     should_stop: bool = False
     warnings: list[WarningReport] = field(default_factory=list)
+
+    task_reports: dict[str, ExecutionReport] = field(default_factory=dict, init=False)
+
+    def record_task_report(self, report: ExecutionReport) -> None:
+        """Publish the processed outcome before releasing dependent tasks."""
+        self.execution_reports.append(report)
+        self.task_reports[report.task.signature] = report
 
     @classmethod
     def from_config(cls, config: dict[str, Any]) -> Session:

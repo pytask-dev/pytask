@@ -16,6 +16,7 @@ if TYPE_CHECKING:
 
 __all__ = [
     "descending_tasks",
+    "immediate_task_predecessors",
     "node_and_neighbors",
     "preceding_tasks",
     "task_and_descending_tasks",
@@ -34,6 +35,21 @@ def task_and_descending_tasks(task_name: str, dag: DAG) -> Generator[str, None, 
     """Yield task and descending tasks."""
     yield task_name
     yield from descending_tasks(task_name, dag)
+
+
+def immediate_task_predecessors(signature: str, dag: DAG) -> Generator[str, None, None]:
+    """Follow dependency nodes up to the first producing task on each path."""
+    pending = list(dag.predecessors(signature))
+    seen: set[str] = set()
+    while pending:
+        node = pending.pop()
+        if node in seen:
+            continue
+        seen.add(node)
+        if isinstance(dag.nodes[node], PTask):
+            yield node
+        else:
+            pending.extend(dag.predecessors(node))
 
 
 def preceding_tasks(task_name: str, dag: DAG) -> Generator[str, None, None]:
