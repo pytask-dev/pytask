@@ -12,13 +12,13 @@ Let us take the following task.
 Now, running [`pytask collect`](../reference_guides/commands.md#pytask-collect) will
 produce the following output.
 
---8<-- "docs/source/_static/md/collect.md"
+--8<-- "docs/source/_static/md/collect.html"
 
 If you want to have more information regarding the dependencies and products of the
 task, append the
 [`pytask collect --nodes`](../reference_guides/commands.md#pytask-collect--nodes) flag.
 
---8<-- "docs/source/_static/md/collect-nodes.md"
+--8<-- "docs/source/_static/md/collect-nodes.html"
 
 To restrict the set of tasks you are looking at, use markers, expressions and ignore
 patterns as usual.
