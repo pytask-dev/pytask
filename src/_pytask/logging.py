@@ -21,6 +21,7 @@ import _pytask
 from _pytask import terminal
 from _pytask.capture_utils import ShowCapture
 from _pytask.console import console
+from _pytask.outcomes import CollectionOutcome
 from _pytask.outcomes import TaskOutcome
 from _pytask.pluginmanager import hookimpl
 from _pytask.reports import ExecutionReport
@@ -35,7 +36,6 @@ if TYPE_CHECKING:
     from _pytask.capture import CaptureManager
     from _pytask.live import LiveManager
     from _pytask.node_protocols import PTask
-    from _pytask.outcomes import CollectionOutcome
     from _pytask.session import Session
 
 
@@ -222,6 +222,11 @@ def pytask_log_session_footer(
     outcome: CollectionOutcome | TaskOutcome,
 ) -> None:
     """Format the footer of the log message."""
+    if terminal.compact(session) and isinstance(outcome, CollectionOutcome):
+        console.print(
+            terminal.line(Text("Collection stopped", style="red"), f"{duration:.2f}s")
+        )
+        return
     if terminal.compact(session) and isinstance(outcome, TaskOutcome):
         counts = Counter(report.outcome for report in session.execution_reports)
         console.print(terminal.line(terminal.summary(counts), f"{duration:.2f}s"))

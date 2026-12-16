@@ -50,11 +50,7 @@ class CollectionReport:
         header = "Error" if self.node is None else f"Could not collect {self.node.name}"
         assert self.exc_info is not None
         traceback = Traceback(self.exc_info)
-        yield Rule(
-            Text(header, style=CollectionOutcome.FAIL.style),
-            style=CollectionOutcome.FAIL.style,
-        )
-        yield ""
+        yield Text(header, style="bold red")
         yield traceback
         yield ""
 

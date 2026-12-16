@@ -201,6 +201,7 @@ def pytask_execute_task_setup(session: Session, task: PTask) -> None:  # noqa: C
             )
             if is_required and not node_state:
                 msg = f"{task.name!r} requires missing node {node.name!r}."
+                msg += " Check the input path or declare a task that produces it."
                 if IS_FILE_SYSTEM_CASE_SENSITIVE:
                     msg += (
                         "\n\n(Hint: Your file-system is case-sensitive. Check the "

@@ -129,9 +129,8 @@ def _check_if_dag_has_cycles(dag: DAG) -> None:
         pass
     else:
         msg = (
-            f"The DAG contains cycles which means a dependency is directly or "
-            "indirectly a product of the same task. See the following the path of "
-            "nodes in the graph which forms the cycle.\n\n"
+            "The DAG contains cycles. A task depends on its own output.\n"
+            "Break the loop by changing an input or writing to a different path.\n\n"
             f"{_format_cycles(dag, cycles)}"
         )
         raise ResolvingDependenciesError(msg)
@@ -190,8 +189,8 @@ def _check_if_tasks_have_the_same_products(dag: DAG, paths: list[Path]) -> None:
             dictionary[short_node_name] = sorted(short_predecessors)
         text = _format_dictionary_to_tree(dictionary, "Products from multiple tasks:")
         msg = (
-            f"There are some tasks which produce the same output. See the following "
-            f"tree which shows which products are produced by multiple tasks.\n\n{text}"
+            "Multiple tasks produce the same output. Give each product a single "
+            f"producer or choose distinct output paths.\n\n{text}"
         )
         raise ResolvingDependenciesError(msg)
 
@@ -199,10 +198,5 @@ def _check_if_tasks_have_the_same_products(dag: DAG, paths: list[Path]) -> None:
 def _log_dag(report: DagReport) -> None:
     """Log errors which happened while resolving dependencies."""
     console.print()
-    console.rule(
-        Text("Failures during resolving dependencies", style="failed"), style="failed"
-    )
-    console.print()
+    console.print(Text("Dependency resolution failed", style="bold red"))
     console.print(report)
-    console.print()
-    console.rule(style="failed")

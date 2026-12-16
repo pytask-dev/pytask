@@ -164,7 +164,7 @@ def test_gracefully_fail_when_dag_raises_error(runner, tmp_path):
 
     result = runner.invoke(cli, [tmp_path.as_posix()])
     assert result.exit_code == ExitCode.FAILED
-    assert "There are some tasks which produce" in result.output
+    assert "Multiple tasks produce" in result.output
 
 
 @pytest.mark.parametrize("future_annotations", [False, True])
