@@ -6,6 +6,7 @@ import pytest
 
 from _pytask.dag_graph import DAG
 from _pytask.dag_utils import descending_tasks
+from _pytask.dag_utils import immediate_task_predecessors
 from _pytask.dag_utils import node_and_neighbors
 from _pytask.dag_utils import task_and_descending_tasks
 from _pytask.scheduler import SimpleScheduler
@@ -130,3 +131,10 @@ def test_instantiate_sorter_from_other_sorter(dag):
         task_name = new_scheduler.get_ready()[0]
         new_scheduler.done(task_name)
     assert new_scheduler._nodes_done == set(name_to_sig.values()) | {task.signature}
+
+
+def test_immediate_predecessors_stop_at_tasks(dag):
+    first, second, third, *_ = dag.nodes
+    dag.add_edge(first, third)
+    assert set(immediate_task_predecessors(third, dag)) == {first, second}
+    assert list(immediate_task_predecessors(second, dag)) == [first]
