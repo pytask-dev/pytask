@@ -15,6 +15,7 @@ from typing import Any
 import click
 from rich.table import Table
 
+from _pytask import terminal
 from _pytask.click import ColoredCommand
 from _pytask.click import EnumChoice
 from _pytask.console import console
@@ -156,7 +157,7 @@ def profile(**raw_config: Any) -> NoReturn:
 
             session.hook.pytask_profile_export_profile(session=session, profile=profile)
 
-            console.rule(style="neutral")
+            terminal.finish_command(session, len(profile), "profiled")
 
         except CollectionError:  # pragma: no cover
             session.exit_code = ExitCode.COLLECTION_FAILED
@@ -164,7 +165,7 @@ def profile(**raw_config: Any) -> NoReturn:
         except Exception:  # noqa: BLE001 pragma: no cover
             session.exit_code = ExitCode.FAILED
             console.print_exception()
-            console.rule(style="failed")
+            console.print("Command failed", style="bold red")
 
     session.hook.pytask_unconfigure(session=session)
     sys.exit(session.exit_code)
@@ -179,15 +180,21 @@ def _print_profile_table(
 
     console.print()
     if profile:
-        table = Table("Task")
+        table = Table(
+            "Task", box=None, header_style="bold cyan", padding=(0, 1), pad_edge=False
+        )
         for name in info_names:
-            table.add_column(name, justify="right")
+            label = {"Duration (in s)": "Duration (s)", "Size of Products": "Size"}.get(
+                name, name
+            )
+            table.add_column(label, justify="right")
 
         for task_name, info in profile.items():
             task_id = format_task_name(
                 task=name_to_task[task_name],
                 editor_url_scheme=config["editor_url_scheme"],
             )
+            task_id.overflow = "fold"
             infos = [str(i) for i in info.values()]
             table.add_row(task_id, *infos)
 

@@ -12,6 +12,7 @@ import click
 from rich.text import Text
 from rich.tree import Tree
 
+from _pytask import terminal
 from _pytask.click import ColoredCommand
 from _pytask.console import FILE_ICON
 from _pytask.console import PYTHON_ICON
@@ -101,8 +102,7 @@ def collect(**raw_config: Any | None) -> NoReturn:
                     common_ancestor,
                 )
 
-            console.print()
-            console.rule(style="neutral")
+            terminal.finish_command(session, len(task_with_path), "shown")
 
         except CollectionError:  # pragma: no cover
             session.exit_code = ExitCode.COLLECTION_FAILED
@@ -113,7 +113,7 @@ def collect(**raw_config: Any | None) -> NoReturn:
         except Exception:  # noqa: BLE001  # pragma: no cover
             session.exit_code = ExitCode.FAILED
             console.print_exception()
-            console.rule(style="failed")
+            console.print("Command failed", style="bold red")
 
     session.hook.pytask_unconfigure(session=session)
     sys.exit(session.exit_code)
