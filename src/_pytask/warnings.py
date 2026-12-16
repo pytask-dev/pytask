@@ -13,10 +13,9 @@ from typing import Any
 
 import click
 from rich.padding import Padding
-from rich.panel import Panel
+from rich.text import Text
 
 from _pytask.console import console
-from _pytask.console import create_panel_title
 from _pytask.pluginmanager import hookimpl
 from _pytask.warnings_utils import WarningReport
 from _pytask.warnings_utils import catch_warnings_for_item
@@ -86,11 +85,11 @@ class WarningsNameSpace:
     def pytask_log_session_footer(session: Session) -> None:
         """Log warnings at the end of a session."""
         if session.warnings:
-            renderable = _WarningsRenderable(session.warnings)
-            panel = Panel(
-                renderable, title=create_panel_title("Warnings"), style="warning"
+            console.print()
+            console.print(
+                Text(f"Warnings · {len(session.warnings)}", style="bold yellow")
             )
-            console.print(panel)
+            console.print(_WarningsRenderable(session.warnings))
 
 
 @dataclass
@@ -108,22 +107,21 @@ class _WarningsRenderable:
         for warning in self.warnings:
             location = warning.id_ or "{}:{}".format(*warning.fs_location)
             msg_to_loc[warning.message].append(location)
-        message_to_locations = {k: sorted(v) for k, v in msg_to_loc.items()}
-
-        reduced_message_to_locations = {}
-        for message, locations in message_to_locations.items():
-            if len(locations) > self.max_locations:
-                adjusted_locations = locations[: self.max_locations]
-                n_more_locations = len(locations[self.max_locations :])
-                adjusted_locations.append(f"... in {n_more_locations} more locations.")
-            else:
-                adjusted_locations = locations
-            reduced_message_to_locations[message] = adjusted_locations
-
-        for message, locations in reduced_message_to_locations.items():
-            yield from locations
-            yield Padding.indent(message, 4)
-        yield (
-            "[bold red]♥[/bold red] "
-            "https://pytask-dev.rtfd.io/en/stable/how_to_guides/capture_warnings.html"
+        for message, occurrences in msg_to_loc.items():
+            locations = sorted(set(occurrences))
+            label = Text(message.rstrip(), style="warning")
+            if len(occurrences) > 1:
+                label = Text.assemble(
+                    (f"{len(occurrences)} occurrences  ", "bold yellow"), label
+                )
+            yield label
+            for location in locations[: self.max_locations]:
+                yield Padding.indent(Text(location, style="dim"), 2)
+            remaining = len(locations) - self.max_locations
+            if remaining > 0:
+                noun = "location" if remaining == 1 else "locations"
+                yield Text(f"  … in {remaining} more {noun}", style="dim")
+        yield Text(
+            "https://pytask-dev.rtfd.io/en/stable/how_to_guides/capture_warnings.html",
+            style="dim",
         )
