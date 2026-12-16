@@ -8,8 +8,11 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from rich.console import Console
 
 from _pytask.pluginmanager import hookimpl
+from _pytask.warnings import _WarningsRenderable
+from _pytask.warnings_utils import WarningReport
 from _pytask.warnings_utils import _resolve_warning_category
 from pytask import ExitCode
 from pytask import build
@@ -231,7 +234,7 @@ def test_collapsing_of_warnings(tmp_path, runner):
     tmp_path.joinpath("task_example.py").write_text(textwrap.dedent(source))
     result = runner.invoke(cli, [tmp_path.as_posix()])
     assert result.exit_code == ExitCode.OK
-    assert "... in 1 more locations" in result.output
+    assert "… in 1 more location" in result.output
 
 
 def test_raise_error_when_filterwarnings_is_misspecified(tmp_path, runner):
@@ -304,3 +307,34 @@ def test_error_filter_applies_to_configuration_hooks(
     )
 
     assert session.exit_code == ExitCode.CONFIGURATION_FAILED
+
+
+def test_duplicate_warnings_keep_literal_task_id():
+
+    report = WarningReport(
+        "UserWarning: [red]input[/red]", ("data.py", 5), "task_load[red]"
+    )
+    console = Console(width=80, color_system=None)
+    with console.capture() as capture:
+        console.print(_WarningsRenderable([report, report]))
+    output = capture.get()
+    assert "2 occurrences" in output
+    assert output.count("task_load[red]") == 1
+    assert output.count("[red]input[/red]") == 1
+
+
+def test_compact_warning_source(tmp_path):
+    path = tmp_path / "task_data.py"
+    path.write_text("warn('duplicate')\n")
+    report = WarningReport(
+        f"{path}:1: UserWarning: duplicate\n  warn('duplicate')\n",
+        (str(path), 1),
+        "task_data.py::task_load",
+    )
+    console = Console(width=80, color_system=None)
+    with console.capture() as capture:
+        console.print(_WarningsRenderable([report, report], root=tmp_path))
+    output = capture.get()
+    assert "UserWarning \N{MULTIPLICATION SIGN}2  task_data.py:1 · task_load" in output
+    assert output.count("warn('duplicate')") == 1
+    assert "https://" not in output
