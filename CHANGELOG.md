@@ -5,6 +5,20 @@ chronological order. Releases follow [semantic versioning](https://semver.org/) 
 releases are available on [PyPI](https://pypi.org/project/pytask) and
 [Anaconda.org](https://anaconda.org/conda-forge/pytask).
 
+## 0.8.0 (unreleased)
+
+- Interactive builds show the project, task count, live timings, and a compact summary.
+  Short runs skip the progress spinner. Use `--verbose 2` for more detail.
+- Use `--tb` to choose `auto` (the default), `long`, `short`, `line`, `native`, or `no`.
+  Multiple failures have a summary that helps locate the relevant traceback.
+- Collection and dependency errors identify conflicting outputs and dependency cycles.
+  Repeated warnings show the number of occurrences and distinct locations.
+- `pytask --explain` groups tasks by outcome. The `collect`, `clean`, `lock`, and
+  `profile` commands summarize how many tasks, paths, or entries were affected.
+- Plugin authors can return plain text from `pytask_log_session_header` to display
+  it beside the project name. Older pytask versions ignore the return value.
+- Explicit command-line options take precedence over project configuration.
+
 ## 0.7.0 - 2026-11-22
 
 - [#1053](https://github.com/pytask-dev/pytask/pull/1053) supports rendering extracted
