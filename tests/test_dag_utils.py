@@ -138,3 +138,9 @@ def test_immediate_predecessors_stop_at_tasks(dag):
     dag.add_edge(first, third)
     assert set(immediate_task_predecessors(third, dag)) == {first, second}
     assert list(immediate_task_predecessors(second, dag)) == [first]
+
+
+def test_scheduler_keeps_only_direct_edges(dag):
+    scheduler = SimpleScheduler.from_dag(dag)
+    for key in dag.nodes:
+        assert set(scheduler.dag.predecessors(key)) == set(dag.predecessors(key))
