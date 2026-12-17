@@ -164,7 +164,7 @@ def test_gracefully_fail_when_dag_raises_error(runner, tmp_path):
 
     result = runner.invoke(cli, [tmp_path.as_posix()])
     assert result.exit_code == ExitCode.FAILED
-    assert "Multiple tasks produce" in result.output
+    assert "Each file needs a single producer" in result.output
 
 
 @pytest.mark.parametrize("future_annotations", [False, True])
@@ -716,6 +716,6 @@ def test_generator_failed_dag_rebuild_restores_execution_state(tmp_path, monkeyp
     assert session.scheduler is previous["scheduler"]
     assert len(session.tasks) == 2
     assert any(
-        r.exc_info and "same output" in str(r.exc_info[1])
+        r.exc_info and "Each file needs a single producer" in str(r.exc_info[1])
         for r in session.execution_reports
     )

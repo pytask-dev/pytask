@@ -6,14 +6,11 @@ import sys
 from typing import TYPE_CHECKING
 
 from rich.text import Text
-from rich.tree import Tree
 
-from _pytask.console import FILE_ICON
-from _pytask.console import TASK_ICON
 from _pytask.console import console
+from _pytask.console import format_file_tasks
 from _pytask.console import format_node_name
 from _pytask.console import format_task_name
-from _pytask.console import render_to_string
 from _pytask.dag_graph import DAG
 from _pytask.dag_graph import NoCycleError
 from _pytask.dag_graph import find_cycle
@@ -54,7 +51,7 @@ def create_dag_from_session(session: Session) -> DAG:
     """Create a DAG from a session."""
     dag = _create_dag_from_tasks(tasks=session.tasks)
     _check_if_dag_has_cycles(dag, session.config["root"])
-    _check_if_tasks_have_the_same_products(dag, session.config["paths"])
+    _check_if_tasks_have_the_same_products(dag, session.config["root"])
     dag = _modify_dag(session=session, dag=dag)
     select_tasks_by_marks_and_expressions(session=session, dag=dag)
     return dag
@@ -119,7 +116,7 @@ def _modify_dag(session: Session, dag: DAG) -> DAG:
     return dag
 
 
-class _DependencyCycleError(ResolvingDependenciesError):
+class _DependencyGraphError(ResolvingDependenciesError):
     """Keep the rendered path available to both the CLI and API."""
 
     def __init__(self, path: Text) -> None:
@@ -132,7 +129,7 @@ def _check_if_dag_has_cycles(dag: DAG, root: Path) -> None:
         cycles = find_cycle(dag)
     except NoCycleError:
         return
-    raise _DependencyCycleError(_format_cycles(dag, cycles, root))
+    raise _DependencyGraphError(_format_cycles(dag, cycles, root))
 
 
 def _format_cycles(dag: DAG, cycles: list[tuple[str, str]], root: Path) -> Text:
@@ -168,19 +165,7 @@ def _format_cycles(dag: DAG, cycles: list[tuple[str, str]], root: Path) -> Text:
     return result
 
 
-def _format_dictionary_to_tree(dict_: dict[str, list[str]], title: str) -> str:
-    """Format missing root nodes."""
-    tree = Tree(title)
-
-    for node, tasks in dict_.items():
-        branch = tree.add(Text.assemble(FILE_ICON, node))
-        for task in tasks:
-            branch.add(Text.assemble(TASK_ICON, task))
-
-    return render_to_string(tree, console=console, strip_styles=True)
-
-
-def _check_if_tasks_have_the_same_products(dag: DAG, paths: list[Path]) -> None:
+def _check_if_tasks_have_the_same_products(dag: DAG, root: Path) -> None:
     nodes_created_by_multiple_tasks = []
 
     for node in dag.nodes:
@@ -196,25 +181,21 @@ def _check_if_tasks_have_the_same_products(dag: DAG, paths: list[Path]) -> None:
             if not isinstance(payload, (PNode, PProvisionalNode)):
                 msg = f"Expected product node for signature {node!r}."
                 raise TypeError(msg)
-            short_node_name = format_node_name(payload, paths).plain
+            short_node_name = format_node_name(payload, (root,)).plain.removeprefix(
+                f"{root.name}/"
+            )
             short_predecessors = reduce_names_of_multiple_nodes(
-                dag.predecessors(node), dag, paths
+                dag.predecessors(node), dag, (root,)
             )
             dictionary[short_node_name] = sorted(short_predecessors)
-        text = _format_dictionary_to_tree(dictionary, "Products from multiple tasks:")
-        msg = (
-            "Multiple tasks produce the same output.\n"
-            "Give each product a single producer or choose distinct output paths."
-            f"\n\n{text}"
-        )
-        raise ResolvingDependenciesError(msg)
+        raise _DependencyGraphError(format_file_tasks(dictionary, missing=False))
 
 
 def _log_dag(report: DagReport) -> None:
     """Log errors which happened while resolving dependencies."""
     console.print()
     error = report.exc_info[1]
-    if isinstance(error, _DependencyCycleError):
+    if isinstance(error, _DependencyGraphError):
         console.print(error.path)
         return
     console.print(Text("Dependency resolution failed", style="bold red"))

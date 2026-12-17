@@ -10,6 +10,8 @@ class PytaskError(Exception):
 class NodeNotFoundError(PytaskError):
     """Exception for missing dependencies."""
 
+    missing_input: str | None = None
+
 
 class NodeNotCollectedError(PytaskError):
     """Exception for nodes which could not be collected."""

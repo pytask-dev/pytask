@@ -24,14 +24,11 @@
   Root: <path>
   Collected 2 tasks.
   
-  Dependency resolution failed
-  ResolvingDependenciesError: Multiple tasks produce the same output.
-  Give each product a single producer or choose distinct output paths.
+  Each file needs a single producer
   
-  Products from multiple tasks:
-  └── 📄 test_two_tasks_have_the_same_p0/out.txt
-      ├── 📝 task_d.py::task_1
-      └── 📝 task_d.py::task_2
-  
+  out.txt                                                              2 producers
+    task_d.py
+      task_1
+      task_2
   '''
 # ---
