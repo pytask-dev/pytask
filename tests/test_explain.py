@@ -376,3 +376,23 @@ def test_explain_verbose_output(runner, tmp_path):
     assert result.exit_code == ExitCode.OK
     # Verbose mode should show more details
     assert "task_example" in result.output
+
+
+def test_explain_traces_both_branches_to_shared_cause(runner, tmp_path):
+    source = """
+    from pathlib import Path
+
+    def task_start(produces=Path("a")): ...
+    def task_left(path=Path("a"), produces=Path("b")): ...
+    def task_right(path=Path("a"), produces=Path("c")): ...
+    def task_join(left=Path("b"), right=Path("c")): ...
+    """
+    tmp_path.joinpath("task_flow.py").write_text(textwrap.dedent(source))
+    result = runner.invoke(cli, ["--explain", tmp_path.as_posix()])
+    assert result.exit_code == ExitCode.OK
+    details = result.output.split("Tasks that would be executed")[-1]
+    assert details.index("task_join") < details.index("task_left")
+    assert details.index("task_left") < details.index("task_start")
+    assert details.index("task_right") < details.index("shown above")
+    assert details.count("shown above") == 1
+    assert not tmp_path.joinpath("a").exists()
