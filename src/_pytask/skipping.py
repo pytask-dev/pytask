@@ -37,11 +37,20 @@ def pytask_parse_config(config: dict[str, Any]) -> None:
 @hookimpl
 def pytask_execute_task_setup(session: Session, task: PTask) -> None:
     """Take a short-cut for skipped tasks during setup with an exception."""
+    skip = _decide_skip(session, task)
+    if skip is not None:
+        raise skip
+
+
+def _decide_skip(
+    session: Session, task: PTask
+) -> Skipped | SkippedAncestorFailed | None:
+    """Resolve explicit and inherited skips before inspecting node states."""
     predecessors = session.predecessor_reports(task)
     if has_mark(task, "skip") or any(
         report.outcome == TaskOutcome.SKIP for report in predecessors
     ):
-        raise Skipped
+        return Skipped()
 
     skipif_marks = get_marks(task, "skipif")
     if skipif_marks:
@@ -49,7 +58,7 @@ def pytask_execute_task_setup(session: Session, task: PTask) -> None:
         message = "\n".join(arg[1] for arg in marker_args if arg[0])
         should_skip = any(arg[0] for arg in marker_args)
         if should_skip:
-            raise Skipped(message)
+            return Skipped(message)
 
     failures = set()
     for report in predecessors:
@@ -64,7 +73,8 @@ def pytask_execute_task_setup(session: Session, task: PTask) -> None:
     if failures:
         error = SkippedAncestorFailed("\n".join(sorted(failures)))
         error.reasons = frozenset(failures)
-        raise error
+        return error
+    return None
 
 
 @hookimpl

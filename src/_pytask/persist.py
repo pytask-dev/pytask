@@ -36,12 +36,14 @@ def pytask_parse_config(config: dict[str, Any]) -> None:
 
 @hookimpl
 def pytask_execute_task_setup(session: Session, task: PTask) -> None:
-    """Exit persisting tasks early.
+    """Resolve persistence before the default node checks."""
+    if _should_persist(session, task):
+        collect_provisional_products(session, task)
+        raise Persisted
 
-    This check needs to run after the same hook implementation that resolves provisional
-    dependencies and before the same hook implementation for skipping tasks.
 
-    """
+def _should_persist(session: Session, task: PTask) -> bool:
+    """Check that the task is marked and all required states exist."""
     if has_mark(task, "persist"):
         stateful_nodes: list[tuple[PTask | PNode, str | None]] = []
         for name in node_and_neighbors(session.dag, task.signature):
@@ -54,7 +56,7 @@ def pytask_execute_task_setup(session: Session, task: PTask) -> None:
         all_nodes_exist = all(all_states)
 
         if all_nodes_exist:
-            any_node_changed = any(
+            return any(
                 has_node_changed(
                     session=session,
                     task=task,
@@ -63,9 +65,7 @@ def pytask_execute_task_setup(session: Session, task: PTask) -> None:
                 )
                 for node, state in stateful_nodes
             )
-            if any_node_changed:
-                collect_provisional_products(session, task)
-                raise Persisted
+    return False
 
 
 @hookimpl
