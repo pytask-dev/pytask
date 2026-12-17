@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import sys
 import time
+from dataclasses import dataclass
 from typing import TYPE_CHECKING
 from typing import Any
 from typing import cast
@@ -52,6 +53,8 @@ from _pytask.tree_util import tree_structure
 from _pytask.typing import is_task_generator
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
+
     from _pytask.session import Session
 
 
@@ -130,29 +133,75 @@ def pytask_execute_task_protocol(session: Session, task: PTask) -> ExecutionRepo
     return report
 
 
-@hookimpl(trylast=True)
-def pytask_execute_task_setup(session: Session, task: PTask) -> None:  # noqa: C901, PLR0912, PLR0915
-    """Set up the execution of a task.
+@dataclass(frozen=True)
+class _ExecutionDecision:
+    """A normal run continues unless setup has a terminal outcome."""
 
-    1. Check whether all dependencies of a task are available.
-    2. Create the directory where the product will be placed.
+    outcome: TaskOutcome | None = None
+    reasons: tuple[ChangeReason, ...] = ()
 
-    """
-    if session.config["dry_run"] or session.config["explain"]:
-        for report in session._predecessor_reports(task):
-            if report.outcome == TaskOutcome.WOULD_BE_EXECUTED:
-                if session.config["explain"] and "explanation" in task.attributes:
-                    task.attributes["explanation"].reasons.append(
-                        ChangeReason(
-                            node_name=report.task.name,
-                            node_type="task",
-                            reason="cascade",
-                            details={},
-                        )
-                    )
-                raise WouldBeExecuted
 
+def _checked_nodes(
+    session: Session, task: PTask
+) -> Iterator[tuple[PNode | PTask, NodeType, str | None]]:
+    """Check required inputs and yield the states used for change detection."""
     dag = session.dag
+    predecessors = set(dag.predecessors(task.signature))
+    for node_signature in node_and_neighbors(dag, task.signature):
+        node = dag.nodes[node_signature]
+
+        # Skip provisional nodes that are products since they do not have a state.
+        if node_signature not in predecessors and isinstance(node, PProvisionalNode):
+            continue
+
+        # Provisional dependencies should have been resolved before task setup.
+        if isinstance(node, PProvisionalNode):
+            msg = (
+                f"Task {task.name!r} still references provisional node "
+                f"{node.name!r} during execution setup."
+            )
+            raise ExecutionError(msg)
+
+        node_state = node.state()
+
+        # Dependencies and source files must exist; sourceless tasks may lack state.
+        is_required = node_signature in predecessors or (
+            node_signature == task.signature and isinstance(task, PTaskWithPath)
+        )
+        if is_required and not node_state:
+            msg = f"{task.name!r} requires missing node {node.name!r}."
+            if IS_FILE_SYSTEM_CASE_SENSITIVE:
+                msg += (
+                    "\n\n(Hint: Your file-system is case-sensitive. Check the "
+                    "paths' capitalization carefully.)"
+                )
+            raise NodeNotFoundError(msg)
+
+        node_type: NodeType
+        if node_signature == task.signature:
+            node_type = "source"
+        elif node_signature in predecessors:
+            node_type = "dependency"
+        else:
+            node_type = "product"
+        yield node, node_type, node_state
+
+
+def _decide_execution(session: Session, task: PTask) -> _ExecutionDecision:
+    """Inspect producers and node states without applying setup actions."""
+    if session.config["dry_run"] or session.config["explain"]:
+        causes = tuple(
+            ChangeReason(
+                node_name=report.task.name,
+                node_type="task",
+                reason="cascade",
+            )
+            for report in session._predecessor_reports(task)
+            if report.outcome == TaskOutcome.WOULD_BE_EXECUTED
+        )
+        if causes:
+            return _ExecutionDecision(TaskOutcome.WOULD_BE_EXECUTED, causes)
+
     change_reasons = []
 
     # Task generators are always executed since their states are not updated, but we
@@ -170,39 +219,7 @@ def pytask_execute_task_setup(session: Session, task: PTask) -> None:  # noqa: C
         )
 
     if not needs_to_be_executed:
-        predecessors = set(dag.predecessors(task.signature))
-        for node_signature in node_and_neighbors(dag, task.signature):
-            node = dag.nodes[node_signature]
-
-            # Skip provisional nodes that are products since they do not have a state.
-            if node_signature not in predecessors and isinstance(
-                node, PProvisionalNode
-            ):
-                continue
-
-            # Provisional dependencies should have been resolved before task setup.
-            if isinstance(node, PProvisionalNode):
-                msg = (
-                    f"Task {task.name!r} still references provisional node "
-                    f"{node.name!r} during execution setup."
-                )
-                raise ExecutionError(msg)
-
-            node_state = node.state()
-
-            # Dependencies and source files must exist; sourceless tasks may lack state.
-            is_required = node_signature in predecessors or (
-                node_signature == task.signature and isinstance(task, PTaskWithPath)
-            )
-            if is_required and not node_state:
-                msg = f"{task.name!r} requires missing node {node.name!r}."
-                if IS_FILE_SYSTEM_CASE_SENSITIVE:
-                    msg += (
-                        "\n\n(Hint: Your file-system is case-sensitive. Check the "
-                        "paths' capitalization carefully.)"
-                    )
-                raise NodeNotFoundError(msg)
-
+        for node, node_type, node_state in _checked_nodes(session, task):
             # Check if node changed and collect detailed info if in explain mode
             if session.config["explain"]:
                 has_changed, reason, details = get_node_change_info(
@@ -210,15 +227,6 @@ def pytask_execute_task_setup(session: Session, task: PTask) -> None:  # noqa: C
                 )
                 if has_changed:
                     needs_to_be_executed = True
-                    # Determine node type
-                    node_type: NodeType
-                    if node_signature == task.signature:
-                        node_type = "source"
-                    elif node_signature in predecessors:
-                        node_type = "dependency"
-                    else:
-                        node_type = "product"
-
                     # Cast reason since get_node_change_info can return "unchanged"
                     # but we only call this when has_changed is True
                     reason_typed = cast("ReasonType", reason)
@@ -238,11 +246,20 @@ def pytask_execute_task_setup(session: Session, task: PTask) -> None:  # noqa: C
                 if has_changed:
                     needs_to_be_executed = True
 
-    # Update explanation on task if in explain mode
-    if session.config["explain"] and "explanation" in task.attributes:
-        task.attributes["explanation"].reasons = change_reasons
+    outcome = None if needs_to_be_executed else TaskOutcome.SKIP_UNCHANGED
+    return _ExecutionDecision(outcome, tuple(change_reasons))
 
-    if not needs_to_be_executed:
+
+@hookimpl(trylast=True)
+def pytask_execute_task_setup(session: Session, task: PTask) -> None:
+    """Apply the decision after provisional, skip and persistence checks."""
+    decision = _decide_execution(session, task)
+    if session.config["explain"] and "explanation" in task.attributes:
+        task.attributes["explanation"].reasons = list(decision.reasons)
+
+    if decision.outcome == TaskOutcome.WOULD_BE_EXECUTED:
+        raise WouldBeExecuted
+    if decision.outcome == TaskOutcome.SKIP_UNCHANGED:
         collect_provisional_products(session, task)
         if not session.config["dry_run"] and not session.config["explain"]:
             update_states(session, task)
@@ -250,6 +267,7 @@ def pytask_execute_task_setup(session: Session, task: PTask) -> None:  # noqa: C
 
     # Create directory for product if it does not exist. Maybe this should be a `setup`
     # method for the node classes.
+    dag = session.dag
     for product in dag.successors(task.signature):
         node = dag.nodes[product]
         if not isinstance(node, (PNode, PProvisionalNode)):
