@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import heapq
 from dataclasses import dataclass
 from dataclasses import field
 from typing import Protocol
@@ -39,6 +40,16 @@ class SimpleScheduler:
     _nodes_processing: set[str] = field(default_factory=set)
     _nodes_done: set[str] = field(default_factory=set)
 
+    _ready: list[tuple[int, str]] = field(init=False, default_factory=list)
+
+    def __post_init__(self) -> None:
+        for node, degree in self.dag.in_degree():
+            if not degree:
+                self._enqueue(node)
+
+    def _enqueue(self, node: str) -> None:
+        heapq.heappush(self._ready, (-self.priorities.get(node, 0), node))
+
     @classmethod
     def from_dag(cls, dag: DAG) -> SimpleScheduler:
         """Instantiate from a DAG."""
@@ -72,16 +83,17 @@ class SimpleScheduler:
             msg = "'n' must be an integer greater or equal than 1."
             raise ValueError(msg)
 
-        ready_nodes = {
-            v for v, d in self.dag.in_degree() if d == 0
-        } - self._nodes_processing
-        prioritized_nodes = sorted(
-            ready_nodes, key=lambda x: self.priorities.get(x, 0)
-        )[-n:]
+        batch = []
+        while self._ready and len(batch) < n:
+            _, node = heapq.heappop(self._ready)
+            # Rebuilding can queue tasks already dispatched or completed.
+            if node in self.dag.nodes and node not in self._nodes_processing:
+                batch.append(node)
+                self._nodes_processing.add(node)
 
-        self._nodes_processing.update(prioritized_nodes)
-
-        return prioritized_nodes
+        # Callers consume the highest priority task from the end of the batch.
+        batch.reverse()
+        return batch
 
     def is_active(self) -> bool:
         """Indicate whether there are still tasks left."""
@@ -89,9 +101,21 @@ class SimpleScheduler:
 
     def done(self, *nodes: str) -> None:
         """Mark some tasks as done."""
-        self._nodes_processing = self._nodes_processing - set(nodes)
+        affected = {
+            child
+            for node in nodes
+            if node in self.dag.nodes
+            for child in self.dag.successors(node)
+        }
+        self._nodes_processing.difference_update(nodes)
         self.dag.remove_nodes_from(nodes)
         self._nodes_done.update(nodes)
+        for child in affected:
+            if (
+                child in self.dag.nodes
+                and next(self.dag.predecessors(child), None) is None
+            ):
+                self._enqueue(child)
 
     def rebuild(self, dag: DAG) -> SimpleScheduler:
         """Rebuild the scheduler from an updated DAG while preserving state."""
