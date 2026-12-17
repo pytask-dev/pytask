@@ -195,6 +195,7 @@ def _decide_execution(session: Session, task: PTask) -> _ExecutionDecision:
                 node_name=report.task.name,
                 node_type="task",
                 reason="cascade",
+                producer=report.task.signature,
             )
             for report in session.predecessor_reports(task)
             if report.outcome == TaskOutcome.WOULD_BE_EXECUTED
