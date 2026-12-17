@@ -144,3 +144,15 @@ def test_scheduler_keeps_only_direct_edges(dag):
     scheduler = SimpleScheduler.from_dag(dag)
     for key in dag.nodes:
         assert set(scheduler.dag.predecessors(key)) == set(dag.predecessors(key))
+
+
+def test_rebuild_keeps_in_flight_tasks_out_of_ready_queue(dag):
+    scheduler = SimpleScheduler.from_dag(dag)
+    first, second, third, *_ = dag.nodes
+    assert scheduler.get_ready() == [first]
+    scheduler.done(first)
+    assert scheduler.get_ready() == [second]
+    rebuilt = scheduler.rebuild(dag)
+    assert rebuilt.get_ready(5) == []
+    rebuilt.done(second)
+    assert rebuilt.get_ready(5) == [third]
