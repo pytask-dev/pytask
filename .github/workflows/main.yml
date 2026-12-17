@@ -56,8 +56,12 @@ jobs:
         python-version: ['3.11', '3.12', '3.13', '3.14', '3.15']
         include:
           - os: ubuntu-latest
-            python-version: '3.14'
+            python-version: '3.11'
             coverage: true
+          - python-version: '3.15'
+            coverage: true
+          - os: windows-latest
+            pytest-flags: --snapshot-warn-unused
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -78,19 +82,14 @@ jobs:
           sudo apt-get install graphviz graphviz-dev
 
       - name: Run tests, doctests, and notebook tests
-        if: matrix.os != 'windows-latest' && !matrix.coverage
+        if: ${{ !matrix.coverage }}
         shell: bash -l {0}
-        run: just test --nbmake -n auto
+        run: just test --nbmake -n auto ${{ matrix.pytest-flags }}
 
       - name: Run tests with coverage
         if: matrix.coverage
         shell: bash -l {0}
-        run: just test-cov
-
-      - name: Run tests on Windows
-        if: matrix.os == 'windows-latest'
-        shell: bash -l {0}
-        run: just test --nbmake -n auto --snapshot-warn-unused
+        run: just test-cov ${{ matrix.pytest-flags }}
 
       - name: Upload test coverage reports to Codecov with GitHub Action
         if: matrix.coverage
