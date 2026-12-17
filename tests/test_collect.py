@@ -1088,6 +1088,7 @@ def test_scheduling_w_mixed_priorities(runner, tmp_path):
     result = runner.invoke(cli, [tmp_path.as_posix()])
 
     assert result.exit_code == ExitCode.COLLECTION_FAILED
+    assert "Collection failed: 1 error" in result.output
     assert "Could not collect" in result.output
     assert "The task cannot have" in result.output
 
