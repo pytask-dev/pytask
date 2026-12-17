@@ -103,7 +103,7 @@ def pytask_parse_config(config: dict[str, Any]) -> None:
     help="Do not print the names of the removed paths.",
     default=False,
 )
-def clean(**raw_config: Any) -> NoReturn:  # noqa: C901, PLR0912
+def clean(**raw_config: Any) -> NoReturn:
     """Clean the provided paths by removing files unknown to pytask."""
     pm = storage.get()
     raw_config["command"] = "clean"
@@ -131,40 +131,7 @@ def clean(**raw_config: Any) -> NoReturn:  # noqa: C901, PLR0912
                 *unknown_paths, *session.config["paths"]
             )
 
-            removed = 0
-            if unknown_paths:
-                targets = "Files and directories" if include_directories else "Files"
-                console.print(f"\n{targets} which can be removed:\n")
-                for path in unknown_paths:
-                    short_path = relative_to(path, common_ancestor)
-                    if session.config["mode"] == _CleanMode.DRY_RUN:
-                        console.print(f"Would remove {short_path}")
-                    else:
-                        should_be_deleted = session.config[
-                            "mode"
-                        ] == _CleanMode.FORCE or click.confirm(
-                            f"Would you like to remove {short_path}?"
-                        )
-                        if should_be_deleted:
-                            if not session.config["quiet"]:
-                                console.print(f"Remove {short_path}")
-                            if path.is_dir():
-                                shutil.rmtree(path)
-                            else:
-                                path.unlink()
-                            removed += 1
-            else:
-                console.print()
-                console.print(
-                    "There are no files and directories which can be deleted."
-                )
-
-            preview = session.config["mode"] == _CleanMode.DRY_RUN
-            _finish_clean(
-                session,
-                len(unknown_paths) if preview else removed,
-                "would be removed" if preview else "removed",
-            )
+            _clean_paths(session, unknown_paths, common_ancestor, include_directories)
 
         except CollectionError:
             session.exit_code = ExitCode.COLLECTION_FAILED
@@ -336,3 +303,77 @@ def _finish_clean(session: Session, count: int, action: str) -> None:
     noun = "path" if count == 1 else "paths"
     console.print()
     console.print(Text(f"{count} {noun} {action}", style="dim"))
+
+
+def _preview_paths(paths: list[Path], root: Path) -> None:
+    """Summarize the dry run without changing the deletion order."""
+    noun = "path" if len(paths) == 1 else "paths"
+    console.print()
+    console.print(
+        Text.assemble(
+            ("Dry run", "yellow"),
+            (" · ", "dim"),
+            (f"Would remove {len(paths)} {noun}", "bold"),
+        )
+    )
+    groups: dict[str, list[str]] = {"Directories": [], "Files": []}
+    for path in paths:
+        name = (
+            path.relative_to(root).as_posix()
+            if path.is_relative_to(root)
+            else path.as_posix()
+        )
+        if path.is_dir():
+            groups["Directories"].append(name + "/")
+        else:
+            groups["Files"].append(name)
+    for title, names in groups.items():
+        if names:
+            console.print()
+            console.print(Text(title, style="cyan"))
+            for name in sorted(names):
+                console.print(Text(f"  {name}"))
+
+
+def _clean_paths(
+    session: Session,
+    unknown_paths: list[Path],
+    common_ancestor: Path,
+    include_directories: bool,
+) -> None:
+    """Preview or remove the selected paths."""
+    removed = 0
+    preview = session.config["mode"] == _CleanMode.DRY_RUN
+    if preview and terminal.compact(session):
+        _preview_paths(unknown_paths, session.config["root"])
+        return
+    if unknown_paths:
+        targets = "Files and directories" if include_directories else "Files"
+        console.print(f"\n{targets} which can be removed:\n")
+        for path in unknown_paths:
+            short_path = relative_to(path, common_ancestor)
+            if session.config["mode"] == _CleanMode.DRY_RUN:
+                console.print(f"Would remove {short_path}")
+            else:
+                should_be_deleted = session.config[
+                    "mode"
+                ] == _CleanMode.FORCE or click.confirm(
+                    f"Would you like to remove {short_path}?"
+                )
+                if should_be_deleted:
+                    if not session.config["quiet"]:
+                        console.print(f"Remove {short_path}")
+                    if path.is_dir():
+                        shutil.rmtree(path)
+                    else:
+                        path.unlink()
+                    removed += 1
+    else:
+        console.print()
+        console.print("There are no files and directories which can be deleted.")
+
+    _finish_clean(
+        session,
+        len(unknown_paths) if preview else removed,
+        "would be removed" if preview else "removed",
+    )
