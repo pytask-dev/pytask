@@ -7,7 +7,6 @@ from typing import Any
 
 from _pytask.collect import _clear_annotation_locals
 from _pytask.config import hookimpl
-from _pytask.dag import create_dag_from_session
 from _pytask.exceptions import CollectionError
 from _pytask.execute_utils import execute_task
 from _pytask.node_protocols import PTask
@@ -16,7 +15,7 @@ from _pytask.outcomes import CollectionOutcome
 from _pytask.outcomes import WouldBeExecuted
 from _pytask.provisional_utils import TASKS_WITH_PROVISIONAL_NODES
 from _pytask.provisional_utils import collect_provisional_nodes
-from _pytask.provisional_utils import recreate_dag
+from _pytask.provisional_utils import rebuild_execution_graph
 from _pytask.task_utils import COLLECTED_TASKS
 from _pytask.task_utils import parse_collected_tasks_with_task_marker
 from _pytask.task_utils import validate_unique_task_signatures
@@ -42,12 +41,18 @@ def pytask_execute_task_setup(session: Session, task: PTask) -> None:
     Provisional nodes need to be resolved before the same hook in persist.
 
     """
+    previous = task.depends_on
     task.depends_on = tree_map_with_path(
         lambda p, x: collect_provisional_nodes(session, task, x, p),
         task.depends_on,
     )
     if task.signature in TASKS_WITH_PROVISIONAL_NODES:
-        recreate_dag(session, task)
+        try:
+            rebuild_execution_graph(session)
+        except BaseException:
+            task.depends_on = previous
+            session.should_stop = True
+            raise
 
 
 @hookimpl
@@ -158,10 +163,7 @@ def _commit_generated_tasks(session: Session, generated_tasks: list[PTask]) -> N
     try:
         session.hook.pytask_collect_modify_tasks(session=session, tasks=session.tasks)
         validate_unique_task_signatures(session.tasks)
-        dag = create_dag_from_session(session)
-        scheduler = (
-            session.scheduler.rebuild(dag) if session.scheduler is not None else None
-        )
+        rebuild_execution_graph(session)
     except BaseException:
         # Rejected children remain available in collection_reports for diagnostics.
         # This restores list membership, not arbitrary plugin mutations to tasks.
@@ -171,8 +173,6 @@ def _commit_generated_tasks(session: Session, generated_tasks: list[PTask]) -> N
 
     previous_tasks[:] = session.tasks
     session.tasks = previous_tasks
-    session.dag = dag
-    session.scheduler = scheduler
 
 
 @hookimpl

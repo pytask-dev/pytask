@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import sys
 from pathlib import Path
 from typing import TYPE_CHECKING
 from typing import Any
@@ -15,7 +14,6 @@ from _pytask.node_protocols import PProvisionalNode
 from _pytask.node_protocols import PTask
 from _pytask.node_protocols import PTaskWithPath
 from _pytask.nodes import Task
-from _pytask.reports import ExecutionReport
 from _pytask.tree_util import tree_map_with_path
 from _pytask.typing import is_task_generator
 
@@ -67,22 +65,14 @@ def collect_provisional_nodes(
     )
 
 
-def recreate_dag(session: Session, task: PTask) -> None:
-    """Recreate the DAG when provisional nodes are resolved.
-
-    If the DAG resolution fails, the error is attached as an execution report since
-    there is not better mechanic yet to display the error.
-
-    """
-    try:
-        session.dag = create_dag_from_session(session)
-        if session.scheduler is not None:
-            session.scheduler = session.scheduler.rebuild(session.dag)
-
-    except Exception:  # noqa: BLE001
-        report = ExecutionReport.from_task_and_exception(task, sys.exc_info())
-        session.execution_reports.append(report)
-        session.should_stop = True
+def rebuild_execution_graph(session: Session) -> None:
+    """Validate both replacements before publishing either to the session."""
+    dag = create_dag_from_session(session)
+    scheduler = (
+        session.scheduler.rebuild(dag) if session.scheduler is not None else None
+    )
+    session.dag = dag
+    session.scheduler = scheduler
 
 
 def collect_provisional_products(session: Session, task: PTask) -> None:
@@ -96,10 +86,16 @@ def collect_provisional_products(session: Session, task: PTask) -> None:
         return
 
     # Replace provisional nodes with their actually resolved nodes.
+    previous = task.produces
     task.produces = tree_map_with_path(
         lambda p, x: collect_provisional_nodes(session, task, x, p),
         task.produces,
     )
 
     if task.signature in TASKS_WITH_PROVISIONAL_NODES:
-        recreate_dag(session, task)
+        try:
+            rebuild_execution_graph(session)
+        except BaseException:
+            task.produces = previous
+            session.should_stop = True
+            raise
