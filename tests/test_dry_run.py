@@ -2,8 +2,12 @@ from __future__ import annotations
 
 import textwrap
 
+from _pytask.execute import _decide_execution
 from pytask import ExitCode
+from pytask import Session
+from pytask import Task
 from pytask import cli
+from tests.conftest import noop
 
 
 def test_dry_run(runner, tmp_path):
@@ -172,3 +176,14 @@ def test_dry_run_persisted(runner, tmp_path):
 
     assert result.exit_code == ExitCode.OK
     assert "1  Persisted" in result.output
+
+
+def test_forced_decision_does_not_apply_setup(tmp_path):
+    task = Task(base_name="task", path=tmp_path / "task.py", function=noop)
+    session = Session(config={"force": True, "explain": True, "dry_run": False})
+    session.dag.add_node(task.signature, task)
+    decision = _decide_execution(session, task)
+    assert decision.outcome is None
+    assert [reason.reason for reason in decision.reasons] == ["forced"]
+    assert "explanation" not in task.attributes
+    assert not session.execution_reports
