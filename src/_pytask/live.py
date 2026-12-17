@@ -96,6 +96,9 @@ def pytask_execute(session: Session) -> Generator[None, None, None]:
         if live_execution:
             live_execution.n_tasks = len(session.tasks)
             live_execution.compact = terminal.compact(session)
+            live_execution.explain = live_execution.compact and session.config.get(
+                "explain", False
+            )
             # When task writes are visible, keep Rich's normal stdout proxy.
             live_execution.animate = live_execution.compact and session.config[
                 "capture"
@@ -253,6 +256,7 @@ class LiveExecution:
     sort_final_table: bool = False
     render_immediately: bool = True
     compact: bool = False
+    explain: bool = False
     animate: bool = False
     started: float = field(default_factory=perf_counter)
     n_tasks: int | str = "x"
@@ -262,6 +266,8 @@ class LiveExecution:
     @hookimpl(wrapper=True)
     def pytask_execute_build(self) -> Generator[None, None, None]:
         """Wrap the execution with the live manager and yield a table at the end."""
+        if self.explain:
+            return (yield)
         self.started = perf_counter()
         try:
             with self.live_manager.execution(animate=self.animate):
@@ -278,13 +284,16 @@ class LiveExecution:
     @hookimpl(tryfirst=True)
     def pytask_execute_task_log_start(self, task: PTask) -> bool:
         """Mark a new task as running."""
+        if self.explain:
+            return True
         self.add_task(new_running_task=task, status=self.initial_status)
         return True
 
     @hookimpl
     def pytask_execute_task_log_end(self, report: ExecutionReport) -> bool:
         """Mark a task as being finished and update outcome."""
-        self.update_report(report)
+        if not self.explain:
+            self.update_report(report)
         return True
 
     def _generate_table(

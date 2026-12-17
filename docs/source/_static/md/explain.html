@@ -1,24 +1,15 @@
-<div class="pytask-replay" style="--rows: 21">
+<div class="pytask-replay" style="--rows: 12">
 <pre class="transcript">$ pytask --explain
 <span class="fg-cyan">pytask</span><span class="fg-brightblack"> 0.8.0 · my_project</span>                                                <span class="fg-brightblack">3 tasks</span>
 
 <span class="fg-brightblack">task_data.py</span>
-<span class="fg-cyan">&gt;  </span>task_create_data                                                        <span class="fg-brightblack">0.02s</span>
-<span class="fg-cyan">&gt;  </span>task_analyze                                                            <span class="fg-brightblack">0.00s</span>
+<span class="fg-cyan">  Run   </span>task_create_data
+<span class="fg-brightblack">        data.txt is missing.</span>
+<span class="fg-cyan">  Run   </span>task_analyze
+<span class="fg-brightblack">        task_create_data will run.</span>
+<span class="fg-brown">  Skip  </span>task_plot
+<span class="fg-brightblack">        Skipped by marker.</span>
 
-<span class="fg-cyan">Explanation</span>
-
-<span class="fg-00875f">Tasks that would be executed · 2</span>
-<span class="fg-brightblack">task_data.py::</span>task_create_data
-  • No recorded state (first run or reset)
-  • my_project/data.txt: Missing
-<span class="fg-brightblack">task_data.py::</span>task_analyze
-  • Preceding task_data.py::task_create_data would be executed
-
-<span class="fg-ffaf5f">Skipped tasks · 1</span>
-<span class="fg-brightblack">task_data.py::</span>task_plot
-  • Skipped by marker
-
-<span class="fg-brown">1 skipped</span><span class="fg-brightblack"> · </span><span class="fg-cyan">2 would run</span><span class="fg-brightblack">                                                   </span> <span class="fg-brightblack">0.06s</span></pre>
-<template data-timeline="[[50,1,[[0,0,2]]],[50,1,[[0,0,3]]],[50,1,[[0,0,4]]],[50,1,[[0,0,5]]],[50,1,[[0,0,6]]],[50,1,[[0,0,7]]],[50,1,[[0,0,8]]],[50,1,[[0,0,9]]],[50,1,[[0,0,10]]],[50,1,[[0,0,11]]],[50,1,[[0,0,12]]],[50,1,[[0,0,13]]],[50,1,[[0,0,14]]],[50,1,[[0,0,15]]],[50,1,[[0,0,16]]],[50,1,[[0,0,17]]],[500,1,[[0,0]]],[164,2,[[1,1]]],[56,5,[[1,2],[2,3],[3,4],[4,5]]]]"><pre>$ pytask --explain</pre><pre><span class="fg-cyan">pytask</span><span class="fg-brightblack"> 0.8.0 · my_project</span></pre><pre><span class="fg-cyan">pytask</span><span class="fg-brightblack"> 0.8.0 · my_project</span>                                                <span class="fg-brightblack">3 tasks</span></pre><pre></pre><pre><span class="fg-brightblack">task_data.py</span></pre><pre><span class="fg-cyan">⠼</span>  task_create_data                                                        <span class="fg-brightblack">0.01s</span></pre></template>
+<span class="fg-brown">1 skipped</span><span class="fg-brightblack"> · </span><span class="fg-cyan">2 would run</span><span class="fg-brightblack">                                                   </span> <span class="fg-brightblack">0.01s</span></pre>
+<template data-timeline="[[50,1,[[0,0,2]]],[50,1,[[0,0,3]]],[50,1,[[0,0,4]]],[50,1,[[0,0,5]]],[50,1,[[0,0,6]]],[50,1,[[0,0,7]]],[50,1,[[0,0,8]]],[50,1,[[0,0,9]]],[50,1,[[0,0,10]]],[50,1,[[0,0,11]]],[50,1,[[0,0,12]]],[50,1,[[0,0,13]]],[50,1,[[0,0,14]]],[50,1,[[0,0,15]]],[50,1,[[0,0,16]]],[50,1,[[0,0,17]]],[500,1,[[0,0]]]]"><pre>$ pytask --explain</pre></template>
 </div>

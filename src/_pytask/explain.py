@@ -10,6 +10,7 @@ from typing import Literal
 
 from rich.text import Text
 
+from _pytask import terminal
 from _pytask.console import console
 from _pytask.console import format_task_name
 from _pytask.outcomes import TaskOutcome
@@ -139,6 +140,10 @@ def pytask_execute_log_end(session: Session, reports: list[ExecutionReport]) -> 
     if not session.config["explain"]:
         return
 
+    if terminal.compact(session):
+        _print_plan(session, reports)
+        return
+
     console.print(Text("Explanation", style="bold cyan"))
     console.print()
 
@@ -202,3 +207,68 @@ def pytask_execute_log_end(session: Session, reports: list[ExecutionReport]) -> 
             explanation.editor_url_scheme = editor_url_scheme
             console.print(explanation)
         console.print()
+
+
+def _print_plan(session: Session, reports: list[ExecutionReport]) -> None:
+    """Keep decisions and reasons together in execution order."""
+    previous = None
+    for report in reports:
+        task = report.task
+        module, separator, _ = task.name.rpartition("::")
+        if module != previous:
+            if previous is not None:
+                console.print()
+            if module:
+                console.print(Text(module, style="dim"))
+            previous = module
+        name = format_task_name(task, session.config["editor_url_scheme"])[
+            len(module + separator) :
+        ]
+        name.stylize("bold")
+        if report.outcome == TaskOutcome.FAIL:
+            action, color = "Fail", "red"
+        elif report.outcome in (TaskOutcome.WOULD_BE_EXECUTED, TaskOutcome.SUCCESS):
+            action, color = "Run", "cyan"
+        else:
+            action, color = "Skip", "yellow"
+        console.print(Text.assemble((f"  {action:<4}  ", color), name))
+        for reason in _plan_reasons(session, report):
+            console.print(Text(f"        {reason}", style="dim"))
+    if reports:
+        console.print()
+
+
+def _plan_reasons(session: Session, report: ExecutionReport) -> Iterator[str]:
+    messages = {
+        TaskOutcome.SKIP: "Skipped by marker.",
+        TaskOutcome.SKIP_PREVIOUS_FAILED: "A previous task failed.",
+        TaskOutcome.SKIP_UNCHANGED: "No changes detected.",
+        TaskOutcome.PERSISTENCE: "Products exist and are persisted.",
+    }
+    if report.outcome in messages:
+        yield messages[report.outcome]
+        return
+    explanation = report.task.attributes.get("explanation")
+    if not explanation or report.outcome == TaskOutcome.FAIL:
+        return
+    reasons = explanation.reasons
+    root = session.config["root"].as_posix() + "/"
+    if any(r.reason == "not_in_db" for r in reasons) and all(
+        r.reason == "not_in_db" for r in reasons
+    ):
+        yield "No recorded state."
+    for reason in reasons:
+        name = reason.node_name.removeprefix(root).removeprefix(
+            session.config["root"].name + "/"
+        )
+        if reason.reason == "cascade":
+            yield f"{name.rpartition('::')[2]} will run."
+        elif reason.reason == "missing":
+            yield f"{name} is missing."
+        elif reason.reason == "changed":
+            subject = "Task source" if reason.node_type == "source" else name
+            yield f"{subject} changed since the last run."
+        elif reason.reason == "first_run":
+            yield "First execution."
+        elif reason.reason == "forced":
+            yield "Forced by --force."
