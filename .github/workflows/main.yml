@@ -102,3 +102,14 @@ jobs:
       - name: Run tests with highest resolution
         if: matrix.python-version == '3.14' && matrix.os == 'ubuntu-latest'
         run: just test-highest
+
+  all-tests-passed:
+    name: All tests passed
+    needs: run-tests
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check test matrix result
+        env:
+          RESULT: ${{ needs.run-tests.result }}
+        run: test "$RESULT" = success
