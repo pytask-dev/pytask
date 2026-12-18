@@ -5,7 +5,6 @@ from __future__ import annotations
 import contextlib
 import io
 import logging
-import platform
 import sys
 from collections import Counter
 from pathlib import Path
@@ -14,10 +13,8 @@ from typing import Any
 from typing import NamedTuple
 
 import click
-import pluggy
 from rich.text import Text
 
-import _pytask
 from _pytask import terminal
 from _pytask.capture_utils import ShowCapture
 from _pytask.console import console
@@ -29,8 +26,6 @@ from _pytask.traceback import Traceback
 
 if TYPE_CHECKING:
     from collections.abc import Generator
-
-    from pluggy._manager import DistFacade
 
     from _pytask.capture import CaptureManager
     from _pytask.live import LiveManager
@@ -174,45 +169,24 @@ def pytask_post_parse(config: dict[str, Any]) -> None:
     config["pm"].register(LoggingManager.from_config(config), "loggingmanager")
 
 
-@hookimpl
-def pytask_log_session_header(session: Session) -> None:
-    """Log the header of a pytask session."""
+@hookimpl(wrapper=True, tryfirst=True)
+def pytask_log_session_header(
+    session: Session,
+) -> Generator[None, list[str], list[str]]:
+    """Collect plugin contributions once, before the live display starts."""
     ExecutionReport.compact = terminal.compact(session)
-    if ExecutionReport.compact:
-        return
-    console.rule("Start pytask session", style="default")
-    console.print(
-        f"Platform: {sys.platform} -- Python {platform.python_version()}, "
-        f"pytask {_pytask.__version__}, pluggy {pluggy.__version__}",
-        highlight=False,
-        soft_wrap=True,
-    )
-    console.print(f"Root: {session.config['root']}")
-    if session.config["config"] is not None:
-        console.print(f"Configuration: {session.config['config']}")
-
-    plugin_info = session.config["pm"].list_plugin_distinfo()
-    if plugin_info:
-        formatted_plugins_w_versions = ", ".join(
-            _format_plugin_names_and_versions(plugin_info)
-        )
-        console.print(f"Plugins: {formatted_plugins_w_versions}")
-
-
-def _format_plugin_names_and_versions(
-    plugininfo: list[tuple[str, DistFacade]],
-) -> list[str]:
-    """Format name and version of loaded plugins."""
-    values: list[str] = []
-    for _, dist in plugininfo:
-        # Gets us name and version!
-        name = f"{dist.project_name}-{dist.version}"
-        # Questionable convenience, but it keeps things short.
-        name = name.removeprefix("pytask-")
-        # We decided to print python package names they can have more than one plugin.
-        if name not in values:
-            values.append(name)
-    return values
+    if not ExecutionReport.compact:
+        terminal.print_session_info(session)
+    contributions = yield
+    session.header_extras = [
+        " ".join(value.split())
+        for value in contributions
+        if isinstance(value, str) and value.strip()
+    ]
+    if not ExecutionReport.compact:
+        for extra in session.header_extras:
+            console.print(Text(extra))
+    return contributions
 
 
 @hookimpl
