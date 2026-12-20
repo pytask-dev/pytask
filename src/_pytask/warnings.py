@@ -85,7 +85,7 @@ class WarningsNameSpace:
             return (yield)
 
     @staticmethod
-    @hookimpl(trylast=True)
+    @hookimpl(tryfirst=True)
     def pytask_log_session_footer(session: Session) -> None:
         """Log warnings at the end of a session."""
         if session.warnings:
@@ -93,13 +93,17 @@ class WarningsNameSpace:
             compact = terminal.compact(session)
             if not compact:
                 console.print(
-                    Text(f"Warnings · {len(session.warnings)}", style="bold yellow")
+                    Text(
+                        f"Warnings · {len(session.warnings)}",
+                        style=f"bold {terminal.CAUTION}",
+                    )
                 )
             console.print(
                 _WarningsRenderable(
                     session.warnings, root=session.config["root"] if compact else None
                 )
             )
+            console.print()
 
 
 @dataclass
@@ -126,18 +130,19 @@ class _WarningsRenderable:
             label = Text(message.rstrip(), style="warning")
             if len(occurrences) > 1:
                 label = Text.assemble(
-                    (f"{len(occurrences)} occurrences  ", "bold yellow"), label
+                    (f"{len(occurrences)} occurrences  ", f"bold {terminal.CAUTION}"),
+                    label,
                 )
             yield label
             for location in locations[: self.max_locations]:
-                yield Padding.indent(Text(location, style="dim"), 2)
+                yield Padding.indent(Text(location, style=terminal.CONTEXT), 2)
             remaining = len(locations) - self.max_locations
             if remaining > 0:
                 noun = "location" if remaining == 1 else "locations"
-                yield Text(f"  … in {remaining} more {noun}", style="dim")
+                yield Text(f"  … in {remaining} more {noun}", style=terminal.CONTEXT)
         yield Text(
             "https://pytask-dev.rtfd.io/en/stable/how_to_guides/capture_warnings.html",
-            style="dim",
+            style=terminal.CONTEXT,
         )
 
 
@@ -153,24 +158,28 @@ def _compact_warnings(
             yield ""
         category, detail, source = _warning_parts(message, filename, number)
         path = filename.removeprefix(str(root) + os.sep)
-        heading = Text.assemble((category, "bold yellow"))
+        heading = Text.assemble((category, f"bold {terminal.CAUTION}"))
         if len(ids) > 1:
-            heading.append(f" \N{MULTIPLICATION SIGN}{len(ids)}", style="bold yellow")
-        heading.append(f"  {path}:{number}", style="dim")
+            heading.append(
+                f" \N{MULTIPLICATION SIGN}{len(ids)}", style=f"bold {terminal.CAUTION}"
+            )
+        heading.append(f"  {path}:{number}", style=terminal.CONTEXT)
         locations = sorted(set(ids) - {""})
         if len(locations) == 1:
             task = locations[0].removeprefix(f"{path}::")
-            heading.append(" · ", style="dim")
+            heading.append(" · ", style=terminal.CONTEXT)
             heading.append(task, style="default")
         yield heading
         yield Padding.indent(Text(detail, style="bold"), 2)
         if source:
-            yield Text(f"  {number} │ {source}", style="dim")
+            yield Text(f"  {number} │ {source}", style=terminal.CONTEXT)
         if len(locations) > 1:
             for location in locations[:limit]:
-                yield Text(f"  {location}", style="dim")
+                yield Text(f"  {location}", style=terminal.CONTEXT)
             if len(locations) > limit:
-                yield Text(f"  … and {len(locations) - limit} more", style="dim")
+                yield Text(
+                    f"  … and {len(locations) - limit} more", style=terminal.CONTEXT
+                )
 
 
 def _warning_parts(message: str, filename: str, number: int) -> tuple[str, str, str]:

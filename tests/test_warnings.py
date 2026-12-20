@@ -10,6 +10,7 @@ from typing import Any
 import pytest
 from rich.console import Console
 
+from _pytask.console import console
 from _pytask.pluginmanager import hookimpl
 from _pytask.warnings import _WarningsRenderable
 from _pytask.warnings_utils import WarningReport
@@ -338,3 +339,17 @@ def test_compact_warning_source(tmp_path):
     assert "UserWarning \N{MULTIPLICATION SIGN}2  task_data.py:1 · task_load" in output
     assert output.count("warn('duplicate')") == 1
     assert "https://" not in output
+
+
+@pytest.mark.parametrize("fail", [False, True])
+def test_compact_warnings_before_summary(tmp_path, runner, monkeypatch, fail):
+    monkeypatch.setattr(console, "is_interactive", True)
+    source = "import warnings\ndef task_load():\n    warnings.warn('Duplicate rows')\n"
+    if fail:
+        source += "    raise ValueError('bad input')\n"
+    (tmp_path / "task_data.py").write_text(source)
+    result = runner.invoke(cli, [str(tmp_path)])
+    assert result.exit_code == (1 if fail else 0), result.output
+    outcome = "failed" if fail else "succeeded"
+    assert "Duplicate rows" in result.output
+    assert f"1 {outcome} · 1 warning" in result.output.strip().splitlines()[-1]
