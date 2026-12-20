@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 from typing import Any
 from typing import Literal
 
+from rich.padding import Padding
 from rich.text import Text
 
 from _pytask.console import console
@@ -43,6 +44,7 @@ class ChangeReason:
     reason: ReasonType
     details: dict[str, Any] = field(default_factory=dict)
     verbose: int = 1
+    producer: str | None = None
 
     def __rich_console__(
         self, console: Console, options: ConsoleOptions
@@ -128,6 +130,57 @@ def create_change_reason(
     )
 
 
+def _causal_explanations(
+    reports: list[ExecutionReport], verbose: int, editor_url_scheme: str
+) -> Iterator[RenderableType]:
+    """Walk backwards from affected outputs, expanding shared causes once."""
+    tasks = {report.task.signature: report.task for report in reports}
+    explanations: dict[str, TaskExplanation] = {
+        key: task.attributes["explanation"] for key, task in tasks.items()
+    }
+    for report in reports:
+        explanation = explanations[report.task.signature]
+        explanation.task = report.task
+        explanation.outcome = report.outcome
+        explanation.verbose = verbose
+        explanation.editor_url_scheme = editor_url_scheme
+    producers = {
+        reason.producer
+        for explanation in explanations.values()
+        for reason in explanation.reasons
+        if reason.producer is not None
+    }
+    expanded = set()
+    for root in tasks:
+        if root in producers:
+            continue
+        pending = [(root, 0)]
+        while pending:
+            key, depth = pending.pop()
+            # Bound indentation so long chains remain readable on narrow terminals.
+            indent = min(depth * 2, 16)
+            label = Text(" " * indent)
+            if depth:
+                label.append("↳ Preceding task ")
+            label.append(format_task_name(tasks[key], editor_url_scheme))
+            if key in expanded:
+                label.append(" (shown above)", style="dim")
+                yield label
+                continue
+            expanded.add(key)
+            yield label
+            parents = []
+            for reason in explanations[key].reasons:
+                if reason.producer is not None and reason.producer in tasks:
+                    parents.append(reason.producer)
+                else:
+                    reason.verbose = verbose
+                    yield Padding(reason, (0, 0, 0, indent), expand=False)
+            parents.sort(key=lambda k: tasks[k].name, reverse=True)
+            pending.extend((parent, depth + 1) for parent in parents)
+        yield Text()
+
+
 @hookimpl(tryfirst=True)
 def pytask_execute_log_end(  # noqa: C901, PLR0915
     session: Session, reports: list[ExecutionReport]
@@ -180,14 +233,8 @@ def pytask_execute_log_end(  # noqa: C901, PLR0915
             style=TaskOutcome.WOULD_BE_EXECUTED.style,
         )
         console.print()
-        for report in would_execute:
-            explanation = report.task.attributes["explanation"]
-            explanation.task = report.task
-            explanation.outcome = report.outcome
-            explanation.verbose = verbose
-            explanation.editor_url_scheme = editor_url_scheme
-            console.print(explanation)
-            console.print()
+        for item in _causal_explanations(would_execute, verbose, editor_url_scheme):
+            console.print(item)
 
     if skipped:
         console.rule(
