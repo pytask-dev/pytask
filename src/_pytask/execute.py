@@ -98,7 +98,7 @@ def pytask_execute_build(session: Session) -> bool | None:
             report = session.hook.pytask_execute_task_protocol(
                 session=session, task=task
             )
-            session.execution_reports.append(report)
+            session.record_task_report(report)
             session.scheduler.done(task_name)
 
             if session.should_stop:
