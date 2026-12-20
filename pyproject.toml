@@ -60,6 +60,7 @@ docs = [
 docs-live = ["sphinx-autobuild>=2024.10.3"]
 plugin-list = ["httpx>=0.27.0", "tabulate[widechars]>=0.9.0"]
 test = [
+    "hypothesis>=6.100",
     { include-group = "typing" },
     "cloudpickle>=3.0.0",
     "deepdiff>=7.0.0",
