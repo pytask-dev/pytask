@@ -9,6 +9,7 @@ from typing import Protocol
 from _pytask.dag_graph import DAG
 from _pytask.dag_graph import NoCycleError
 from _pytask.dag_graph import find_cycle
+from _pytask.dag_utils import immediate_task_predecessors
 from _pytask.mark_utils import has_mark
 from _pytask.node_protocols import PTask
 
@@ -46,16 +47,12 @@ class SimpleScheduler:
         tasks = [node for node in dag.nodes.values() if isinstance(node, PTask)]
         priorities = _extract_priorities_from_tasks(tasks)
 
-        task_signatures = {task.signature for task in tasks}
         task_dag = DAG()
-        for signature in task_signatures:
-            task_dag.add_node(signature, dag.nodes[signature])
-        for signature in task_signatures:
-            # The scheduler graph uses edges from predecessor -> successor so that
-            # zero in-degree means "ready to run". This is the same orientation the
-            # previous networkx-based implementation reached after calling reverse().
-            for ancestor_ in dag.ancestors(signature) & task_signatures:
-                task_dag.add_edge(ancestor_, signature)
+        for task in tasks:
+            task_dag.add_node(task.signature, task)
+        for task in tasks:
+            for producer in immediate_task_predecessors(task.signature, dag):
+                task_dag.add_edge(producer, task.signature)
 
         return cls(dag=task_dag, priorities=priorities)
 
