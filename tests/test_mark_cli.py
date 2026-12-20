@@ -18,8 +18,6 @@ def test_show_markers(runner):
             "filterwarnings",
             "persist",
             "skip",
-            "skip_ancestor_failed",
-            "skip_unchanged",
             "skipif",
             "try_first",
             "try_last",

@@ -18,7 +18,6 @@ from _pytask.console import create_url_style_for_task
 from _pytask.console import format_node_name
 from _pytask.console import format_strings_as_flat_tree
 from _pytask.console import unify_styles
-from _pytask.dag_utils import descending_tasks
 from _pytask.dag_utils import node_and_neighbors
 from _pytask.exceptions import ExecutionError
 from _pytask.exceptions import NodeNotFoundError
@@ -28,8 +27,6 @@ from _pytask.explain import NodeType
 from _pytask.explain import ReasonType
 from _pytask.explain import TaskExplanation
 from _pytask.explain import create_change_reason
-from _pytask.mark import Mark
-from _pytask.mark_utils import has_mark
 from _pytask.node_protocols import PNode
 from _pytask.node_protocols import PPathNode
 from _pytask.node_protocols import PProvisionalNode
@@ -141,21 +138,19 @@ def pytask_execute_task_setup(session: Session, task: PTask) -> None:  # noqa: C
     2. Create the directory where the product will be placed.
 
     """
-    if has_mark(task, "would_be_executed"):
-        # Add cascade reason if in explain mode
-        if session.config["explain"] and "explanation" in task.attributes:
-            marks = [m for m in task.markers if m.name == "would_be_executed"]
-            if marks:
-                preceding_task_name = marks[0].kwargs.get("task_name", "unknown")
-                task.attributes["explanation"].reasons.append(
-                    ChangeReason(
-                        node_name=preceding_task_name,
-                        node_type="task",
-                        reason="cascade",
-                        details={},
+    if session.config["dry_run"] or session.config["explain"]:
+        for report in session._predecessor_reports(task):
+            if report.outcome == TaskOutcome.WOULD_BE_EXECUTED:
+                if session.config["explain"] and "explanation" in task.attributes:
+                    task.attributes["explanation"].reasons.append(
+                        ChangeReason(
+                            node_name=report.task.name,
+                            node_type="task",
+                            reason="cascade",
+                            details={},
+                        )
                     )
-                )
-        raise WouldBeExecuted
+                raise WouldBeExecuted
 
     dag = session.dag
     change_reasons = []
@@ -333,39 +328,7 @@ def pytask_execute_task_process_report(
     elif report.exc_info and isinstance(report.exc_info[1], WouldBeExecuted):
         report.outcome = TaskOutcome.WOULD_BE_EXECUTED
 
-        for descending_task_name in descending_tasks(task.signature, session.dag):
-            descending_task = session.dag.nodes[descending_task_name]
-            if not isinstance(descending_task, PTask):
-                msg = (
-                    f"Expected descending task for signature {descending_task_name!r}."
-                )
-                raise TypeError(msg)
-            descending_task.markers.append(
-                Mark(
-                    "would_be_executed",
-                    (),
-                    {
-                        "reason": f"Previous task {task.name!r} would be executed.",
-                        "task_name": task.name,
-                    },
-                )
-            )
     else:
-        for descending_task_name in descending_tasks(task.signature, session.dag):
-            descending_task = session.dag.nodes[descending_task_name]
-            if not isinstance(descending_task, PTask):
-                msg = (
-                    f"Expected descending task for signature {descending_task_name!r}."
-                )
-                raise TypeError(msg)
-            descending_task.markers.append(
-                Mark(
-                    "skip_ancestor_failed",
-                    (),
-                    {"reason": f"Previous task {task.name!r} failed."},
-                )
-            )
-
         session.n_tasks_failed += 1
         if session.n_tasks_failed >= session.config["max_failures"]:
             session.should_stop = True
