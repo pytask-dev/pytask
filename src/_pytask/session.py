@@ -74,11 +74,6 @@ class Session:
         default_factory=dict, init=False, repr=False, compare=False
     )
 
-    def record_task_report(self, report: ExecutionReport) -> None:
-        """Publish the processed outcome before releasing dependent tasks."""
-        self.execution_reports.append(report)
-        self._task_reports[report.task.signature] = report
-
     def _predecessor_reports(self, task: PTask) -> list[ExecutionReport]:
         """Read completed producers from the current DAG, including after rebuilds."""
         return [

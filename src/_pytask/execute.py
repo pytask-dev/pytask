@@ -52,6 +52,8 @@ from _pytask.tree_util import tree_structure
 from _pytask.typing import is_task_generator
 
 if TYPE_CHECKING:
+    from collections.abc import Generator
+
     from _pytask.session import Session
 
 
@@ -95,7 +97,7 @@ def pytask_execute_build(session: Session) -> bool | None:
             report = session.hook.pytask_execute_task_protocol(
                 session=session, task=task
             )
-            session.record_task_report(report)
+            session.execution_reports.append(report)
             session.scheduler.done(task_name)
 
             if session.should_stop:
@@ -309,6 +311,16 @@ def pytask_execute_task_teardown(session: Session, task: PTask) -> None:
             files, "The task did not produce the following files:\n"
         )
         raise NodeNotFoundError(formatted)
+
+
+@hookimpl(wrapper=True, tryfirst=True, specname="pytask_execute_task_process_report")
+def _index_task_report(
+    session: Session, report: ExecutionReport
+) -> Generator[None, Any, Any]:
+    """Index the processed report even when another plugin handles it first."""
+    result = yield
+    session._task_reports[report.task.signature] = report
+    return result
 
 
 @hookimpl(trylast=True)
