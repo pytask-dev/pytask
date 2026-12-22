@@ -78,6 +78,7 @@ from _pytask.executors import Resources
 from _pytask.reports import ExecutionReport
 from _pytask.task_result import CarryOverPath
 from _pytask.task_result import TaskResult
+from _pytask.task_worker import TaskWorker
 from _pytask.task_result import apply_task_products
 from _pytask.task_result import collect_task_products
 from _pytask.session import Session
@@ -151,6 +152,7 @@ __all__ = [
     "TaskOutcome",
     "TaskResult",
     "TaskWithoutPath",
+    "TaskWorker",
     "Traceback",
     "WarningReport",
     "__version__",
