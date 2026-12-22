@@ -17,7 +17,7 @@ from _pytask.task_result import collect_task_products
 
 if TYPE_CHECKING:
     from collections.abc import Callable
-    from collections.abc import Iterator
+    from collections.abc import Generator
 
     from _pytask.node_protocols import PTask
 
@@ -50,7 +50,7 @@ class TaskWorker:
     shared_process: bool = False
 
     @contextmanager
-    def _execution_context(self) -> Iterator[TaskResult]:
+    def _execution_context(self) -> Generator[TaskResult, None, None]:
         result = TaskResult(
             carry_over_products=None,
             warning_reports=[],
