@@ -41,6 +41,17 @@ class ExecutionLoop:
 
     def run(self) -> None:
         """Fill free slots, then wait for a completion without polling workers."""
+        config = self.session.config
+        if config.get("_shared_capture") and not (
+            config["dry_run"] or config["explain"]
+        ):
+            manager = config["pm"].get_plugin("capturemanager")
+            with manager.shared_execution():
+                self._run()
+        else:
+            self._run()
+
+    def _run(self) -> None:
         try:
             config = self.session.config
             for name, factory in config["_executor_factories"].items():
