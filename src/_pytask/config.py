@@ -7,7 +7,9 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 from typing import Any
 
+from _pytask.config_utils import is_experimental_execution
 from _pytask.console import console
+from _pytask.executors import ExecutorRegistry
 from _pytask.pluginmanager import hookimpl
 from _pytask.shared import parse_markers
 from _pytask.shared import parse_paths
@@ -73,6 +75,14 @@ def pytask_configure(pm: PluginManager, raw_config: dict[str, Any]) -> dict[str,
     # Add all values by default so that many plugins do not need to copy over values.
     config = {"pm": pm, "markers": {}} | raw_config
     config["markers"] = parse_markers(markers)
+    experimental = config.get("experimental", {})
+    if not isinstance(experimental, dict) or not isinstance(
+        experimental.get("execution-engine", False), bool
+    ):
+        msg = "experimental.execution-engine must be a boolean."
+        raise TypeError(msg)
+    if is_experimental_execution(config):
+        config["executors"] = ExecutorRegistry()
 
     with catch_configured_warnings(config, record=False):
         pm.hook.pytask_parse_config(config=config)

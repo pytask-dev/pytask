@@ -17,6 +17,7 @@ from _pytask.collect_utils import parse_dependencies_from_task_function
 from _pytask.collect_utils import parse_products_from_task_function
 from _pytask.compat import check_for_optional_program
 from _pytask.compat import import_optional_dependency
+from _pytask.config_utils import is_experimental_execution
 from _pytask.console import console
 from _pytask.dag_command import build_dag
 from _pytask.data_catalog import DataCatalog
@@ -70,6 +71,10 @@ from _pytask.pluginmanager import storage
 from _pytask.reports import CollectionReport
 from _pytask.reports import DagReport
 from _pytask.execute_utils import load_task_arguments
+from _pytask.executors import Capacity
+from _pytask.executors import Executor
+from _pytask.executors import ExecutorRegistry
+from _pytask.executors import Resources
 from _pytask.reports import ExecutionReport
 from _pytask.task_result import CarryOverPath
 from _pytask.task_result import TaskResult
@@ -92,6 +97,7 @@ from _pytask.cli import cli
 
 __all__ = [
     "BaseTable",
+    "Capacity",
     "CaptureMethod",
     "CarryOverPath",
     "CollectionError",
@@ -108,6 +114,8 @@ __all__ = [
     "EnumChoice",
     "ExecutionError",
     "ExecutionReport",
+    "Executor",
+    "ExecutorRegistry",
     "Exit",
     "ExitCode",
     "ImportPathMismatchError",
@@ -130,6 +138,7 @@ __all__ = [
     "PytaskError",
     "PythonNode",
     "ResolvingDependenciesError",
+    "Resources",
     "Session",
     "ShowCapture",
     "Skipped",
@@ -162,6 +171,7 @@ __all__ = [
     "hash_value",
     "hookimpl",
     "import_optional_dependency",
+    "is_experimental_execution",
     "is_task_function",
     "load_task_arguments",
     "mark",
