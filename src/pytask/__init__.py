@@ -70,7 +70,7 @@ from _pytask.pluginmanager import hookimpl
 from _pytask.pluginmanager import storage
 from _pytask.reports import CollectionReport
 from _pytask.reports import DagReport
-from _pytask.execute_utils import load_task_arguments
+from _pytask.execute_utils import load_task_arguments, invoke_task, invoke_task_async
 from _pytask.executors import Capacity
 from _pytask.executors import Executor
 from _pytask.executors import ExecutorRegistry
@@ -171,6 +171,8 @@ __all__ = [
     "hash_value",
     "hookimpl",
     "import_optional_dependency",
+    "invoke_task",
+    "invoke_task_async",
     "is_experimental_execution",
     "is_task_function",
     "load_task_arguments",
