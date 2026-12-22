@@ -46,16 +46,24 @@ class Capacity:
 
 
 class Executor(Protocol):
-    """Experimental executor. Only the coordinator calls these methods."""
+    """Experimental executor. Only the coordinator calls these methods.
+
+    Instances are created at build startup. Defer worker provisioning until
+    the first submission and support shutdown without a submission.
+    """
 
     def capacity(self) -> Capacity:
         """Return a cheap snapshot without provisioning workers."""
 
     def submit(self, task: PTask) -> Future[TaskResult]:
-        """Execute a task and resolve its future, including on worker failure."""
+        """Return a future that settles even on worker failure.
 
-    def shutdown(self, *, cancel: bool) -> None:
-        """Release owned resources and request cancellation on early exit."""
+        Its cancel() requests cancellation without waiting for completion.
+        If cancellation fails, keep the eventual result available.
+        """
+
+    def shutdown(self) -> None:
+        """Wait for outstanding work to settle and release owned resources."""
 
 
 class SequentialExecutor:
@@ -89,7 +97,7 @@ class SequentialExecutor:
         )
         return future
 
-    def shutdown(self, *, cancel: bool) -> None:
+    def shutdown(self) -> None:
         """There are no background workers to stop."""
 
 
@@ -165,7 +173,7 @@ def resolve_route(task: PTask, config: dict[str, Any]) -> None:
             raise ValueError(msg)
         return
     name = config["default_executor"] if explicit is None else explicit
-    if not isinstance(name, str) or name != config["default_executor"]:
+    if not isinstance(name, str) or name not in config["_executor_factories"]:
         msg = f"Unknown executor {name!r} for task {task.name!r}."
         raise ValueError(msg)
     task.attributes["_executor"] = name

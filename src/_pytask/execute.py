@@ -74,11 +74,11 @@ def pytask_execute(session: Session) -> None:
     session.hook.pytask_execute_log_start(session=session)
     session.scheduler = SimpleScheduler.from_dag(session.dag)
     if is_experimental_execution(session.config):
-        from _pytask.execution import Scheduler  # noqa: PLC0415
+        from _pytask.execution import ExecutionLoop  # noqa: PLC0415
 
         live = session.config["pm"].get_plugin("live_execution")
         with live.display() if live else nullcontext():
-            Scheduler(session).run()
+            ExecutionLoop(session).run()
     else:
         session.hook.pytask_execute_build(session=session)
     session.hook.pytask_execute_log_end(

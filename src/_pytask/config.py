@@ -99,11 +99,7 @@ def pytask_configure(pm: PluginManager, raw_config: dict[str, Any]) -> dict[str,
         pm.hook.pytask_post_parse(config=config)
 
     if is_experimental_execution(config):
-        factories = config["executors"].bind(config)
-        if len(factories) != 1:
-            msg = "This execution loop supports one configured instance."
-            raise ValueError(msg)
-        config["_executor_factory"] = factories[config["default_executor"]]
+        config["_executor_factories"] = config["executors"].bind(config)
 
     return config
 
