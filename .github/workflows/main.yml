@@ -103,13 +103,33 @@ jobs:
         if: matrix.python-version == '3.14' && matrix.os == 'ubuntu-latest'
         run: just test-highest
 
+  experimental-execution:
+    name: Experimental execution on Python 3.14
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          enable-cache: true
+          python-version: '3.14'
+      - name: Install graphviz
+        run: |
+          sudo apt-get update
+          sudo apt-get install graphviz graphviz-dev
+      - run: uv run --group test pytest --experimental-execution -n auto
+
   all-tests-passed:
     name: All tests passed
-    needs: run-tests
+    needs: [run-tests, experimental-execution]
     if: always()
     runs-on: ubuntu-latest
     steps:
       - name: Check test matrix result
         env:
           RESULT: ${{ needs.run-tests.result }}
-        run: test "$RESULT" = success
+          EXPERIMENTAL: ${{ needs.experimental-execution.result }}
+        run: test "$RESULT" = success && test "$EXPERIMENTAL" = success
