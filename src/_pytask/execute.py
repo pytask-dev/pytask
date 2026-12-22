@@ -39,10 +39,13 @@ from _pytask.outcomes import SkippedUnchanged
 from _pytask.outcomes import TaskOutcome
 from _pytask.outcomes import WouldBeExecuted
 from _pytask.outcomes import count_outcomes
+from _pytask.persist import check_persistence
 from _pytask.pluginmanager import hookimpl
+from _pytask.provisional import resolve_provisional_dependencies
 from _pytask.provisional_utils import collect_provisional_products
 from _pytask.reports import ExecutionReport
 from _pytask.scheduler import SimpleScheduler
+from _pytask.skipping import check_skipping
 from _pytask.state import get_node_change_info
 from _pytask.state import has_node_changed
 from _pytask.state import update_states
@@ -132,13 +135,30 @@ def pytask_execute_task_protocol(session: Session, task: PTask) -> ExecutionRepo
 
 
 @hookimpl(trylast=True)
-def pytask_execute_task_setup(session: Session, task: PTask) -> None:  # noqa: C901, PLR0912, PLR0915
-    """Set up the execution of a task.
+def pytask_execute_task_setup(session: Session, task: PTask) -> None:
+    """Check freshness and prepare product paths during legacy setup."""
+    check_freshness(session, task)
+    create_product_directories(session, task)
 
-    1. Check whether all dependencies of a task are available.
-    2. Create the directory where the product will be placed.
 
+def decide_task(session: Session, task: PTask) -> None:
+    """Resolve built-in decisions in legacy hook order before allocating workers.
+
+    Returning means the task needs execution. Existing outcome exceptions
+    still flow through report processing. Generators must run even in simulations.
     """
+    resolve_provisional_dependencies(session, task)
+    check_skipping(session, task)
+    check_persistence(session, task)
+    check_freshness(session, task)
+    if (
+        session.config["dry_run"] or session.config["explain"]
+    ) and not is_task_generator(task):
+        raise WouldBeExecuted
+
+
+def check_freshness(session: Session, task: PTask) -> None:  # noqa: C901, PLR0912
+    """Check required inputs and whether the task needs to run."""
     if session.config["dry_run"] or session.config["explain"]:
         for report in session._predecessor_reports(task):
             if report.outcome == TaskOutcome.WOULD_BE_EXECUTED:
@@ -249,8 +269,10 @@ def pytask_execute_task_setup(session: Session, task: PTask) -> None:  # noqa: C
             update_states(session, task)
         raise SkippedUnchanged
 
-    # Create directory for product if it does not exist. Maybe this should be a `setup`
-    # method for the node classes.
+
+def create_product_directories(session: Session, task: PTask) -> None:
+    """Create missing parent directories only when preparing a task to run."""
+    dag = session.dag
     for product in dag.successors(task.signature):
         node = dag.nodes[product]
         if not isinstance(node, (PNode, PProvisionalNode)):
