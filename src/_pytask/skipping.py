@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 from typing import Any
 
+from _pytask.config_utils import is_experimental_execution
 from _pytask.mark_utils import get_marks
 from _pytask.mark_utils import has_mark
 from _pytask.outcomes import Skipped
@@ -37,7 +38,8 @@ def pytask_parse_config(config: dict[str, Any]) -> None:
 @hookimpl
 def pytask_execute_task_setup(session: Session, task: PTask) -> None:
     """Check skips during legacy setup."""
-    check_skipping(session, task)
+    if not is_experimental_execution(session.config):
+        check_skipping(session, task)
 
 
 def check_skipping(session: Session, task: PTask) -> None:

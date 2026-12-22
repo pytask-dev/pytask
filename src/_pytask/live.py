@@ -262,10 +262,16 @@ class LiveExecution:
     @hookimpl(wrapper=True)
     def pytask_execute_build(self) -> Generator[None, None, None]:
         """Wrap the execution with the live manager and yield a table at the end."""
+        with self.display():
+            return (yield)
+
+    @contextmanager
+    def display(self) -> Generator[None, None, None]:
+        """Display progress for either execution engine."""
         self.started = perf_counter()
         try:
             with self.live_manager.execution(animate=self.animate):
-                return (yield)
+                yield
         finally:
             table = self._generate_table(
                 reduce_table=False, sort_table=self.sort_final_table, add_caption=False
