@@ -1,9 +1,15 @@
 from __future__ import annotations
 
+from concurrent.futures import Future
+from concurrent.futures import wait
+
 import pytest
 
+from pytask import Capacity
 from pytask import ExecutorRegistry
 from pytask import ExitCode
+from pytask import Resources
+from pytask import TaskResult
 from pytask import build
 
 OPT_IN = {"execution-engine": True}
@@ -37,3 +43,96 @@ def test_unknown_route(tmp_path):
     )
     session = build(paths=tmp_path, experimental=OPT_IN)
     assert session.exit_code == ExitCode.COLLECTION_FAILED
+
+
+@pytest.mark.parametrize("generate", [False, True])
+def test_full_route_does_not_block_another(tmp_path, monkeypatch, generate):
+    other = """
+@mark.try_last
+def task_other(): pass
+"""
+    if generate:
+        other = """
+@task(is_generator=True)
+def task_generate():
+    @task(executor="b")
+    @mark.try_last
+    def task_other(): pass
+"""
+    (tmp_path / "task_routes.py").write_text(
+        """
+from pytask import task, mark
+
+@task(executor="a")
+@mark.try_first
+def task_first(): pass
+
+@task(executor="a")
+def task_waiting(): pass
+"""
+        + other
+    )
+    events = []
+    first = Future()
+    snapshots = []
+
+    def wait_for_completed(futures, **kwargs):
+        # Only task_other releases task_first. Waiting before dispatching it
+        # would deadlock when the generator replaces the scheduler.
+        assert first.done()
+        return wait(futures, **kwargs)
+
+    monkeypatch.setattr("_pytask.execution.wait", wait_for_completed)
+
+    class Backend:
+        def __init__(self, _session, *, label):
+            self.label = label
+            events.append(label)
+
+        def capacity(self):
+            snapshots.append(self.label)
+            busy = self.label == "a" and "task_first" in events and not first.done()
+            return Capacity(Resources(1), Resources(0 if busy else 1))
+
+        def submit(self, task):
+            events.append(task.base_name)
+            if task.base_name == "task_first":
+                return first
+            result = TaskResult(
+                carry_over_products=None,
+                warning_reports=[],
+                exc_info=None,
+                stdout="",
+                stderr="",
+            )
+            if task.base_name == "task_other":
+                first.set_result(result)
+            future = Future()
+            future.set_result(result)
+            return future
+
+        def shutdown(self):
+            events.append(f"shutdown {self.label}")
+
+    monkeypatch.setattr(ExecutorRegistry, "resolve", lambda *_: Backend)
+    session = build(
+        paths=tmp_path,
+        experimental=OPT_IN,
+        default_executor="b",
+        executors={
+            name: {"type": "fake", "label": name} for name in ("a", "b", "unused")
+        },
+    )
+    assert session.exit_code == ExitCode.OK
+    assert snapshots == ["a", "b", "unused"] * (3 if generate else 2)
+    assert events == [
+        "a",
+        "b",
+        "unused",
+        "task_first",
+        "task_other",
+        "task_waiting",
+        "shutdown unused",
+        "shutdown b",
+        "shutdown a",
+    ]

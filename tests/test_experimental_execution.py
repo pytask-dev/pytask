@@ -85,7 +85,7 @@ def test_external_backend_and_out_of_order_completion(tmp_path, runner):
                     self.first.set_exception(ValueError("first task failed"))
                 return future
 
-            def shutdown(self, *, cancel):
+            def shutdown(self):
                 print("executor closed")
 
         @hookimpl(tryfirst=True)

@@ -1,4 +1,4 @@
-"""Experimental synchronous scheduler shared by all execution backends."""
+"""Experimental synchronous execution loop shared by all execution backends."""
 
 from __future__ import annotations
 
@@ -25,14 +25,13 @@ if TYPE_CHECKING:
     from _pytask.task_result import TaskResult
 
 
-class Scheduler:
+class ExecutionLoop:
     """Own task lifecycle and dependency release on the coordinator thread."""
 
     def __init__(self, session: Session) -> None:
         self.session = session
         self.pending: dict[Future[TaskResult], PTask] = {}
-        self.executor: Executor | None = None
-        self._available: int | None = None
+        self.executors: dict[str, Executor] = {}
 
     @property
     def queue(self) -> PScheduler:
@@ -43,62 +42,87 @@ class Scheduler:
     def run(self) -> None:
         """Fill free slots, then wait for a completion without polling workers."""
         try:
-            while self.queue.is_active() and not self.session.should_stop:
-                self._schedule_ready()
-                if self.session.should_stop or not self.queue.is_active():
-                    break
-                if not self.pending:
-                    msg = "No worker can accept a ready task and no work is pending."
-                    raise RuntimeError(msg)
-                done, _ = wait(self.pending, return_when=FIRST_COMPLETED)
-                for future in done:
-                    self._finish(future)
-        finally:
+            config = self.session.config
+            for name, factory in config["_executor_factories"].items():
+                # Adapters are cheap. Only submit may provision a worker pool.
+                self.executors[name] = (
+                    SequentialExecutor(self.session)
+                    if config["dry_run"] or config["explain"]
+                    else factory(self.session)
+                )
+            self._schedule()
+        except BaseException as error:
+            self._shutdown(error)
+            raise
+        else:
             self._shutdown()
 
-    def _shutdown(self) -> None:
-        if self.executor is None:
-            return
-        cancel = self.session.should_stop or bool(self.pending)
-        try:
-            self.executor.shutdown(cancel=cancel)
-        finally:
-            # Preserve results of tasks which finished while draining.
-            for future in list(self.pending):
-                if future.done() and not future.cancelled():
-                    self._finish(future)
+    def _schedule(self) -> None:
+        while self.queue.is_active() and not self.session.should_stop:
+            scheduler = self.queue
+            capacities = {
+                name: executor.capacity() for name, executor in self.executors.items()
+            }
+            for signature in scheduler.get_ready(capacities):
+                task = self.session.dag.nodes[signature]
+                assert isinstance(task, PTask)
+                self._dispatch(task)
+                if self.session.should_stop or self.queue is not scheduler:
+                    break
 
-    def _schedule_ready(self) -> None:
-        """Claim in priority order, taking one capacity snapshot per pass."""
-        if self.executor is not None:
-            self._available = self.executor.capacity().available.n_workers
-        while not self.session.should_stop and self._available != 0:
-            ready = self.queue.get_ready()
-            if not ready:
-                break
-            task = self.session.dag.nodes[ready[0]]
-            assert isinstance(task, PTask)
-            future = self._dispatch(task)
-            if future is None:
+            # Never advance an iterator tied to a replaced DAG. Generated
+            # work may be ready even when no future has completed.
+            if self.queue is not scheduler:
                 continue
-            self.pending[future] = task
-            if future.done():
-                # Inline completion leaves the slot available for the next task.
-                self._finish(future)
-            elif self._available is not None:
-                self._available -= 1
-
-    def _get_executor(self) -> Executor:
-        if self.executor is None:
-            self.executor = self.session.config["_executor_factory"](self.session)
-            self._available = self.executor.capacity().available.n_workers
-            if not self._available:
-                self.session.should_stop = True
-                msg = "The executor has no available workers at startup."
+            if self.session.should_stop or not scheduler.is_active():
+                break
+            if not self.pending:
+                msg = "No worker can accept a ready task and no work is pending."
                 raise RuntimeError(msg)
-        return self.executor
+            done, _ = wait(self.pending, return_when=FIRST_COMPLETED)
+            for future in done:
+                self._finish(future)
 
-    def _dispatch(self, task: PTask) -> Future[TaskResult] | None:
+    def _shutdown(self, primary: BaseException | None = None) -> None:
+        """Request cancellation everywhere before any adapter starts waiting."""
+        errors: list[BaseException] = []
+        # A normal build has no pending work. An early stop or exception can
+        # leave futures from several executors in flight.
+        for future, task in self.pending.items():
+            if not future.done():
+                try:
+                    future.cancel()
+                except BaseException as error:  # noqa: BLE001
+                    error.add_note(f"While cancelling {task.name!r}")
+                    errors.append(error)
+
+        for name, executor in reversed(self.executors.items()):
+            try:
+                executor.shutdown()
+            except BaseException as error:  # noqa: BLE001
+                error.add_note(f"While shutting down executor {name!r}")
+                errors.append(error)
+
+        self._reconcile(errors)
+        if errors:
+            if primary is None:
+                msg = "Errors during execution cleanup"
+                raise BaseExceptionGroup(msg, errors)
+            for error in errors:
+                primary.add_note(f"Additional cleanup error: {error!r}")
+
+    def _reconcile(self, errors: list[BaseException]) -> None:
+        # A worker may have finished during shutdown despite cancellation.
+        for future in list(self.pending):
+            if future.cancelled():
+                del self.pending[future]
+            elif future.done():
+                try:
+                    self._finish(future)
+                except BaseException as error:  # noqa: BLE001
+                    errors.append(error)
+
+    def _dispatch(self, task: PTask) -> None:
         """Decide before opening a pool. Run generators on the coordinator."""
         session = self.session
         if session.config["explain"]:
@@ -109,12 +133,15 @@ class Scheduler:
             if is_task_generator(task):
                 executor = SequentialExecutor(session)
             else:
-                executor = self._get_executor()
+                executor = self.executors[task.attributes["_executor"]]
             session.hook.pytask_execute_task_setup(session=session, task=task)
-            return executor.submit(task)
+            future = executor.submit(task)
         except BaseException:  # noqa: BLE001
             self._record(self._failure(task))
-            return None
+        else:
+            self.pending[future] = task
+            if future.done():
+                self._finish(future)
 
     def _finish(self, future: Future[TaskResult]) -> None:
         """Apply transferred products and run teardown only on success."""
