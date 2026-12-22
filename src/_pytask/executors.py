@@ -2,17 +2,18 @@
 
 from __future__ import annotations
 
+from concurrent.futures import Future
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 from typing import Protocol
 
+from _pytask.task_result import TaskResult
+
 if TYPE_CHECKING:
     from collections.abc import Callable
-    from concurrent.futures import Future
 
     from _pytask.node_protocols import PTask
     from _pytask.session import Session
-    from _pytask.task_result import TaskResult
 
 
 @dataclass(frozen=True)
@@ -52,6 +53,41 @@ class Executor(Protocol):
 
     def shutdown(self, *, cancel: bool) -> None:
         """Release owned resources and request cancellation on early exit."""
+
+
+class SequentialExecutor:
+    """Run on the coordinator so capture, debugging and task hooks still apply."""
+
+    def __init__(self, session: Session) -> None:
+        self.session = session
+
+    def capacity(self) -> Capacity:
+        """One task can run immediately."""
+        return Capacity(Resources(1), Resources(1))
+
+    def submit(self, task: PTask) -> Future[TaskResult]:
+        """Run synchronously and return an already settled future."""
+        future: Future[TaskResult] = Future()
+        try:
+            self.session.hook.pytask_execute_task(session=self.session, task=task)
+        except Exception as error:  # noqa: BLE001
+            # Preserve the task's traceback without adding Future.result frames.
+            exc_info = (type(error), error, error.__traceback__)
+        else:
+            exc_info = None
+        future.set_result(
+            TaskResult(
+                carry_over_products=None,
+                warning_reports=[],
+                exc_info=exc_info,
+                stdout="",
+                stderr="",
+            )
+        )
+        return future
+
+    def shutdown(self, *, cancel: bool) -> None:
+        """There are no background workers to stop."""
 
 
 class ExecutorRegistry:
