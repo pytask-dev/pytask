@@ -14,7 +14,7 @@ from pytask import TaskWorker
 @pytest.mark.parametrize("failure", [None, "load", "call", "save"])
 def test_worker(asynchronous, failure):
     class Node(PythonNode):
-        def load(self, *, is_product=False):
+        def load(self, is_product=False):
             assert not is_product
             if failure == "load":
                 raise ValueError
