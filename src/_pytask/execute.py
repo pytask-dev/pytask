@@ -10,6 +10,7 @@ from typing import cast
 
 from rich.text import Text
 
+from _pytask import terminal
 from _pytask.config import IS_FILE_SYSTEM_CASE_SENSITIVE
 from _pytask.console import console
 from _pytask.console import create_summary_panel
@@ -17,7 +18,6 @@ from _pytask.console import create_url_style_for_task
 from _pytask.console import format_node_name
 from _pytask.console import format_strings_as_flat_tree
 from _pytask.console import unify_styles
-from _pytask.dag_utils import descending_tasks
 from _pytask.dag_utils import node_and_neighbors
 from _pytask.exceptions import ExecutionError
 from _pytask.exceptions import NodeNotFoundError
@@ -27,8 +27,6 @@ from _pytask.explain import NodeType
 from _pytask.explain import ReasonType
 from _pytask.explain import TaskExplanation
 from _pytask.explain import create_change_reason
-from _pytask.mark import Mark
-from _pytask.mark_utils import has_mark
 from _pytask.node_protocols import PNode
 from _pytask.node_protocols import PPathNode
 from _pytask.node_protocols import PProvisionalNode
@@ -54,6 +52,8 @@ from _pytask.tree_util import tree_structure
 from _pytask.typing import is_task_generator
 
 if TYPE_CHECKING:
+    from collections.abc import Generator
+
     from _pytask.session import Session
 
 
@@ -140,21 +140,19 @@ def pytask_execute_task_setup(session: Session, task: PTask) -> None:  # noqa: C
     2. Create the directory where the product will be placed.
 
     """
-    if has_mark(task, "would_be_executed"):
-        # Add cascade reason if in explain mode
-        if session.config["explain"] and "explanation" in task.attributes:
-            marks = [m for m in task.markers if m.name == "would_be_executed"]
-            if marks:
-                preceding_task_name = marks[0].kwargs.get("task_name", "unknown")
-                task.attributes["explanation"].reasons.append(
-                    ChangeReason(
-                        node_name=preceding_task_name,
-                        node_type="task",
-                        reason="cascade",
-                        details={},
+    if session.config["dry_run"] or session.config["explain"]:
+        for report in session._predecessor_reports(task):
+            if report.outcome == TaskOutcome.WOULD_BE_EXECUTED:
+                if session.config["explain"] and "explanation" in task.attributes:
+                    task.attributes["explanation"].reasons.append(
+                        ChangeReason(
+                            node_name=report.task.name,
+                            node_type="task",
+                            reason="cascade",
+                            details={},
+                        )
                     )
-                )
-        raise WouldBeExecuted
+                raise WouldBeExecuted
 
     dag = session.dag
     change_reasons = []
@@ -315,6 +313,16 @@ def pytask_execute_task_teardown(session: Session, task: PTask) -> None:
         raise NodeNotFoundError(formatted)
 
 
+@hookimpl(wrapper=True, tryfirst=True, specname="pytask_execute_task_process_report")
+def _index_task_report(
+    session: Session, report: ExecutionReport
+) -> Generator[None, Any, Any]:
+    """Index the processed report even when another plugin handles it first."""
+    result = yield
+    session._task_reports[report.task.signature] = report
+    return result
+
+
 @hookimpl(trylast=True)
 def pytask_execute_task_process_report(
     session: Session, report: ExecutionReport
@@ -332,39 +340,7 @@ def pytask_execute_task_process_report(
     elif report.exc_info and isinstance(report.exc_info[1], WouldBeExecuted):
         report.outcome = TaskOutcome.WOULD_BE_EXECUTED
 
-        for descending_task_name in descending_tasks(task.signature, session.dag):
-            descending_task = session.dag.nodes[descending_task_name]
-            if not isinstance(descending_task, PTask):
-                msg = (
-                    f"Expected descending task for signature {descending_task_name!r}."
-                )
-                raise TypeError(msg)
-            descending_task.markers.append(
-                Mark(
-                    "would_be_executed",
-                    (),
-                    {
-                        "reason": f"Previous task {task.name!r} would be executed.",
-                        "task_name": task.name,
-                    },
-                )
-            )
     else:
-        for descending_task_name in descending_tasks(task.signature, session.dag):
-            descending_task = session.dag.nodes[descending_task_name]
-            if not isinstance(descending_task, PTask):
-                msg = (
-                    f"Expected descending task for signature {descending_task_name!r}."
-                )
-                raise TypeError(msg)
-            descending_task.markers.append(
-                Mark(
-                    "skip_ancestor_failed",
-                    (),
-                    {"reason": f"Previous task {task.name!r} failed."},
-                )
-            )
-
         session.n_tasks_failed += 1
         if session.n_tasks_failed >= session.config["max_failures"]:
             session.should_stop = True
@@ -406,9 +382,11 @@ def pytask_execute_log_end(session: Session, reports: list[ExecutionReport]) -> 
 
     counts = count_outcomes(reports, TaskOutcome)
 
+    compact = terminal.compact(session)
     if session.config["show_traceback"]:
-        console.print()
-        if counts[TaskOutcome.FAIL]:
+        if not compact:
+            console.print()
+        if counts[TaskOutcome.FAIL] and not compact:
             console.rule(
                 Text("Failures", style=TaskOutcome.FAIL.style),
                 style=TaskOutcome.FAIL.style,
@@ -422,11 +400,11 @@ def pytask_execute_log_end(session: Session, reports: list[ExecutionReport]) -> 
             ):
                 console.print(report)
 
-    console.rule(style="dim")
-
-    description_total = "Collected task" if len(reports) == 1 else "Collected tasks"
-    panel = create_summary_panel(counts, TaskOutcome, description_total)
-    console.print(panel)
+    if not compact:
+        console.rule(style="dim")
+        description_total = "Collected task" if len(reports) == 1 else "Collected tasks"
+        panel = create_summary_panel(counts, TaskOutcome, description_total)
+        console.print(panel)
 
     session.hook.pytask_log_session_footer(
         session=session,

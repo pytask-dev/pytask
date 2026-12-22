@@ -39,7 +39,7 @@ __all__ = ["ColoredCommand", "ColoredGroup", "EnumChoice", "get_command"]
 if importlib.metadata.version("click") < "8.2":
     from click.parser import split_opt as _split_opt
 else:
-    from click.parser import _split_opt  # ty: ignore[unresolved-import]
+    from click.parser import _split_opt  # ty: ignore[import-not-found]
 
 
 def split_opt(option: str) -> tuple[str, str]:

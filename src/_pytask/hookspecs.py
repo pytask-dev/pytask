@@ -239,6 +239,9 @@ def pytask_execute_build(session: Session) -> Any:
 
     This hook implements the main loop to execute tasks.
 
+    Process each report via ``pytask_execute_task_process_report`` before
+    releasing dependent tasks so setup can inspect their producers' outcomes.
+
     """
 
 

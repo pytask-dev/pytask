@@ -14,6 +14,7 @@ import pytest
 import pytask
 from _pytask.mark import MARK_GEN
 from _pytask.path import HashPathCache
+from _pytask.pluginmanager import get_plugin_manager
 from pytask import CaptureMethod
 from pytask import ExitCode
 from pytask import NodeNotFoundError
@@ -1074,3 +1075,28 @@ def test_download_file(runner, tmp_path):
     assert result.exit_code == ExitCode.OK
     assert "1  Succeeded" in result.output
     assert "Hello, World!" in tmp_path.joinpath("data.csv").read_text()
+
+
+def test_report_indexed_when_plugin_handles_processing():
+    class Plugin:
+        @pytask.hookimpl(tryfirst=True)
+        def pytask_execute_task_process_report(self, report):
+            report.outcome = TaskOutcome.SKIP
+            return True
+
+    pm = get_plugin_manager()
+    pm.register(Plugin())
+    session = pytask.Session(hook=pm.hook)
+    producer = TaskWithoutPath(name="producer", function=lambda: None)
+    consumer = TaskWithoutPath(name="consumer", function=lambda: None)
+    for task in (producer, consumer):
+        session.dag.add_node(task.signature, task)
+    session.dag.add_edge(producer.signature, consumer.signature)
+    report = pytask.ExecutionReport.from_task(producer)
+    result = session.hook.pytask_execute_task_process_report(
+        session=session, report=report
+    )
+    assert result is True
+    assert session._predecessor_reports(consumer) == [report]
+    assert report.outcome == TaskOutcome.SKIP
+    assert session.execution_reports == []

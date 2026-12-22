@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+from _pytask.node_protocols import PTask
 from _pytask.skipping import pytask_execute_task_setup
 from pytask import ExitCode
 from pytask import Mark
@@ -171,11 +172,11 @@ def test_if_skipif_decorator_is_applied_skipping(tmp_path):
 
     session = build(paths=tmp_path)
     node = session.collection_reports[0].node
-    assert node is not None
-    assert len(node.markers) == 1  # type: ignore[union-attr]
-    assert node.markers[0].name == "skipif"  # type: ignore[union-attr]
-    assert node.markers[0].args == ()  # type: ignore[union-attr]
-    assert node.markers[0].kwargs == {"condition": True, "reason": "bla"}  # type: ignore[union-attr]
+    assert isinstance(node, PTask)
+    assert len(node.markers) == 1
+    assert node.markers[0].name == "skipif"
+    assert node.markers[0].args == ()
+    assert node.markers[0].kwargs == {"condition": True, "reason": "bla"}
 
     assert session.execution_reports[0].outcome == TaskOutcome.SKIP
     exc_info_0 = session.execution_reports[0].exc_info
@@ -203,11 +204,11 @@ def test_if_skipif_decorator_is_applied_execute(tmp_path):
 
     session = build(paths=tmp_path)
     node = session.collection_reports[0].node
-    assert node is not None
-    assert len(node.markers) == 1  # type: ignore[union-attr]
-    assert node.markers[0].name == "skipif"  # type: ignore[union-attr]
-    assert node.markers[0].args == (False,)  # type: ignore[union-attr]
-    assert node.markers[0].kwargs == {"reason": "bla"}  # type: ignore[union-attr]
+    assert isinstance(node, PTask)
+    assert len(node.markers) == 1
+    assert node.markers[0].name == "skipif"
+    assert node.markers[0].args == (False,)
+    assert node.markers[0].kwargs == {"reason": "bla"}
     assert session.execution_reports[0].outcome == TaskOutcome.SUCCESS
     assert session.execution_reports[0].exc_info is None
     assert session.execution_reports[1].outcome == TaskOutcome.SUCCESS
@@ -232,14 +233,14 @@ def test_if_skipif_decorator_is_applied_any_condition_matches(tmp_path):
 
     session = build(paths=tmp_path)
     node = session.collection_reports[0].node
-    assert node is not None
-    assert len(node.markers) == 2  # type: ignore[union-attr]
-    assert node.markers[0].name == "skipif"  # type: ignore[union-attr]
-    assert node.markers[0].args == ()  # type: ignore[union-attr]
-    assert node.markers[0].kwargs == {"condition": True, "reason": "No, I am not."}  # type: ignore[union-attr]
-    assert node.markers[1].name == "skipif"  # type: ignore[union-attr]
-    assert node.markers[1].args == ()  # type: ignore[union-attr]
-    assert node.markers[1].kwargs == {"condition": False, "reason": "I am fine"}  # type: ignore[union-attr]
+    assert isinstance(node, PTask)
+    assert len(node.markers) == 2
+    assert node.markers[0].name == "skipif"
+    assert node.markers[0].args == ()
+    assert node.markers[0].kwargs == {"condition": True, "reason": "No, I am not."}
+    assert node.markers[1].name == "skipif"
+    assert node.markers[1].args == ()
+    assert node.markers[1].kwargs == {"condition": False, "reason": "I am fine"}
 
     assert session.execution_reports[0].outcome == TaskOutcome.SKIP
     exc_info_0 = session.execution_reports[0].exc_info
@@ -255,9 +256,6 @@ def test_if_skipif_decorator_is_applied_any_condition_matches(tmp_path):
 @pytest.mark.parametrize(
     ("marker_name", "force", "expectation"),
     [
-        ("skip_unchanged", False, pytest.raises(SkippedUnchanged)),
-        ("skip_unchanged", True, does_not_raise()),
-        ("skip_ancestor_failed", False, pytest.raises(SkippedAncestorFailed)),
         ("skip", False, pytest.raises(Skipped)),
         ("", False, does_not_raise()),
     ],
@@ -265,8 +263,8 @@ def test_if_skipif_decorator_is_applied_any_condition_matches(tmp_path):
 def test_pytask_execute_task_setup(marker_name, force, expectation):
     session = Session.from_config({"force": force})
     task = Task(base_name="task", path=Path(), function=noop)
-    kwargs = {"reason": ""} if marker_name == "skip_ancestor_failed" else {}
-    task.markers = [Mark(marker_name, (), kwargs)]
+    task.markers = [Mark(marker_name, (), {})]
+    session.dag.add_node(task.signature, task)
 
     with expectation:
         pytask_execute_task_setup(session=session, task=task)
@@ -304,3 +302,91 @@ def test_skipif_has_precedence_over_ancestor_failed(runner, tmp_path):
     assert result.exit_code == ExitCode.FAILED
     assert "1  Failed" in result.output
     assert "1  Skipped" in result.output
+
+
+@pytest.mark.parametrize(
+    ("decorator", "dry_run", "expected"),
+    [
+        ("@pytask.mark.skip", False, TaskOutcome.SKIP),
+        ("@pytask.mark.skip", True, TaskOutcome.SKIP),
+        ("", True, TaskOutcome.WOULD_BE_EXECUTED),
+        ("", False, TaskOutcome.SKIP_PREVIOUS_FAILED),
+    ],
+)
+def test_cascade_across_join(tmp_path, decorator, dry_run, expected):
+    source = f"""
+    from pathlib import Path
+    import pytask
+
+    {decorator}
+    def task_left(produces=Path("left")):
+        raise ValueError
+
+    def task_right(produces=Path("right")):
+        raise ValueError
+
+    def task_join(a=Path("left"), b=Path("right"), produces=Path("joined")):
+        raise AssertionError
+
+    def task_end(path=Path("joined")):
+        raise AssertionError
+    """
+    tmp_path.joinpath("task_join.py").write_text(textwrap.dedent(source))
+    session = build(paths=tmp_path, dry_run=dry_run)
+    outcomes = {
+        r.task.name.split("::")[-1]: r.outcome for r in session.execution_reports
+    }
+    for report in session.execution_reports:
+        if report.task.name.endswith(("task_join", "task_end")):
+            assert not report.task.markers
+    assert outcomes["task_join"] == outcomes["task_end"] == expected
+
+
+def test_failure_takes_precedence_over_persistence(tmp_path):
+    source = """
+    from pathlib import Path
+    import pytask
+
+    def task_start(produces=Path("a")):
+        raise ValueError
+
+    @pytask.mark.persist
+    def task_middle(path=Path("a"), produces=Path("b")):
+        raise AssertionError
+
+    def task_end(path=Path("b")):
+        raise AssertionError
+    """
+    tmp_path.joinpath("task_chain.py").write_text(textwrap.dedent(source))
+    for name in ("a", "b"):
+        tmp_path.joinpath(name).touch()
+    session = build(paths=tmp_path)
+    assert [r.outcome for r in session.execution_reports] == [
+        TaskOutcome.FAIL,
+        TaskOutcome.SKIP_PREVIOUS_FAILED,
+        TaskOutcome.SKIP_PREVIOUS_FAILED,
+    ]
+
+
+def test_generated_skip_cascades_after_rebuild(tmp_path):
+    source = """
+    from pathlib import Path
+    import pytask
+
+    @pytask.task(is_generator=True)
+    def task_generate():
+        @pytask.task
+        @pytask.mark.skip
+        def task_first(produces=Path("a")): ...
+
+        @pytask.task
+        def task_next(path=Path("a")):
+            raise AssertionError
+    """
+    tmp_path.joinpath("task_generate.py").write_text(textwrap.dedent(source))
+    session = build(paths=tmp_path)
+    assert [r.outcome for r in session.execution_reports] == [
+        TaskOutcome.SUCCESS,
+        TaskOutcome.SKIP,
+        TaskOutcome.SKIP,
+    ]

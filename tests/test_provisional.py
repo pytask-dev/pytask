@@ -5,7 +5,9 @@ import textwrap
 import cloudpickle
 import pytest
 
+from _pytask.node_protocols import PTask
 from _pytask.pluginmanager import get_plugin_manager
+from _pytask.scheduler import SimpleScheduler
 from pytask import CollectionOutcome
 from pytask import ExitCode
 from pytask import TaskOutcome
@@ -276,6 +278,7 @@ def test_generated_annotation_snapshots_are_released_after_collection(
     ]
     assert len(children) == 2
     for child in children:
+        assert isinstance(child, PTask)
         assert child.function.pytask_meta.annotation_locals is None
         cloudpickle.dumps(child.function)
 
@@ -717,3 +720,27 @@ def test_generator_failed_dag_rebuild_restores_execution_state(tmp_path, monkeyp
         r.exc_info and "same output" in str(r.exc_info[1])
         for r in session.execution_reports
     )
+
+
+def test_rejected_provisional_rebuild_keeps_previous_graph(tmp_path, monkeypatch):
+    source = """
+    from pytask import DirectoryNode
+
+    def task_collect(paths=DirectoryNode(pattern="*.txt")):
+        raise AssertionError
+    """
+    tmp_path.joinpath("task_collect.py").write_text(textwrap.dedent(source))
+    previous = {}
+
+    def reject(self, dag):
+        previous.update(scheduler=self, rejected=dag)
+        msg = "Rejected graph"
+        raise ValueError(msg)
+
+    monkeypatch.setattr(SimpleScheduler, "rebuild", reject)
+    session = build(paths=tmp_path)
+    assert session.should_stop
+    assert session.scheduler is previous["scheduler"]
+    assert session.dag is not previous["rejected"]
+    assert [r.outcome for r in session.execution_reports] == [TaskOutcome.FAIL]
+    assert session.tasks[0].depends_on["paths"].pattern == "*.txt"
