@@ -22,6 +22,7 @@ from _pytask.dag_utils import node_and_neighbors
 from _pytask.exceptions import ExecutionError
 from _pytask.exceptions import NodeNotFoundError
 from _pytask.execute_utils import execute_task
+from _pytask.execute_utils import save_return_products
 from _pytask.explain import ChangeReason
 from _pytask.explain import NodeType
 from _pytask.explain import ReasonType
@@ -32,7 +33,6 @@ from _pytask.node_protocols import PPathNode
 from _pytask.node_protocols import PProvisionalNode
 from _pytask.node_protocols import PTask
 from _pytask.node_protocols import PTaskWithPath
-from _pytask.node_protocols import TaskNode
 from _pytask.nodes import DirectoryNode
 from _pytask.outcomes import Exit
 from _pytask.outcomes import SkippedUnchanged
@@ -48,7 +48,6 @@ from _pytask.state import has_node_changed
 from _pytask.state import update_states
 from _pytask.traceback import remove_traceback_from_exc_info
 from _pytask.tree_util import tree_leaves
-from _pytask.tree_util import tree_structure
 from _pytask.typing import is_task_generator
 
 if TYPE_CHECKING:
@@ -271,25 +270,7 @@ def pytask_execute_task(session: Session, task: PTask) -> bool:
 
     out = execute_task(task)
 
-    if "return" in task.produces:
-        structure_out = tree_structure(out)
-        structure_return = tree_structure(task.produces["return"])
-
-        # strict must be false when none is leaf.
-        if not structure_return.is_prefix(structure_out, strict=False):
-            msg = (
-                f"The structure of the return annotation is not a subtree of the "
-                f"structure of the function return.\n\nFunction return: {structure_out}"
-                f"\n\nReturn annotation: {structure_return}"
-            )
-            raise ValueError(msg)
-
-        # Collected return annotations have concrete or provisional node leaves.
-        nodes = cast("list[TaskNode]", tree_leaves(task.produces["return"]))
-        values = structure_return.flatten_up_to(out)
-        for node, value in zip(nodes, values, strict=False):
-            if not isinstance(node, PProvisionalNode):
-                node.save(value)
+    save_return_products(task, out)
 
     return True
 
