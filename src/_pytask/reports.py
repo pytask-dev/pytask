@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from dataclasses import field
 from typing import TYPE_CHECKING
 from typing import ClassVar
+from typing import Self
 
 from rich.rule import Rule
 from rich.text import Text
@@ -93,7 +94,7 @@ class ExecutionReport:
     @classmethod
     def from_task_and_exception(
         cls, task: PTask, exc_info: OptionalExceptionInfo
-    ) -> ExecutionReport:
+    ) -> Self:
         """Create a report from a task and an exception."""
         return cls(task, TaskOutcome.FAIL, exc_info, task.report_sections)
 
