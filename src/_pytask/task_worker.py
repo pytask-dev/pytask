@@ -1,0 +1,90 @@
+"""Run a single experimental task without coordinator state."""
+
+from __future__ import annotations
+
+import asyncio
+from contextlib import contextmanager
+from dataclasses import dataclass
+from typing import TYPE_CHECKING
+from typing import Any
+from typing import TypeVar
+
+from _pytask.execute_utils import invoke_task
+from _pytask.execute_utils import invoke_task_async
+from _pytask.execute_utils import load_task_arguments
+from _pytask.task_result import TaskResult
+from _pytask.task_result import collect_task_products
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+    from collections.abc import Iterator
+
+    from _pytask.node_protocols import PTask
+
+
+T = TypeVar("T")
+
+
+async def _offload(function: Callable[[], T]) -> T:
+    """Drain blocking node I/O before releasing a cancelled call's resources."""
+    io = asyncio.create_task(asyncio.to_thread(function))
+    try:
+        return await asyncio.shield(io)
+    except asyncio.CancelledError:
+        while not io.done():
+            try:
+                await asyncio.shield(io)
+            except asyncio.CancelledError:
+                continue
+        raise
+
+
+@dataclass(frozen=True)
+class TaskWorker:
+    """Serializable call policy for experimental executors.
+
+    Shared-memory workers save directly into the original Python nodes.
+    Executors staging arguments themselves may supply preloaded kwargs.
+    """
+
+    shared_process: bool = False
+
+    @contextmanager
+    def _execution_context(self) -> Iterator[TaskResult]:
+        result = TaskResult(
+            carry_over_products=None,
+            warning_reports=[],
+            exc_info=None,
+            stdout="",
+            stderr="",
+        )
+        try:
+            yield result
+        except (Exception, KeyboardInterrupt, SystemExit) as error:  # noqa: BLE001
+            result.exc_info = (type(error), error, error.__traceback__)
+        if self.shared_process:
+            result.carry_over_products = None
+
+    def run(self, task: PTask, kwargs: dict[str, Any] | None = None) -> TaskResult:
+        """Load, invoke and save on the calling thread."""
+        __tracebackhide__ = True
+        with self._execution_context() as result:
+            if kwargs is None:
+                kwargs = load_task_arguments(task)
+            out = invoke_task(task, kwargs)
+            result.carry_over_products = collect_task_products(task, out)
+        return result
+
+    async def run_async(
+        self, task: PTask, kwargs: dict[str, Any] | None = None
+    ) -> TaskResult:
+        """Run on an existing event loop, keeping blocking I/O off it."""
+        __tracebackhide__ = True
+        with self._execution_context() as result:
+            if kwargs is None:
+                kwargs = await _offload(lambda: load_task_arguments(task))
+            out = await invoke_task_async(task, kwargs)
+            result.carry_over_products = await _offload(
+                lambda: collect_task_products(task, out)
+            )
+        return result
