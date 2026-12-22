@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+import inspect
 from typing import TYPE_CHECKING
 from typing import Any
 
@@ -12,6 +14,7 @@ from _pytask.tree_util import tree_map
 from _pytask.tree_util import tree_structure
 
 if TYPE_CHECKING:
+    from collections.abc import Awaitable
     from collections.abc import Callable
 
     from _pytask.node_protocols import PTask
@@ -83,3 +86,38 @@ def map_return_products(
 
         return tree_map(func, task.produces["return"], out)
     return None
+
+
+async def _await_result(result: Awaitable[Any]) -> Any:
+    return await result
+
+
+def invoke_task(task: PTask, kwargs: dict[str, Any]) -> Any:
+    """Invoke once in a synchronous worker and resolve its top-level result."""
+    result = task.execute(**kwargs)
+    if not inspect.isawaitable(result):
+        return result
+
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        pass
+    else:
+        if inspect.iscoroutine(result):
+            result.close()
+        msg = (
+            f"Cannot await {task.name!r} inside an already running event loop. "
+            "Run the synchronous build in a worker thread with asyncio.to_thread."
+        )
+        raise RuntimeError(msg)
+
+    # A private runner cancels leftover background tasks before this worker is
+    # reused. Wrapping the awaitable supports custom awaitables on Python 3.11.
+    with asyncio.Runner(loop_factory=asyncio.new_event_loop) as runner:
+        return runner.run(_await_result(result))
+
+
+async def invoke_task_async(task: PTask, kwargs: dict[str, Any]) -> Any:
+    """Invoke once on the current worker loop."""
+    result = task.execute(**kwargs)
+    return await result if inspect.isawaitable(result) else result

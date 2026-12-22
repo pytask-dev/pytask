@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import inspect
 from concurrent.futures import Future
 from dataclasses import dataclass
 from functools import partial
@@ -145,6 +146,17 @@ class ExecutorRegistry:
             )
             raise ValueError(msg)
 
+        async_default = config.get("default_async_executor")
+        if async_default is not None and (
+            not isinstance(async_default, str) or async_default not in specs
+        ):
+            msg = f"Unknown default_async_executor {async_default!r}."
+            raise ValueError(msg)
+        return self._bind_instances(specs, named=bool(config["_named_executors"]))
+
+    def _bind_instances(
+        self, specs: dict[str, Any], *, named: bool
+    ) -> dict[str, Callable[[Session], Executor]]:
         factories = {}
         for name, spec in specs.items():
             if not isinstance(name, str) or not name or not isinstance(spec, dict):
@@ -155,7 +167,7 @@ class ExecutorRegistry:
             if not isinstance(kind, str):
                 msg = f"Executor {name!r} requires a string type."
                 raise TypeError(msg)
-            if kind == "sequential" and config["_named_executors"]:
+            if kind == "sequential" and named:
                 msg = (
                     "Sequential execution is standalone. Use threads with n_workers=1."
                 )
@@ -172,7 +184,11 @@ def resolve_route(task: PTask, config: dict[str, Any]) -> None:
             msg = "Task routing requires experimental.execution-engine = true."
             raise ValueError(msg)
         return
-    name = config["default_executor"] if explicit is None else explicit
+    name = explicit
+    if name is None and inspect.iscoroutinefunction(task.function):
+        name = config.get("default_async_executor")
+    if name is None:
+        name = config["default_executor"]
     if not isinstance(name, str) or name not in config["_executor_factories"]:
         msg = f"Unknown executor {name!r} for task {task.name!r}."
         raise ValueError(msg)
