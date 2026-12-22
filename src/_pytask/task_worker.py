@@ -8,6 +8,8 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 from typing import TypeVar
 
+from _pytask.capture import capture_output
+from _pytask.capture_utils import CaptureMethod
 from _pytask.execute_utils import invoke_task
 from _pytask.execute_utils import invoke_task_async
 from _pytask.execute_utils import load_task_arguments
@@ -49,6 +51,8 @@ class TaskWorker:
 
     shared_memory: bool = False
     show_locals: bool = False
+    exclusive_process: bool = True
+    capture: CaptureMethod = CaptureMethod.NO
 
     @contextmanager
     def _execution_context(self) -> Generator[TaskResult, None, None]:
@@ -59,15 +63,17 @@ class TaskWorker:
             stdout="",
             stderr="",
         )
-        try:
-            yield result
-        except (Exception, KeyboardInterrupt, SystemExit) as error:  # noqa: BLE001
-            info = (type(error), error, error.__traceback__)
-            if self.shared_memory:
-                result.exc_info = info
-            else:
-                trace = Traceback(info, show_locals=self.show_locals).extract()
-                result.exc_info = (type(error), error, trace)
+        with capture_output(self.capture, shared=not self.exclusive_process) as output:
+            try:
+                yield result
+            except (Exception, KeyboardInterrupt, SystemExit) as error:  # noqa: BLE001
+                info = (type(error), error, error.__traceback__)
+                if self.shared_memory:
+                    result.exc_info = info
+                else:
+                    trace = Traceback(info, show_locals=self.show_locals).extract()
+                    result.exc_info = (type(error), error, trace)
+        result.stdout, result.stderr = output.out, output.err
         if self.shared_memory:
             result.carry_over_products = None
 

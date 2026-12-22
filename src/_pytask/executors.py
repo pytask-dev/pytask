@@ -12,6 +12,7 @@ from typing import Protocol
 
 from _pytask.config_utils import is_experimental_execution
 from _pytask.task_result import TaskResult
+from _pytask.task_worker import TaskWorker
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -107,11 +108,28 @@ class ExecutorRegistry:
 
     def __init__(self) -> None:
         self._factories: dict[str, Callable[..., Executor]] = {}
+        self._environments: dict[str, tuple[bool, bool]] = {}
 
-    def register(self, name: str, factory: Callable[..., Executor]) -> None:
-        """Register a factory without constructing its executor."""
+    def register(
+        self,
+        name: str,
+        factory: Callable[..., Executor],
+        *,
+        shared_memory: bool | None = None,
+        exclusive_process: bool | None = None,
+    ) -> None:
+        """Declare both properties to receive a configured worker keyword.
+
+        Shared memory lets a call update the coordinator's Python nodes directly.
+        Exclusive process access allows redirecting process-wide descriptors.
+        """
         if not name or name == "none" or name in self._factories:
             msg = f"Executor name {name!r} is reserved or already registered."
+            raise ValueError(msg)
+        if shared_memory is not None and exclusive_process is not None:
+            self._environments[name] = shared_memory, exclusive_process
+        elif shared_memory is not None or exclusive_process is not None:
+            msg = "Declare both shared_memory and exclusive_process."
             raise ValueError(msg)
         self._factories[name] = factory
 
@@ -152,10 +170,10 @@ class ExecutorRegistry:
         ):
             msg = f"Unknown default_async_executor {async_default!r}."
             raise ValueError(msg)
-        return self._bind_instances(specs, named=bool(config["_named_executors"]))
+        return self._bind_instances(specs, config)
 
     def _bind_instances(
-        self, specs: dict[str, Any], *, named: bool
+        self, specs: dict[str, Any], config: dict[str, Any]
     ) -> dict[str, Callable[[Session], Executor]]:
         factories = {}
         for name, spec in specs.items():
@@ -167,11 +185,21 @@ class ExecutorRegistry:
             if not isinstance(kind, str):
                 msg = f"Executor {name!r} requires a string type."
                 raise TypeError(msg)
-            if kind == "sequential" and named:
+            if kind == "sequential" and config["_named_executors"]:
                 msg = (
                     "Sequential execution is standalone. Use threads with n_workers=1."
                 )
                 raise ValueError(msg)
+            if kind in self._environments:
+                shared, exclusive = self._environments[kind]
+                options["worker"] = TaskWorker(
+                    shared_memory=shared,
+                    exclusive_process=exclusive,
+                    capture=config["capture"],
+                    show_locals=config["show_locals"],
+                )
+                if shared and not exclusive:
+                    config["_shared_capture"] = True
             factories[name] = partial(self.resolve(kind), **options)
         return factories
 
