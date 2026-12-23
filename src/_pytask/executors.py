@@ -197,6 +197,8 @@ class ExecutorRegistry:
                     exclusive_process=exclusive,
                     capture=config["capture"],
                     show_locals=config["show_locals"],
+                    filterwarnings=tuple(config["filterwarnings"]),
+                    disable_warnings=config["disable_warnings"],
                 )
                 if shared and not exclusive:
                     config["_shared_capture"] = True
