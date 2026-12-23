@@ -2,8 +2,10 @@ from __future__ import annotations
 
 import asyncio
 import pickle
+from types import TracebackType
 
 import pytest
+from rich.traceback import Trace
 
 from pytask import PythonNode
 from pytask import TaskWithoutPath
@@ -41,8 +43,24 @@ def test_worker(asynchronous, failure):
     result = asyncio.run(worker.run_async(task)) if asynchronous else worker.run(task)
     if failure:
         assert result.exc_info is not None
+        assert isinstance(result.exc_info[2], Trace)
         assert result.carry_over_products is None
     else:
         assert result.exc_info is None
         assert output.value == 43
         assert result.carry_over_products == {"return": output}
+
+
+@pytest.mark.parametrize("shared_memory", [True, False])
+def test_worker_traceback(shared_memory):
+    def fail():
+        msg = "boom"
+        raise ValueError(msg)
+
+    task = TaskWithoutPath(name="fail", function=fail)
+    result = TaskWorker(shared_memory=shared_memory).run(task)
+    if not shared_memory:
+        result = pickle.loads(pickle.dumps(result))  # noqa: S301
+    assert result.exc_info is not None
+    assert isinstance(result.exc_info[1], ValueError)
+    assert isinstance(result.exc_info[2], TracebackType if shared_memory else Trace)
