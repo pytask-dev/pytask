@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import io
 import os
 import sys
 from concurrent.futures import ThreadPoolExecutor
@@ -24,8 +25,7 @@ def test_nonexclusive_worker_returns_python_products():
     worker = TaskWorker(
         shared_memory=False, exclusive_process=False, capture=CaptureMethod.SYS
     )
-    with CaptureManager(CaptureMethod.SYS).shared_execution():
-        result = worker.run(task)
+    result = worker.run(task)
     assert result.stdout == "worker"
     assert result.carry_over_products == {"return": node}
     assert node.value == 42
@@ -78,3 +78,52 @@ def test_thread_and_setup_capture(method, capsys):
     )
     assert result.stdout == ("" if method == CaptureMethod.NO else "worker")
     assert result.stderr == ("" if method == CaptureMethod.NO else "failure")
+
+
+def test_overlapping_workers_without_coordinator(capsys):
+    started = Barrier(2, timeout=5)
+    overlap = Barrier(2, timeout=5)
+    finish = Barrier(2, timeout=5)
+    original = sys.stdout, sys.stderr
+
+    def first():
+        sys.stdout.write("private")
+        started.wait()
+        overlap.wait()
+        raise ValueError
+
+    def second():
+        sys.stdout.write("visible")
+        overlap.wait()
+        finish.wait()
+        sys.stderr.write("still captured")
+
+    def run(func, method):
+        worker = TaskWorker(exclusive_process=False, capture=method)
+        return worker.run(TaskWithoutPath(name=func.__name__, function=func))
+
+    with ThreadPoolExecutor(2) as pool:
+        a = pool.submit(run, first, CaptureMethod.SYS)
+        started.wait()
+        routers = sys.stdout, sys.stderr
+        # Release the first worker only once the second has entered.
+        b = pool.submit(run, second, CaptureMethod.TEE_SYS)
+        result = a.result(timeout=5)
+        assert result.exc_info is not None
+        assert result.stdout == "private"
+        assert routers == (sys.stdout, sys.stderr)
+        finish.wait()
+        result = b.result(timeout=5)
+    assert (result.stdout, result.stderr) == ("visible", "still captured")
+    assert original == (sys.stdout, sys.stderr)
+    assert capsys.readouterr() == ("visible", "still captured")
+
+
+def test_capture_respects_replaced_stream(monkeypatch):
+    replacement = io.StringIO()
+    original = sys.stderr
+    monkeypatch.setattr(sys, "stdout", sys.stdout)
+    with CaptureManager(CaptureMethod.SYS).shared_execution():
+        sys.stdout = replacement
+    assert sys.stdout is replacement
+    assert sys.stderr is original
