@@ -27,11 +27,14 @@ from pytask import TaskOutcome
 if TYPE_CHECKING:
     from collections.abc import Callable
     from collections.abc import Mapping
+    from concurrent.futures import Future
     from pathlib import Path
 
+    from _pytask.executors import SequentialExecutor
     from _pytask.reports import CollectionReport
     from _pytask.reports import ExecutionReport
     from _pytask.session import Session
+    from _pytask.task_result import TaskResult
     from _pytask.typing import TaskFunction
 
 
@@ -68,21 +71,60 @@ def pytask_execute_task(session: Session, task: PTask) -> bool | None:
     if not is_task_generator(task):
         return None
 
-    registered_task_counts = {
-        path: len(functions) for path, functions in COLLECTED_TASKS.items()
-    }
+    counts = _registration_counts()
     try:
         execute_task(task)
+        _collect_generated_tasks(session, task, counts)
     except BaseException:
-        _discard_generator_registrations(registered_task_counts)
+        _discard_generator_registrations(counts)
+        raise
+    return True
+
+
+def _registration_counts() -> dict[Path | None, int]:
+    return {path: len(functions) for path, functions in COLLECTED_TASKS.items()}
+
+
+def run_generator(
+    session: Session, task: PTask, executor: SequentialExecutor
+) -> Future[TaskResult]:
+    """Finish registration on the coordinator before the scheduler advances."""
+    counts = _registration_counts()
+    try:
+        future = executor.submit(task)
+        result = future.result()
+    except BaseException:
+        _discard_generator_registrations(counts)
         raise
 
+    if result.exc_info is not None:
+        _discard_generator_registrations(counts)
+        return future
+
+    try:
+        _collect_generated_tasks(session, task, counts)
+    except BaseException as error:  # noqa: BLE001
+        _discard_generator_registrations(counts)
+        # Keep worker diagnostics on collection errors and simulation outcomes.
+        result.exc_info = (type(error), error, error.__traceback__)
+    return future
+
+
+def _collect_generated_tasks(
+    session: Session, task: PTask, counts: Mapping[Path | None, int]
+) -> None:
     tasks: list[TaskFunction] = []
     try:
-        if isinstance(task, PTaskWithPath) and task.path in COLLECTED_TASKS:
-            tasks = COLLECTED_TASKS.pop(task.path)
-        elif None in COLLECTED_TASKS:
-            tasks = COLLECTED_TASKS.pop(None)
+        paths = (task.path, None) if isinstance(task, PTaskWithPath) else (None,)
+        for path in paths:
+            start = counts.get(path, 0)
+            if len(COLLECTED_TASKS.get(path, [])) > start:
+                functions = COLLECTED_TASKS[path]
+                tasks = functions[start:]
+                del functions[start:]
+                if not functions:
+                    del COLLECTED_TASKS[path]
+                break
         else:
             msg = f"The task generator {task.name!r} did not create any tasks."
             raise RuntimeError(msg)
@@ -119,7 +161,6 @@ def pytask_execute_task(session: Session, task: PTask) -> bool | None:
         # Generators must run to discover tasks even in simulation modes.
         if session.config["dry_run"] or session.config["explain"]:
             raise WouldBeExecuted
-        return True
     finally:
         _clear_annotation_locals(tasks)
 

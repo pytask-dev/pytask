@@ -335,18 +335,25 @@ def test_failed_generator_releases_child_annotation_snapshots(
         cloudpickle.dumps(child)
 
 
-def test_failed_generator_does_not_leak_children_to_later_generator(tmp_path):
-    source = """
+@pytest.mark.parametrize("asynchronous", [False, True])
+def test_failed_generator_does_not_leak_children_to_later_generator(
+    tmp_path, asynchronous
+):
+    prefix = "async " if asynchronous else ""
+    pause = "await asyncio.sleep(0)" if asynchronous else ""
+    source = f"""
+    import asyncio
     from pathlib import Path
     from pytask import mark, task
 
     @mark.try_first
     @task(is_generator=True)
-    def task_failing_generator():
+    {prefix}def task_failing_generator():
         @task
         def task_rejected(produces=Path(__file__).with_name("rejected.txt")):
             produces.write_text("rejected")
 
+        {pause}
         raise RuntimeError("generator failed")
 
     @task(is_generator=True)
@@ -357,7 +364,8 @@ def test_failed_generator_does_not_leak_children_to_later_generator(tmp_path):
     """
     tmp_path.joinpath("task_module.py").write_text(textwrap.dedent(source))
 
-    session = build(paths=tmp_path, max_failures=2)
+    options = {"experimental": {"execution-engine": True}} if asynchronous else {}
+    session = build(paths=tmp_path, max_failures=2, **options)
 
     assert session.exit_code == ExitCode.FAILED
     assert tmp_path.joinpath("accepted.txt").read_text() == "accepted"
@@ -699,7 +707,7 @@ def test_generator_failed_dag_rebuild_restores_execution_state(tmp_path, monkeyp
 
     class Plugin:
         @hookimpl
-        def pytask_execute_task(self, session):
+        def pytask_execute_task_setup(self, session):
             previous.update(
                 tasks=session.tasks, dag=session.dag, scheduler=session.scheduler
             )
@@ -744,3 +752,30 @@ def test_rejected_provisional_rebuild_keeps_previous_graph(tmp_path, monkeypatch
     assert session.dag is not previous["rejected"]
     assert [r.outcome for r in session.execution_reports] == [TaskOutcome.FAIL]
     assert session.tasks[0].depends_on["paths"].pattern == "*.txt"
+
+
+@pytest.mark.parametrize("mode", ["build", "dry_run", "explain"])
+def test_async_generator_registers_after_await(tmp_path, mode):
+    (tmp_path / "task_async.py").write_text("""
+import asyncio
+from pathlib import Path
+from pytask import task
+
+@task(is_generator=True)
+async def task_generator():
+    await asyncio.sleep(0)
+    @task
+    async def task_child(produces=Path("child.txt")):
+        await asyncio.sleep(0)
+        produces.write_text("done")
+""")
+    session = build(
+        paths=tmp_path,
+        experimental={"execution-engine": True},
+        dry_run=mode == "dry_run",
+        explain=mode == "explain",
+    )
+    assert session.exit_code == ExitCode.OK
+    expected = TaskOutcome.SUCCESS if mode == "build" else TaskOutcome.WOULD_BE_EXECUTED
+    assert [r.outcome for r in session.execution_reports] == [expected, expected]
+    assert (tmp_path / "child.txt").exists() == (mode == "build")

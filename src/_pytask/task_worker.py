@@ -106,7 +106,10 @@ class TaskWorker:
             result.carry_over_products = None
 
     def run(
-        self, task: PTask, *, capture_manager: CaptureManager | None = None
+        self,
+        task: PTask,
+        *,
+        capture_manager: CaptureManager | None = None,
     ) -> TaskResult:
         """Load, invoke and save on the calling thread."""
         __tracebackhide__ = True

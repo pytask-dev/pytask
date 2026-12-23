@@ -33,6 +33,11 @@ def test_only_one_loop_runs(tmp_path, runner, enabled):
             return (yield)
 
         @hookimpl(wrapper=True)
+        def pytask_execute_task():
+            print("legacy call")
+            return (yield)
+
+        @hookimpl(wrapper=True)
         def pytask_execute_task_protocol():
             print("legacy protocol")
             return (yield)
@@ -42,6 +47,7 @@ def test_only_one_loop_runs(tmp_path, runner, enabled):
     assert result.exit_code == ExitCode.OK, result.output
     assert result.output.count("called once") == 1
     assert result.output.count("legacy build") == int(not enabled)
+    assert result.output.count("legacy call") == int(not enabled)
     assert result.output.count("legacy protocol") == int(not enabled)
 
 
@@ -120,3 +126,18 @@ def test_simulation_never_instantiates_executor(tmp_path, monkeypatch, mode):
 def test_unregistered_backend_fails_configuration(tmp_path):
     session = build(paths=tmp_path, experimental=OPT_IN, executor="missing")
     assert session.exit_code == ExitCode.CONFIGURATION_FAILED
+
+
+def test_sequential_post_mortem_receives_worker_exception(tmp_path, monkeypatch):
+    (tmp_path / "task_fail.py").write_text(
+        "async def task_fail():\n    print('before')\n    raise ValueError('oops')"
+    )
+    seen = []
+    monkeypatch.setattr("_pytask.debugging.post_mortem", seen.append)
+    session = build(paths=tmp_path, experimental=OPT_IN, pdb=True)
+    assert session.exit_code == ExitCode.FAILED
+    (report,) = session.execution_reports
+    assert report.exc_info is not None
+    assert isinstance(report.exc_info[1], ValueError)
+    assert seen[0] is report.exc_info[1] or seen[0] is report.exc_info[1].__traceback__
+    assert ("call", "stdout", "before\n") in report.task.report_sections
