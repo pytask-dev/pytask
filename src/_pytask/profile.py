@@ -65,10 +65,9 @@ def pytask_post_parse(config: dict[str, Any]) -> None:
 @hookimpl(wrapper=True)
 def pytask_execute_task(task: PTask) -> Generator[None, None, None]:
     """Attach the duration of the execution to the task."""
-    start = time.time()
+    start = time.perf_counter()
     result = yield
-    end = time.time()
-    task.attributes["duration"] = (start, end)
+    task.attributes["duration"] = time.perf_counter() - start
     return result
 
 
@@ -87,7 +86,9 @@ class ProfilePlugin:
         task = report.task
         duration = task.attributes.get("duration")
         if report.outcome == TaskOutcome.SUCCESS and duration is not None:
-            self.runtime_state.update_task(task, *duration)
+            self.runtime_state.update_task(
+                task, duration, elapsed=task.attributes.get("elapsed")
+            )
 
     @hookimpl
     def pytask_unconfigure(self, session: Session) -> None:
@@ -116,6 +117,9 @@ class DurationNameSpace:
             duration = self.runtime_state.get_duration(task)
             if duration is not None:
                 profile[task.name]["Duration (in s)"] = round(duration, 2)
+            elapsed = self.runtime_state.get_elapsed(task)
+            if elapsed is not None:
+                profile[task.name]["Elapsed (in s)"] = round(elapsed, 2)
 
 
 @click.command(cls=ColoredCommand)

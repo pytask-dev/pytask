@@ -24,11 +24,11 @@ def test_duration_is_stored_in_task(tmp_path):
     assert len(session.tasks) == 1
     task = session.tasks[0]
     duration = task.attributes["duration"]
-    assert duration[0] <= duration[1]
+    assert duration >= 0
 
     runtime_state = RuntimeState.from_root(tmp_path)
     stored_duration = runtime_state.get_duration(task)
-    assert stored_duration == pytest.approx(duration[1] - duration[0])
+    assert stored_duration == pytest.approx(duration)
 
 
 def test_profile_if_no_tasks_are_collected(tmp_path, runner):

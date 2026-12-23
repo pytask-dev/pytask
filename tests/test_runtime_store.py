@@ -34,7 +34,7 @@ def test_runtime_state_recovers_from_journal(tmp_path):
     task = DummyTask(name="task_example")
 
     state = RuntimeState.from_root(tmp_path)
-    state.update_task(task, 1.0, 3.0)
+    state.update_task(task, 2.0)
 
     recovered = RuntimeState.from_root(tmp_path)
     assert recovered.get_duration(task) == pytest.approx(2.0)
@@ -45,7 +45,7 @@ def test_runtime_state_flushes_journal(tmp_path):
     task = DummyTask(name="task_example")
 
     state = RuntimeState.from_root(tmp_path)
-    state.update_task(task, 2.0, 5.5)
+    state.update_task(task, 3.5)
 
     journal_path = tmp_path / ".pytask" / "runtimes.journal"
     runtimes_path = tmp_path / ".pytask" / "runtimes.json"
@@ -66,8 +66,8 @@ def test_runtime_state_recovers_from_corrupt_journal(tmp_path):
     task_b = DummyTask(name="task_b")
 
     state = RuntimeState.from_root(tmp_path)
-    state.update_task(task_a, 1.0, 3.0)
-    state.update_task(task_b, 2.0, 6.0)
+    state.update_task(task_a, 2.0)
+    state.update_task(task_b, 4.0)
 
     journal_path = tmp_path / ".pytask" / "runtimes.journal"
     with journal_path.open("ab") as journal_file:
@@ -77,3 +77,21 @@ def test_runtime_state_recovers_from_corrupt_journal(tmp_path):
     assert recovered.get_duration(task_a) == pytest.approx(2.0)
     assert recovered.get_duration(task_b) == pytest.approx(4.0)
     assert b'"corrupt"' not in journal_path.read_bytes()
+
+
+def test_elapsed_survives_replay_and_flush(tmp_path):
+    folder = tmp_path / ".pytask"
+    folder.mkdir()
+    (folder / "runtimes.json").write_text(
+        '{"task":[{"id":"old","date":1,"duration":2}]}'
+    )
+    state = RuntimeState.from_root(tmp_path)
+    assert state.get_duration(DummyTask("old")) == 2
+    assert state.get_elapsed(DummyTask("old")) is None
+    task = DummyTask("new")
+    state.update_task(task, 2, elapsed=7)
+    recovered = RuntimeState.from_root(tmp_path)
+    assert recovered.get_elapsed(task) == 7
+    recovered.flush()
+    assert '"date"' not in (folder / "runtimes.json").read_text()
+    assert RuntimeState.from_root(tmp_path).get_elapsed(task) == 7
