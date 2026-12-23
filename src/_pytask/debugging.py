@@ -8,8 +8,10 @@ from __future__ import annotations
 
 import functools
 import importlib
+import inspect
 import pdb  # noqa: T100
 import sys
+from contextlib import contextmanager
 from typing import TYPE_CHECKING
 from typing import Any
 from typing import ClassVar
@@ -32,6 +34,7 @@ if TYPE_CHECKING:
     from pluggy import PluginManager
 
     from _pytask.session import Session
+    from _pytask.task_result import TaskResult
 
 
 @hookimpl
@@ -206,6 +209,14 @@ class PytaskPDB:
             _pytask_capman = capman
             _pytask_live_manager = live_manager
             _continued = False
+            _pytask_async_frame: FrameType | None = None
+
+            def user_call(self, frame: FrameType, argument_list: Any) -> None:
+                # Skip only the initial call event so PDB stops on the first line.
+                if frame is self._pytask_async_frame:
+                    self._pytask_async_frame = None
+                    return
+                super().user_call(frame, argument_list)
 
             def do_debug(self, arg: Any) -> None:
                 cls._recursive_debug += 1
@@ -378,27 +389,11 @@ def wrap_function_for_post_mortem_debugging(session: Session, task: PTask) -> No
             out, err = capman.read()
             live_manager.pause()
 
-            if out or err:
-                console.print()
-
-            if out:
-                console.rule("Captured stdout", style="default")
-                console.print(out)
-
-            if err:
-                console.rule("Captured stderr", style="default")
-                console.print(err)
-
-            exc_info = sys.exc_info()
-
-            console.print()
-            console.rule("Traceback", characters=">", style="default")
-            console.print(Traceback(exc_info))
-
-            post_mortem(_postmortem_exc_or_tb(exc))
-
-            live_manager.resume()
-            capman.resume()
+            try:
+                _debug_failure(exc, out, err)
+            finally:
+                live_manager.resume()
+                capman.resume()
 
             raise
 
@@ -438,23 +433,12 @@ def wrap_function_for_tracing(session: Session, task: PTask) -> None:
         out, err = capman.read()
         live_manager.stop()
 
-        if out or err:
-            console.print()
-
-        if out:
-            console.rule("Captured stdout", style="default")
-            console.print(out)
-
-        if err:
-            console.rule("Captured stderr", style="default")
-            console.print(err)
-
-        out = _pdb.runcall(task_function, *args, **kwargs)
-
-        live_manager.resume()
-        capman.resume()
-
-        return out
+        try:
+            _show_output(out, err)
+            return _pdb.runcall(task_function, *args, **kwargs)
+        finally:
+            live_manager.resume()
+            capman.resume()
 
     task.function = wrapper
 
@@ -480,3 +464,71 @@ def post_mortem(tb_or_exc: TracebackType | BaseException) -> None:
     if p.quitting:
         msg = "Quitting debugger"
         raise Exit(msg)
+
+
+def _show_output(out: str, err: str) -> None:
+    if out or err:
+        console.print()
+    for name, text in (("stdout", out), ("stderr", err)):
+        if text:
+            console.rule(f"Captured {name}", style="default")
+            console.print(text)
+
+
+def _debug_failure(exc: Exception, out: str, err: str) -> None:
+    _show_output(out, err)
+    console.print()
+    console.rule("Traceback", characters=">", style="default")
+    console.print(Traceback((type(exc), exc, exc.__traceback__)))
+    post_mortem(_postmortem_exc_or_tb(exc))
+
+
+def debug_result(session: Session, result: TaskResult) -> None:
+    """Enter post-mortem with the original exception after worker capture ends."""
+    if not session.config["pdb"] or result.exc_info is None:
+        return
+    exc = result.exc_info[1]
+    if isinstance(exc, Exception) and exc.__traceback__ is not None:
+        pm = session.config["pm"]
+        live = pm.get_plugin("live_manager")
+        manager = pm.get_plugin("capturemanager")
+        manager.suspend(in_=True)
+        live.pause()
+        try:
+            _debug_failure(exc, result.stdout, result.stderr)
+        finally:
+            manager.suspend(in_=True)
+            live.resume()
+
+
+@contextmanager
+def trace_task(session: Session, task: PTask) -> Generator[None, None, None]:
+    """Limit the tracing wrapper to one sequential invocation."""
+    if not session.config["trace"]:
+        yield
+        return
+    original = task.function
+    try:
+        if inspect.iscoroutinefunction(original):
+
+            @functools.wraps(original)
+            async def traced(*args: Any, **kwargs: Any) -> Any:
+                coro = original(*args, **kwargs)
+                if not inspect.iscoroutine(coro) or coro.cr_frame is None:
+                    return await coro
+                frame = coro.cr_frame
+                try:
+                    debugger = PytaskPDB._init_pdb("set_trace")
+                    debugger._pytask_async_frame = frame  # ty: ignore[missing-attribute]
+                    debugger.set_trace(frame)
+                except BaseException:
+                    coro.close()
+                    raise
+                return await coro
+
+            task.function = traced
+        else:
+            wrap_function_for_tracing(session, task)
+        yield
+    finally:
+        task.function = original
