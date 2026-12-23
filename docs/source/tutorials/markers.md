@@ -62,6 +62,13 @@ the active group. Higher-priority work, such as a task marked `@mark.try_first`,
 stop the group from admitting new members. Running tasks finish normally. Members still
 waiting for dependencies do not reserve workers.
 
+Priorities affect only tasks that pytask has yet to submit. An executor with unlimited
+capacity can accept all ready tasks at once. For example, if pytask has already
+submitted 1,000 ordinary tasks when a high-priority exclusive task becomes ready, all
+1,000 must finish before the exclusive task can start. This includes tasks still queued
+on the remote cluster. Pytask stops submitting incompatible work and lets the submitted
+tasks finish without cancelling or reordering them.
+
 Pytask makes no further ordering guarantees for ties. If one task must finish before
 another starts, express that dependency through inputs and products or use
 `@task(after=...)`.
