@@ -9,6 +9,7 @@ from threading import Barrier
 import pytest
 
 from _pytask.capture import CaptureManager
+from _pytask.capture import CapturePlugin
 from pytask import CaptureMethod
 from pytask import PythonNode
 from pytask import TaskWithoutPath
@@ -61,7 +62,7 @@ def test_thread_and_setup_capture(method, capsys):
     with manager.shared_execution(), ThreadPoolExecutor(1) as pool:
         future = pool.submit(worker.run, task)
         if method != CaptureMethod.NO:
-            with manager.task_capture("setup", task):
+            with CapturePlugin(manager).task_capture("setup", task):
                 barrier.wait()
                 sys.stdout.write("setup")
                 barrier.wait()
