@@ -37,7 +37,7 @@ def test_interrupt_policy_before_report_hooks(source, error):
             assert report.sections == [("call", "stdout", "before failure")]
 
     session.hook.pytask_execute_task_process_report.side_effect = check_report
-    loop.pending[future] = task
+    loop.pending[future] = (task, 0)
     loop._finish(future)
     assert len(session.execution_reports) == 1
     session.scheduler.done.assert_called_once_with(task.signature)
@@ -48,7 +48,7 @@ def test_cancel_every_route_before_draining_and_report_late_result():
     running = Future()
     running.set_running_or_notify_cancel()
     queued = Future()
-    loop.pending = {running: Mock(), queued: Mock()}
+    loop.pending = {running: (Mock(), 0), queued: (Mock(), 0)}
     loop._finish = Mock()
     first, second = Mock(), Mock()
     loop.executors = {"first": first, "second": second}
@@ -79,7 +79,11 @@ def test_cleanup_attempts_every_future_and_executor():
     broken.cancel.side_effect = RuntimeError("cancel failed")
     broken.cancelled.return_value = False
     completed.set_result(None)
-    loop.pending = {broken: Mock(), queued: Mock(), completed: Mock()}
+    loop.pending = {
+        broken: (Mock(), 0),
+        queued: (Mock(), 0),
+        completed: (Mock(), 0),
+    }
     loop._finish = Mock()
     first, second = Mock(), Mock()
     second.shutdown.side_effect = RuntimeError("shutdown failed")
