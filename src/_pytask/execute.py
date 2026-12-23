@@ -24,7 +24,6 @@ from _pytask.exceptions import NodeNotFoundError
 from _pytask.execute_utils import execute_task
 from _pytask.explain import ChangeReason
 from _pytask.explain import NodeType
-from _pytask.explain import ReasonType
 from _pytask.explain import TaskExplanation
 from _pytask.explain import create_change_reason
 from _pytask.node_protocols import PNode
@@ -43,9 +42,6 @@ from _pytask.pluginmanager import hookimpl
 from _pytask.provisional_utils import collect_provisional_products
 from _pytask.reports import ExecutionReport
 from _pytask.scheduler import SimpleScheduler
-from _pytask.state import get_node_change_info
-from _pytask.state import has_node_changed
-from _pytask.state import update_states
 from _pytask.traceback import remove_traceback_from_exc_info
 from _pytask.tree_util import tree_leaves
 from _pytask.tree_util import tree_structure
@@ -205,40 +201,22 @@ def pytask_execute_task_setup(session: Session, task: PTask) -> None:  # noqa: C
                     )
                 raise NodeNotFoundError(msg)
 
-            # Check if node changed and collect detailed info if in explain mode
-            if session.config["explain"]:
-                has_changed, reason, details = get_node_change_info(
-                    session=session, task=task, node=node, state=node_state
-                )
-                if has_changed:
-                    needs_to_be_executed = True
-                    # Determine node type
-                    node_type: NodeType
-                    if node_signature == task.signature:
-                        node_type = "source"
-                    elif node_signature in predecessors:
-                        node_type = "dependency"
-                    else:
-                        node_type = "product"
+            previous = session.config["lockfile_state"].get_recorded_state(task, node)
+            if node_state is not None and node_state == previous:
+                continue
 
-                    # Cast reason since get_node_change_info can return "unchanged"
-                    # but we only call this when has_changed is True
-                    reason_typed = cast("ReasonType", reason)
-                    change_reasons.append(
-                        create_change_reason(
-                            node=node,
-                            node_type=node_type,
-                            reason=reason_typed,
-                            old_hash=details.get("old_hash"),
-                            new_hash=details.get("new_hash"),
-                        )
-                    )
-            else:
-                has_changed = has_node_changed(
-                    session=session, task=task, node=node, state=node_state
+            needs_to_be_executed = True
+            if session.config["explain"]:
+                node_type: NodeType
+                if node_signature == task.signature:
+                    node_type = "source"
+                elif node_signature in predecessors:
+                    node_type = "dependency"
+                else:
+                    node_type = "product"
+                change_reasons.append(
+                    create_change_reason(node, node_type, previous, node_state)
                 )
-                if has_changed:
-                    needs_to_be_executed = True
 
     # Update explanation on task if in explain mode
     if session.config["explain"] and "explanation" in task.attributes:
@@ -247,7 +225,7 @@ def pytask_execute_task_setup(session: Session, task: PTask) -> None:  # noqa: C
     if not needs_to_be_executed:
         collect_provisional_products(session, task)
         if not session.config["dry_run"] and not session.config["explain"]:
-            update_states(session, task)
+            session.config["lockfile_state"].update_task(session, task)
         raise SkippedUnchanged
 
     # Create directory for product if it does not exist. Maybe this should be a `setup`
@@ -330,13 +308,13 @@ def pytask_execute_task_process_report(
     """Process the execution report of a task.
 
     If a task failed, skip all subsequent tasks. Else, update the states of related
-    nodes in the database.
+    nodes in the lockfile.
 
     """
     task = report.task
 
     if report.outcome == TaskOutcome.SUCCESS:
-        update_states(session, task)
+        session.config["lockfile_state"].update_task(session, task)
     elif report.exc_info and isinstance(report.exc_info[1], WouldBeExecuted):
         report.outcome = TaskOutcome.WOULD_BE_EXECUTED
 

@@ -20,7 +20,6 @@ from _pytask.node_protocols import PPathNode
 from _pytask.node_protocols import PTask
 from _pytask.node_protocols import PTaskWithPath
 from _pytask.nodes import PythonNode
-from _pytask.outcomes import ExitCode
 from _pytask.pluginmanager import hookimpl
 from _pytask.tree_util import tree_leaves
 
@@ -294,7 +293,6 @@ def _raise_error_if_lockfile_ids_are_ambiguous(tasks: list[PTask], root: Path) -
 class LockfileState:
     path: Path
     root: Path
-    use_lockfile_for_skip: bool
     _task_index: dict[str, _TaskEntry]
     _dirty: bool = False
 
@@ -313,7 +311,6 @@ class LockfileState:
         return cls(
             path=path,
             root=root,
-            use_lockfile_for_skip=existing is not None or bool(entries),
             _task_index=index,
             _dirty=bool(entries),
         )
@@ -328,6 +325,19 @@ class LockfileState:
         if node_id in entry.produces:
             return entry.produces[node_id]
         return entry.depends_on.get(node_id)
+
+    def get_recorded_state(self, task: PTask, node: PTask | PNode) -> str | None:
+        """Return the last recorded state for the task or one of its neighbors."""
+        task_id = build_portable_task_id(task, self.root)
+        if node is task or node.signature == task.signature:
+            entry = self.get_task_entry(task_id)
+            return entry.state if entry else None
+        node_id = (
+            build_portable_task_id(node, self.root)
+            if isinstance(node, PTask)
+            else build_portable_node_id(node, self.root)
+        )
+        return self.get_node_state(task_id, node_id)
 
     def task_ids(self) -> set[str]:
         return set(self._task_index)
@@ -406,20 +416,13 @@ def pytask_collect_modify_tasks(session: Session, tasks: list[PTask]) -> None:
 
 @hookimpl
 def pytask_unconfigure(session: Session) -> None:
-    """Optionally rewrite the lockfile to drop stale entries."""
+    """Flush completed tasks even when a later task failed."""
     if session.config.get("command") != "build":
         return
     if session.config.get("dry_run"):
         return
     if session.config.get("explain"):
         return
-    if session.exit_code != ExitCode.OK:
-        lockfile_state = session.config.get("lockfile_state")
-        if lockfile_state is None:
-            return
-        lockfile_state.flush()
-        return
-    lockfile_state = session.config.get("lockfile_state")
-    if lockfile_state is None:
-        return
-    lockfile_state.flush()
+    state = session.config.get("lockfile_state")
+    if state is not None:
+        state.flush()

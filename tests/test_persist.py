@@ -121,20 +121,18 @@ def test_migrating_a_whole_task_with_persist(tmp_path):
         ((None, Persisted(), None), True),
     ],
 )
-def test_pytask_execute_task_process_report(monkeypatch, exc_info, expected):
-    monkeypatch.setattr(
-        "_pytask.persist.update_states",
-        lambda *x: None,  # noqa: ARG005
-    )
-
+def test_pytask_execute_task_process_report(exc_info, expected):
+    lockfile = Mock()
     task = Mock(name=None, signature="id")
-    session = Mock(dag=None)
+    session = Mock(config={"lockfile_state": lockfile})
     report = Mock(exc_info=exc_info, task=task)
 
     result = pytask_execute_task_process_report(session, report)
 
     if expected:
+        lockfile.update_task.assert_called_once_with(session, task)
         assert report.outcome == TaskOutcome.PERSISTENCE
         assert result is True
     else:
+        lockfile.update_task.assert_not_called()
         assert result is None
