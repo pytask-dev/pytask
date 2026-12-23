@@ -1,4 +1,4 @@
-"""Admission tests use deterministic node names to make priority ties explicit."""
+"""Exercise priority buckets, exclusive groups and independent routes."""
 
 from __future__ import annotations
 
@@ -31,31 +31,44 @@ def ready(scheduler, n=None):
     return list(scheduler.get_ready({"default": capacity(n)}))
 
 
-@pytest.mark.parametrize(
-    ("slots", "expected"), [(1, ["a"]), (4, ["a", "c"]), (None, ["a", "c"])]
-)
-def test_prefer_active_group_on_ties(slots, expected):
+@pytest.mark.parametrize("slots", [1, 4, None])
+def test_prefer_active_group_on_ties(slots):
     group = ("fit", 2)
-    graph = make_graph(
-        {"a": group, "b": None, "c": group, "d": group, "e": ("other", 2)}
-    )
-    scheduler = SimpleScheduler(graph)
-    assert ready(scheduler, slots) == expected
+    # Both insertion and signature order put ordinary work ahead of the
+    # second fit. Only the active group should break this priority tie.
+    graph = make_graph({"a": None, "b": group, "c": group, "d": group})
+    scheduler = SimpleScheduler(graph, priorities={"b": 1})
+    claimed = ready(scheduler, slots)
+    assert claimed[0] == "b"
     assert ready(scheduler, 0) == []
-    if slots != 1:
-        assert ready(scheduler) == []
-        scheduler.done("a")
-        assert ready(scheduler) == ["d"]
-        scheduler.done("c", "d")
-        assert ready(scheduler) == ["b"]
-        scheduler.done("b")
-        assert ready(scheduler) == ["e"]
+    if slots == 1:
+        assert claimed == ["b"]
+        return
+    assert len(claimed) == 2
+    assert claimed[1] in {"c", "d"}
+    assert ready(scheduler) == []
+    scheduler.done("b")
+    (remaining,) = ready(scheduler)
+    assert {claimed[1], remaining} == {"c", "d"}
+    scheduler.done(claimed[1], remaining)
+    assert ready(scheduler) == ["a"]
+
+
+def test_equal_priority_groups_do_not_overlap():
+    graph = make_graph({"a": ("x", 2), "b": ("y", 2), "c": ("x", 2), "d": ("y", 2)})
+    scheduler = SimpleScheduler(graph)
+    first = ready(scheduler)
+    assert set(first) in ({"a", "c"}, {"b", "d"})
+    scheduler.done(first[0])
+    assert not ready(scheduler)
+    scheduler.done(first[1])
+    assert set(ready(scheduler)) == {"a", "b", "c", "d"} - set(first)
 
 
 def test_drain_ordinary_work_without_backfilling():
     graph = make_graph({"a": None, "b": None, "c": ("fit", 1), "d": None})
-    scheduler = SimpleScheduler(graph)
-    assert ready(scheduler) == ["a", "b"]
+    scheduler = SimpleScheduler(graph, priorities={"a": 1, "b": 1, "d": -1})
+    assert set(ready(scheduler)) == {"a", "b"}
     scheduler.done("a")
     assert not ready(scheduler)
     scheduler.done("b")
@@ -83,10 +96,10 @@ def test_independent_routes():
         {"a": ("fit", 1), "b": None, "c": ("fit", 2), "d": ("fit", 2)},
         {"c": "other", "d": "other"},
     )
-    scheduler = SimpleScheduler(graph)
+    scheduler = SimpleScheduler(graph, priorities={"a": 1})
     iterator = scheduler.get_ready({"default": capacity(1), "other": capacity()})
     assert next(iterator) == "a"
-    assert list(iterator) == ["c", "d"]
+    assert set(iterator) == {"c", "d"}
     scheduler.done("a")
     assert list(scheduler.get_ready({"default": capacity(1), "other": capacity()})) == [
         "b"
@@ -95,7 +108,7 @@ def test_independent_routes():
 
 def test_inline_release():
     graph = make_graph({"a": ("fit", 1), "b": None})
-    scheduler = SimpleScheduler(graph)
+    scheduler = SimpleScheduler(graph, priorities={"a": 1})
     iterator = scheduler.get_ready({"default": capacity(1)})
     assert next(iterator) == "a"
     scheduler.done("a")
@@ -126,7 +139,7 @@ def test_dependency_blocked_members_do_not_reserve_executor():
     group = ("fit", 2)
     graph = make_graph({"a": group, "b": None, "c": group})
     graph.add_edge("b", "c")
-    scheduler = SimpleScheduler(graph)
+    scheduler = SimpleScheduler(graph, priorities={"a": 1})
     assert ready(scheduler) == ["a"]
     scheduler.done("a")
     assert ready(scheduler) == ["b"]
