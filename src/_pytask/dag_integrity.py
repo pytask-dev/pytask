@@ -7,9 +7,6 @@ from itertools import count
 from typing import TYPE_CHECKING
 from typing import cast
 
-from _pytask.database_utils import DatabaseSession
-from _pytask.database_utils import State
-from _pytask.database_utils import database_is_configured
 from _pytask.exceptions import ExecutionError
 from _pytask.lockfile import build_portable_task_id
 from _pytask.node_protocols import PProvisionalNode
@@ -211,8 +208,3 @@ def invalidate_task_states(session: Session, tasks: list[PTask]) -> None:
         lock.remove_task_entries(
             {build_portable_task_id(task, lock.root) for task in tasks}
         )
-    if database_is_configured():
-        with DatabaseSession() as db:
-            for task in tasks:
-                db.query(State).filter_by(task=task.signature).delete()
-            db.commit()

@@ -8,9 +8,6 @@ from typing import TYPE_CHECKING
 
 import click
 from click import Context
-from sqlalchemy.engine import URL
-from sqlalchemy.engine import make_url
-from sqlalchemy.exc import ArgumentError
 
 from _pytask.click import get_command
 from _pytask.config_utils import set_defaults_from_config
@@ -86,36 +83,6 @@ _EDITOR_URL_SCHEME_OPTION = click.Option(
 """click.Option: An option to embed URLs in task ids."""
 
 
-def _database_url_callback(
-    ctx: Context,  # noqa: ARG001
-    name: str,  # noqa: ARG001
-    value: str | None,
-) -> URL | None:
-    """Check the url for the database."""
-    # Since sqlalchemy v2.0.19, we need to shortcircuit here.
-    if value is None:
-        return None
-
-    try:
-        return make_url(value)
-    except ArgumentError:
-        msg = (
-            "The 'database_url' must conform to sqlalchemy's url standard: "
-            "https://docs.sqlalchemy.org/en/latest/core/engines.html#backend-specific-urls."
-        )
-        raise click.BadParameter(msg) from None
-
-
-_DATABASE_URL_OPTION = click.Option(
-    ["--database-url"],
-    type=str,
-    help="Url to the database.",
-    default=None,
-    show_default="sqlite:///.../.pytask/pytask.sqlite3",
-    callback=_database_url_callback,
-)
-
-
 def _hook_module_callback(
     ctx: Context,
     name: str,  # noqa: ARG001
@@ -183,8 +150,6 @@ _HOOK_MODULE_OPTION = click.Option(
 @hookimpl(trylast=True)
 def pytask_extend_command_line_interface(cli: click.Group) -> None:
     """Register general markers."""
-    for command in ("build", "clean", "collect", "dag", "profile"):
-        cli.commands[command].params.extend((_DATABASE_URL_OPTION,))
     for command in (
         "build",
         "clean",

@@ -374,5 +374,5 @@ def task_read(data=Path("input"), produces=Path("out")):
 
     monkeypatch.setattr(PathNode, "state", count_reads)
     assert build(paths=tmp_path).exit_code == ExitCode.OK
-    # Setup, teardown and final audit. Saving to both stores adds no reads.
+    # Setup, teardown and final audit. Saving to the lockfile adds no reads.
     assert reads == 3

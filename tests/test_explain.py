@@ -220,8 +220,8 @@ def test_explain_cascade_execution(runner, tmp_path):
     assert "Changed" in result.output
 
 
-def test_explain_first_run_no_database(runner, tmp_path):
-    """Test --explain on first run (no database)."""
+def test_explain_first_run_no_lockfile(runner, tmp_path):
+    """Test --explain on first run (no lockfile)."""
     source = """
     from pathlib import Path
 
@@ -233,12 +233,7 @@ def test_explain_first_run_no_database(runner, tmp_path):
     result = runner.invoke(cli, ["--explain", tmp_path.as_posix()])
     assert result.exit_code == ExitCode.OK
     assert "task_example" in result.output
-    # Should indicate first run or not in database
-    assert (
-        "first" in result.output.lower()
-        or "not in database" in result.output.lower()
-        or "never executed" in result.output.lower()
-    )
+    assert "Not recorded in pytask.lock" in result.output
 
 
 def test_explain_with_force_flag(runner, tmp_path):
