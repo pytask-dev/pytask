@@ -69,6 +69,7 @@ from _pytask.pluginmanager import hookimpl
 from _pytask.pluginmanager import storage
 from _pytask.reports import CollectionReport
 from _pytask.reports import DagReport
+from _pytask.execute_utils import load_task_arguments
 from _pytask.reports import ExecutionReport
 from _pytask.session import Session
 from _pytask.task_utils import task
@@ -154,6 +155,7 @@ __all__ = [
     "hookimpl",
     "import_optional_dependency",
     "is_task_function",
+    "load_task_arguments",
     "mark",
     "parse_dependencies_from_task_function",
     "parse_products_from_task_function",
