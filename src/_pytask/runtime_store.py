@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from dataclasses import field
 from typing import TYPE_CHECKING
 
 import msgspec
@@ -50,37 +49,12 @@ def _write_runtimes(path: Path, runtimes: _RuntimeFile) -> None:
     tmp.replace(path)
 
 
-def _read_journal(
-    journal: JsonlJournal[_RuntimeJournalEntry],
-) -> list[_RuntimeJournalEntry]:
-    return journal.read()
-
-
-def _apply_journal(
-    runtimes: _RuntimeFile, entries: list[_RuntimeJournalEntry]
-) -> _RuntimeFile:
-    if not entries:
-        return runtimes
-    index = {entry.id: entry for entry in runtimes.task}
-    for entry in entries:
-        index[entry.id] = _RuntimeEntry(
-            id=entry.id, date=entry.date, duration=entry.duration
-        )
-    return _RuntimeFile(
-        task=list(index.values()),
-    )
-
-
 @dataclass
 class RuntimeState:
     path: Path
-    runtimes: _RuntimeFile
     journal: JsonlJournal[_RuntimeJournalEntry]
-    _index: dict[str, _RuntimeEntry] = field(init=False, default_factory=dict)
-    _dirty: bool = field(init=False, default=False)
-
-    def __post_init__(self) -> None:
-        self._rebuild_index()
+    _index: dict[str, _RuntimeEntry]
+    _dirty: bool = False
 
     @classmethod
     def from_root(cls, root: Path) -> RuntimeState:
@@ -88,39 +62,25 @@ class RuntimeState:
         journal = JsonlJournal(
             path=path.with_suffix(".journal"), type_=_RuntimeJournalEntry
         )
-        existing = _read_runtimes(path)
-        journal_entries = _read_journal(journal)
-        if existing is None:
-            runtimes = _RuntimeFile(
-                task=[],
+        existing = _read_runtimes(path) or _RuntimeFile()
+        index = {entry.id: entry for entry in existing.task}
+        entries = journal.read()
+        for entry in entries:
+            index[entry.id] = _RuntimeEntry(
+                id=entry.id, date=entry.date, duration=entry.duration
             )
-            runtimes = _apply_journal(runtimes, journal_entries)
-            state = cls(path=path, runtimes=runtimes, journal=journal)
-        else:
-            runtimes = _apply_journal(existing, journal_entries)
-            state = cls(path=path, runtimes=runtimes, journal=journal)
-
-        if journal_entries:
-            state._dirty = True
-        return state
-
-    def _rebuild_index(self) -> None:
-        self._index = {entry.id: entry for entry in self.runtimes.task}
+        return cls(path=path, journal=journal, _index=index, _dirty=bool(entries))
 
     def update_task(self, task: PTask, start: float, end: float) -> None:
         task_id = task.name
         entry = _RuntimeEntry(id=task_id, date=start, duration=end - start)
-        self._index[entry.id] = entry
-        self.runtimes = _RuntimeFile(
-            task=list(self._index.values()),
-        )
-        self._rebuild_index()
         journal_entry = _RuntimeJournalEntry(
             id=entry.id,
             date=entry.date,
             duration=entry.duration,
         )
         self.journal.append(journal_entry)
+        self._index[entry.id] = entry
         self._dirty = True
 
     def get_duration(self, task: PTask) -> float | None:
@@ -133,6 +93,6 @@ class RuntimeState:
     def flush(self) -> None:
         if not self._dirty:
             return
-        _write_runtimes(self.path, self.runtimes)
+        _write_runtimes(self.path, _RuntimeFile(task=list(self._index.values())))
         self.journal.delete()
         self._dirty = False

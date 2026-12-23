@@ -77,3 +77,22 @@ def test_runtime_state_recovers_from_corrupt_journal(tmp_path):
     assert recovered.get_duration(task_a) == pytest.approx(2.0)
     assert recovered.get_duration(task_b) == pytest.approx(4.0)
     assert b'"corrupt"' not in journal_path.read_bytes()
+
+
+def test_latest_duration_survives_replay_and_flush(tmp_path):
+    (tmp_path / ".pytask").mkdir()
+    first = DummyTask("first")
+    second = DummyTask("second")
+    state = RuntimeState.from_root(tmp_path)
+    state.update_task(first, 1, 2)
+    state.update_task(second, 2, 4)
+    state.flush()
+    state.update_task(first, 4, 7)
+    state.update_task(first, 7, 11)
+    assert state.get_duration(first) == 4
+
+    recovered = RuntimeState.from_root(tmp_path)
+    recovered.flush()
+    reloaded = RuntimeState.from_root(tmp_path)
+    assert reloaded.get_duration(first) == 4
+    assert reloaded.get_duration(second) == 2
