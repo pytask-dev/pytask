@@ -65,6 +65,12 @@ IS_FILE_SYSTEM_CASE_SENSITIVE = is_file_system_case_sensitive()
 @hookimpl
 def pytask_configure(pm: PluginManager, raw_config: dict[str, Any]) -> dict[str, Any]:
     """Configure pytask."""
+    if "database_url" in raw_config:
+        msg = (
+            "Remove database_url from your configuration. Since pytask 0.8, "
+            "task state is stored in pytask.lock."
+        )
+        raise ValueError(msg)
     markers = raw_config.get("markers", {})
     if not isinstance(markers, (dict, list, tuple)):
         msg = "'markers' must be a mapping or a sequence of marker definitions."

@@ -5,6 +5,17 @@ chronological order. Releases follow [semantic versioning](https://semver.org/) 
 releases are available on [PyPI](https://pypi.org/project/pytask) and
 [Anaconda.org](https://anaconda.org/conda-forge/pytask).
 
+## 0.8.0 - Unreleased
+
+- **Breaking change.** pytask now stores task state exclusively in `pytask.lock`.
+  It no longer reads or updates legacy databases. For database-only projects, run
+  `pytask build` with 0.7 before upgrading to avoid a one-time rebuild.
+  Remove `database_url` and `--database-url`. The public exports `pytask.BaseTable`,
+  `pytask.DatabaseSession`, `pytask.State` and `pytask.create_database` have been
+  removed along with the SQLAlchemy dependency.
+- Update task states and runtimes incrementally and serialize their complete
+  indexes only when flushing.
+
 ## 0.7.0 - 2026-11-22
 
 - [#1053](https://github.com/pytask-dev/pytask/pull/1053) supports rendering extracted

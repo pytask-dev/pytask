@@ -68,7 +68,6 @@ def build(  # noqa: PLR0913
     capture: Literal["fd", "no", "sys", "tee-sys"] | CaptureMethod = CaptureMethod.FD,
     check_casing_of_paths: bool = True,
     config: Path | None = None,
-    database_url: str = "",
     debug_pytask: bool = False,
     disable_warnings: bool = False,
     dry_run: bool = False,
@@ -123,8 +122,6 @@ def build(  # noqa: PLR0913
         Whether errors should be raised when file names have different casings.
     config : Path | None, default=None
         A path to the configuration file.
-    database_url : str, default=""
-        A URL to the database that tracks the status of tasks.
     debug_pytask : bool, default=False
         Whether debug information should be shown.
     disable_warnings : bool, default=False
@@ -222,7 +219,6 @@ def build(  # noqa: PLR0913
             "capture": capture,
             "check_casing_of_paths": check_casing_of_paths,
             "config": config,
-            "database_url": database_url,
             "debug_pytask": debug_pytask,
             "disable_warnings": disable_warnings,
             "dry_run": dry_run,

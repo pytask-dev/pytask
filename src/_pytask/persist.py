@@ -12,8 +12,6 @@ from _pytask.outcomes import Persisted
 from _pytask.outcomes import TaskOutcome
 from _pytask.pluginmanager import hookimpl
 from _pytask.provisional_utils import collect_provisional_products
-from _pytask.state import has_node_changed
-from _pytask.state import update_states
 
 if TYPE_CHECKING:
     from _pytask.node_protocols import PNode
@@ -54,13 +52,9 @@ def pytask_execute_task_setup(session: Session, task: PTask) -> None:
         all_nodes_exist = all(all_states)
 
         if all_nodes_exist:
+            lockfile = session.config["lockfile_state"]
             any_node_changed = any(
-                has_node_changed(
-                    session=session,
-                    task=task,
-                    node=node,
-                    state=state,
-                )
+                lockfile.get_recorded_state(task, node) != state
                 for node, state in stateful_nodes
             )
             if any_node_changed:
@@ -72,13 +66,9 @@ def pytask_execute_task_setup(session: Session, task: PTask) -> None:
 def pytask_execute_task_process_report(
     session: Session, report: ExecutionReport
 ) -> bool | None:
-    """Set task status to success.
-
-    Do not return ``True`` so that states will be updated in database.
-
-    """
+    """Record the current state when accepting existing products."""
     if report.exc_info and isinstance(report.exc_info[1], Persisted):
         report.outcome = TaskOutcome.PERSISTENCE
-        update_states(session, report.task)
+        session.config["lockfile_state"].update_task(session, report.task)
         return True
     return None

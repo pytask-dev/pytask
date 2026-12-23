@@ -89,11 +89,6 @@ def test_import_optional():
     assert result is None
 
 
-def test_sqlalchemy_version_fallback():
-    pytest.importorskip("sqlalchemy")
-    import_optional_dependency("sqlalchemy")
-
-
 def test_bad_version(monkeypatch):
     name = "fakemodule"
     module = types.ModuleType(name)
