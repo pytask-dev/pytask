@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
-import heapq
+from collections import OrderedDict
 from collections import defaultdict
+from collections import deque
 from collections.abc import Mapping
 from dataclasses import dataclass
 from dataclasses import field
@@ -44,24 +45,46 @@ class PScheduler(Protocol):
         """Rebuild the scheduler from an updated DAG while preserving state."""
 
 
-_Entry = tuple[int, str]
-_Group = tuple[str, int]
+_Group = tuple[str, int]  # Name and resolved limit on this executor.
 
 
 @dataclass
 class _RouteQueue:
-    """Track one executor's ready work and current admission constraint."""
+    """Each ready task belongs to one priority bucket and one group queue."""
 
-    ready: list[_Entry] = field(default_factory=list)
-    groups: dict[str, list[_Entry]] = field(default_factory=dict)
+    ready: dict[int, OrderedDict[_Group | None, deque[str]]] = field(
+        default_factory=lambda: defaultdict(OrderedDict)
+    )
     active: _Group | None = None
     running: int = 0
 
-    def push(self, entry: _Entry, group: _Group | None) -> None:
-        heapq.heappush(self.ready, entry)
-        if group is not None:
-            # Find equally prioritized members without scanning the entire queue.
-            heapq.heappush(self.groups.setdefault(group[0], []), entry)
+    def push(self, priority: int, group: _Group | None, node: str) -> None:
+        bucket = self.ready[priority]
+        if group not in bucket:
+            bucket[group] = deque()
+        bucket[group].append(node)
+
+    def priority(self) -> int | None:
+        """Only consider the highest ready priority, even while draining."""
+        if not self.ready:
+            return None
+        priority = max(self.ready)
+        if self.running and self.active not in self.ready[priority]:
+            return None
+        if self.active is not None and self.running >= self.active[1]:
+            return None
+        return priority
+
+    def pop(self, priority: int) -> str:
+        bucket = self.ready[priority]
+        group = self.active if self.running else next(iter(bucket))
+        node = bucket[group].popleft()
+        if not bucket[group]:
+            del bucket[group]
+        if not bucket:
+            del self.ready[priority]
+        self.start(group)
+        return node
 
     def start(self, group: _Group | None) -> None:
         self.active = group
@@ -87,8 +110,14 @@ class SimpleScheduler:
     )
 
     def __post_init__(self) -> None:
+        # Restore claims before queueing anything so a DAG rebuild never
+        # queues completed or in-flight tasks.
+        self.dag.remove_nodes_from(self._nodes_done)
         for node, degree in self.dag.in_degree():
-            if not degree:
+            if node in self._nodes_processing:
+                route, group = self._placement(node)
+                self._routes[route].start(group)
+            elif not degree:
                 self._enqueue(node)
 
     def _placement(self, node: str) -> tuple[str, _Group | None]:
@@ -97,46 +126,15 @@ class SimpleScheduler:
 
     def _enqueue(self, node: str) -> None:
         route, group = self._placement(node)
-        self._routes[route].push((-self.priorities.get(node, 0), node), group)
-
-    def _peek(self, heap: list[_Entry]) -> _Entry | None:
-        # A claim invalidates both heap entries. Rebuilds can also enqueue
-        # running or completed work. Discard these entries lazily.
-        while heap:
-            node = heap[0][1]
-            if node in self.dag.nodes and node not in self._nodes_processing:
-                return heap[0]
-            heapq.heappop(heap)
-        return None
-
-    def _candidate(self, queue: _RouteQueue) -> _Entry | None:
-        head = self._peek(queue.ready)
-        if head is None or not queue.running:
-            return head
-        if queue.active is None:
-            # Drain ordinary work once an exclusive task reaches the front.
-            return head if self._placement(head[1])[1] is None else None
-        name, limit = queue.active
-        if queue.running >= limit:
-            return None
-        member = self._peek(queue.groups.get(name, []))
-        # Prefer the active group on ties, but never backfill past a
-        # higher-priority incompatible task.
-        return member if member and member[0] == head[0] else None
-
-    def _claim(self, node: str) -> None:
-        route, group = self._placement(node)
-        self._routes[route].start(group)
-        self._nodes_processing.add(node)
+        self._routes[route].push(self.priorities.get(node, 0), group, node)
 
     @classmethod
-    def from_dag(cls, dag: DAG) -> SimpleScheduler:
-        """Instantiate from a DAG."""
+    def from_dag(
+        cls, dag: DAG, *, previous: SimpleScheduler | None = None
+    ) -> SimpleScheduler:
+        """Instantiate from a DAG, retaining execution state during rebuilds."""
         cls.check_dag(dag)
-
         tasks = [node for node in dag.nodes.values() if isinstance(node, PTask)]
-        priorities = _extract_priorities_from_tasks(tasks)
-
         task_dag = DAG()
         for task in tasks:
             task_dag.add_node(task.signature, task)
@@ -144,7 +142,12 @@ class SimpleScheduler:
             for producer in immediate_task_predecessors(task.signature, dag):
                 task_dag.add_edge(producer, task.signature)
 
-        return cls(dag=task_dag, priorities=priorities)
+        return cls(
+            dag=task_dag,
+            priorities=_extract_priorities_from_tasks(tasks),
+            _nodes_processing=previous._nodes_processing.copy() if previous else set(),
+            _nodes_done=previous._nodes_done.copy() if previous else set(),
+        )
 
     @staticmethod
     def check_dag(dag: DAG) -> None:
@@ -188,19 +191,21 @@ class SimpleScheduler:
             }
         )
         while True:
-            candidate = min(
+            candidate = max(
                 (
-                    (entry, name)
+                    (priority, name)
                     for name, queue in self._routes.items()
                     if (remaining is None or remaining[name] != 0)
-                    and (entry := self._candidate(queue)) is not None
+                    and (priority := queue.priority()) is not None
                 ),
+                key=lambda item: item[0],
                 default=None,
             )
             if candidate is None:
                 return
-            (_, node), route = candidate
-            self._claim(node)
+            priority, route = candidate
+            node = self._routes[route].pop(priority)
+            self._nodes_processing.add(node)
             yield node
 
             # Inline completion, skipping and submission failures call done()
@@ -232,29 +237,18 @@ class SimpleScheduler:
         for child in affected:
             if (
                 child in self.dag.nodes
+                and child not in self._nodes_processing
                 and next(self.dag.predecessors(child), None) is None
             ):
                 self._enqueue(child)
 
     def rebuild(self, dag: DAG) -> SimpleScheduler:
         """Rebuild the scheduler from an updated DAG while preserving state."""
-        new_scheduler = type(self).from_dag(dag)
-        new_scheduler.done(*self._nodes_done)
-        for node in self._nodes_processing:
-            new_scheduler._claim(node)
-        return new_scheduler
+        return type(self).from_dag(dag, previous=self)
 
 
 def _extract_priorities_from_tasks(tasks: list[PTask]) -> dict[str, int]:
-    """Extract priorities from tasks.
-
-    Priorities are set via the [`pytask.mark.try_first`][] and
-    [`pytask.mark.try_last`][] markers. We recode these markers to numeric values to
-    sort all available by priorities. ``try_first`` is assigned the highest value such
-    that it has the rightmost position in the list. Then, we can simply call `list.pop`
-    on the list which is far more efficient than ``list.pop(0)``.
-
-    """
+    """Assign one of three priorities from try_first and try_last markers."""
     priorities = {
         task.signature: {
             "try_first": has_mark(task, "try_first"),
