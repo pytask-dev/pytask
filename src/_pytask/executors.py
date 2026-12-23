@@ -23,7 +23,7 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True)
 class Resources:
-    """Worker slots. Only the total may be unknown."""
+    """Submission slots. None means unlimited and zero prevents admission."""
 
     n_workers: int | None
 
@@ -38,10 +38,8 @@ class Capacity:
     def __post_init__(self) -> None:
         available = self.available.n_workers
         total = self.total.n_workers
-        if (
-            available is None
-            or available < 0
-            or (total is not None and available > total)
+        if (available is not None and available < 0) or (
+            total is not None and (available is None or available > total)
         ):
             msg = f"Invalid worker capacity: {available} available out of {total}."
             raise ValueError(msg)

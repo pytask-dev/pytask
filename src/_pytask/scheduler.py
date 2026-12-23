@@ -126,7 +126,11 @@ class SimpleScheduler:
         )
         while self._ready:
             route = min(
-                (key for key in self._ready if remaining is None or remaining[key]),
+                (
+                    key
+                    for key in self._ready
+                    if remaining is None or remaining[key] != 0
+                ),
                 key=lambda key: self._ready[key][0],
                 default=None,
             )
@@ -146,8 +150,8 @@ class SimpleScheduler:
             # before resumption. Only outstanding work consumes a slot.
             if remaining is not None and node in self._nodes_processing:
                 count = remaining[route]
-                assert count is not None
-                remaining[route] = count - 1
+                if count is not None:
+                    remaining[route] = count - 1
 
     def is_active(self) -> bool:
         """Indicate whether there are still tasks left."""
