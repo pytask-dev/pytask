@@ -7,6 +7,40 @@ import pytest
 
 from _pytask.execution import ExecutionLoop
 from pytask import TaskResult
+from pytask import TaskWithoutPath
+from pytask import TaskWorker
+
+
+@pytest.mark.parametrize("source", ["future", "shared", "process"])
+@pytest.mark.parametrize("error", [KeyboardInterrupt, ValueError])
+def test_interrupt_policy_before_report_hooks(source, error):
+    def fail():
+        raise error
+
+    session = Mock(should_stop=False, execution_reports=[], warnings=[])
+    loop = ExecutionLoop(session)
+    task = TaskWithoutPath(name="fail", function=fail)
+    future = Future()
+    if source == "future":
+        future.set_exception(error())
+    else:
+        result = TaskWorker(shared_memory=source == "shared").run(task)
+        result.stdout = "before failure"
+        future.set_result(result)
+
+    def check_report(session, report):
+        interrupt = error is KeyboardInterrupt
+        assert session.should_stop is interrupt
+        assert report.exc_info[0] is error
+        assert (report.exc_info[2] is None) is interrupt
+        if source != "future":
+            assert report.sections == [("call", "stdout", "before failure")]
+
+    session.hook.pytask_execute_task_process_report.side_effect = check_report
+    loop.pending[future] = task
+    loop._finish(future)
+    assert len(session.execution_reports) == 1
+    session.scheduler.done.assert_called_once_with(task.signature)
 
 
 def test_cancel_every_route_before_draining_and_report_late_result():
