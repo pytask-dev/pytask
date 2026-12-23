@@ -62,5 +62,9 @@ the active group. Higher-priority work, such as a task marked `@mark.try_first`,
 stop the group from admitting new members. Running tasks finish normally. Members still
 waiting for dependencies do not reserve workers.
 
+Pytask makes no further ordering guarantees for ties. If one task must finish before
+another starts, express that dependency through inputs and products or use
+`@task(after=...)`.
+
 The limit controls how many tasks pytask submits at once. It cannot increase the
 executor's capacity or enforce a memory limit inside a task.
