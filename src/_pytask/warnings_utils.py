@@ -5,6 +5,7 @@ from __future__ import annotations
 import functools
 import importlib
 import re
+import sys
 import textwrap
 import warnings
 from contextlib import contextmanager
@@ -170,6 +171,50 @@ def catch_configured_warnings(
 
 
 @contextmanager
+def capture_task_warnings(
+    task: PTask,
+    filters: tuple[str, ...],
+    reports: list[WarningReport],
+    *,
+    exclusive_process: bool,
+) -> Generator[None, None, None]:
+    """Keep process-global warning state untouched during concurrent calls."""
+    marks = get_marks(task, "filterwarnings")
+    if not exclusive_process and not context_aware_warnings():
+        if marks:
+            msg = (
+                f"Task {task.name!r} uses filterwarnings in a shared process. "
+                "Choose a process executor or start Python 3.14+ with "
+                "-X context_aware_warnings=1."
+            )
+            raise ValueError(msg)
+        yield
+        return
+
+    with catch_configured_warnings({"filterwarnings": filters}, record=True) as log:
+        assert log is not None
+        for mark in marks:
+            for arg in mark.args:
+                warnings.filterwarnings(*parse_warning_filter(arg, escape=False))
+        try:
+            yield
+        finally:
+            reports.extend(
+                WarningReport(
+                    message=warning_record_to_str(record),
+                    fs_location=(record.filename, record.lineno),
+                    id_=getattr(task, "display_name", task.name),
+                )
+                for record in log
+            )
+
+
+def context_aware_warnings() -> bool:
+    """Check the interpreter flag in the process executing the task."""
+    return bool(getattr(sys.flags, "context_aware_warnings", False))
+
+
+@contextmanager
 def catch_warnings_for_item(
     session: Session,
     task: PTask | None = None,
@@ -180,6 +225,16 @@ def catch_warnings_for_item(
     ``item`` can be None if we are not in the context of an item execution.
 
     """
+    if task is not None and session.config.get("_shared_capture"):
+        # Inline generators can overlap pool workers in the same process.
+        with capture_task_warnings(
+            task,
+            tuple(session.config["filterwarnings"]),
+            session.warnings,
+            exclusive_process=False,
+        ):
+            yield
+        return
     with catch_configured_warnings(session.config, record=True) as log:
         assert log is not None
 
