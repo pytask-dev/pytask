@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import heapq
+from collections import defaultdict
 from collections.abc import Mapping
 from dataclasses import dataclass
 from dataclasses import field
@@ -43,6 +44,35 @@ class PScheduler(Protocol):
         """Rebuild the scheduler from an updated DAG while preserving state."""
 
 
+_Entry = tuple[int, str]
+_Group = tuple[str, int]
+
+
+@dataclass
+class _RouteQueue:
+    """Track one executor's ready work and current admission constraint."""
+
+    ready: list[_Entry] = field(default_factory=list)
+    groups: dict[str, list[_Entry]] = field(default_factory=dict)
+    active: _Group | None = None
+    running: int = 0
+
+    def push(self, entry: _Entry, group: _Group | None) -> None:
+        heapq.heappush(self.ready, entry)
+        if group is not None:
+            # Find equally prioritized members without scanning the entire queue.
+            heapq.heappush(self.groups.setdefault(group[0], []), entry)
+
+    def start(self, group: _Group | None) -> None:
+        self.active = group
+        self.running += 1
+
+    def finish(self) -> None:
+        self.running -= 1
+        if not self.running:
+            self.active = None
+
+
 @dataclass
 class SimpleScheduler:
     """The default scheduler based on topological sorting."""
@@ -52,19 +82,52 @@ class SimpleScheduler:
     _nodes_processing: set[str] = field(default_factory=set)
     _nodes_done: set[str] = field(default_factory=set)
 
-    _ready: dict[str, list[tuple[int, str]]] = field(init=False, default_factory=dict)
+    _routes: dict[str, _RouteQueue] = field(
+        init=False, default_factory=lambda: defaultdict(_RouteQueue)
+    )
 
     def __post_init__(self) -> None:
         for node, degree in self.dag.in_degree():
             if not degree:
                 self._enqueue(node)
 
+    def _placement(self, node: str) -> tuple[str, _Group | None]:
+        attrs = getattr(self.dag.nodes[node], "attributes", {})
+        return attrs.get("_executor", "default"), attrs.get("_exclusive_group")
+
     def _enqueue(self, node: str) -> None:
-        task = self.dag.nodes[node]
-        route = getattr(task, "attributes", {}).get("_executor", "default")
-        heapq.heappush(
-            self._ready.setdefault(route, []), (-self.priorities.get(node, 0), node)
-        )
+        route, group = self._placement(node)
+        self._routes[route].push((-self.priorities.get(node, 0), node), group)
+
+    def _peek(self, heap: list[_Entry]) -> _Entry | None:
+        # A claim invalidates both heap entries. Rebuilds can also enqueue
+        # running or completed work. Discard these entries lazily.
+        while heap:
+            node = heap[0][1]
+            if node in self.dag.nodes and node not in self._nodes_processing:
+                return heap[0]
+            heapq.heappop(heap)
+        return None
+
+    def _candidate(self, queue: _RouteQueue) -> _Entry | None:
+        head = self._peek(queue.ready)
+        if head is None or not queue.running:
+            return head
+        if queue.active is None:
+            # Drain ordinary work once an exclusive task reaches the front.
+            return head if self._placement(head[1])[1] is None else None
+        name, limit = queue.active
+        if queue.running >= limit:
+            return None
+        member = self._peek(queue.groups.get(name, []))
+        # Prefer the active group on ties, but never backfill past a
+        # higher-priority incompatible task.
+        return member if member and member[0] == head[0] else None
+
+    def _claim(self, node: str) -> None:
+        route, group = self._placement(node)
+        self._routes[route].start(group)
+        self._nodes_processing.add(node)
 
     @classmethod
     def from_dag(cls, dag: DAG) -> SimpleScheduler:
@@ -124,26 +187,20 @@ class SimpleScheduler:
                 for name, capacity in capacities.items()
             }
         )
-        while self._ready:
-            route = min(
+        while True:
+            candidate = min(
                 (
-                    key
-                    for key in self._ready
-                    if remaining is None or remaining[key] != 0
+                    (entry, name)
+                    for name, queue in self._routes.items()
+                    if (remaining is None or remaining[name] != 0)
+                    and (entry := self._candidate(queue)) is not None
                 ),
-                key=lambda key: self._ready[key][0],
                 default=None,
             )
-            if route is None:
+            if candidate is None:
                 return
-            queue = self._ready[route]
-            _, node = heapq.heappop(queue)
-            if not queue:
-                del self._ready[route]
-            # Rebuilding can queue tasks already dispatched or completed.
-            if node not in self.dag.nodes or node in self._nodes_processing:
-                continue
-            self._nodes_processing.add(node)
+            (_, node), route = candidate
+            self._claim(node)
             yield node
 
             # Inline completion, skipping and submission failures call done()
@@ -165,7 +222,11 @@ class SimpleScheduler:
             if node in self.dag.nodes
             for child in self.dag.successors(node)
         }
-        self._nodes_processing.difference_update(nodes)
+        for node in nodes:
+            if node in self._nodes_processing:
+                route, _ = self._placement(node)
+                self._routes[route].finish()
+                self._nodes_processing.remove(node)
         self.dag.remove_nodes_from(nodes)
         self._nodes_done.update(nodes)
         for child in affected:
@@ -179,7 +240,8 @@ class SimpleScheduler:
         """Rebuild the scheduler from an updated DAG while preserving state."""
         new_scheduler = type(self).from_dag(dag)
         new_scheduler.done(*self._nodes_done)
-        new_scheduler._nodes_processing = self._nodes_processing.copy()
+        for node in self._nodes_processing:
+            new_scheduler._claim(node)
         return new_scheduler
 
 
