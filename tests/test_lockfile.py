@@ -349,3 +349,27 @@ def test_flush_writes_lockfile_and_deletes_journal(tmp_path):
     assert lockfile is not None
     entries = {entry.id: entry for entry in lockfile.task}
     assert entries["task"].state == session.tasks[0].state()
+
+
+def test_replacing_entry_drops_old_nodes_before_and_after_flush(tmp_path):
+    path = tmp_path / "pytask.lock"
+    state = lockfile_module.LockfileState.from_path(path, tmp_path)
+    old = lockfile_module._TaskEntry("a", "1", {"old": "x"}, {"out": "y"})
+    other = lockfile_module._TaskEntry("b", "1", {"keep": "z"})
+    state.set_task_entries([old, other])
+    state.flush()
+
+    new = lockfile_module._TaskEntry("a", "2", {"new": "w"})
+    state.set_task_entries([new])
+    assert state.get_node_state("a", "old") is None
+    assert state.get_node_state("a", "out") is None
+    assert state.get_node_state("a", "new") == "w"
+    state.flush()
+
+    recovered = lockfile_module.LockfileState.from_path(path, tmp_path)
+    assert recovered.get_task_entry("a") == new
+    assert recovered.get_node_state("b", "keep") == "z"
+    recovered.remove_task_entries({"a"})
+    assert recovered.get_node_state("a", "new") is None
+    recovered.flush()
+    assert lockfile_module.LockfileState.from_path(path, tmp_path).task_ids() == {"b"}

@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import os
 from dataclasses import dataclass
-from dataclasses import field
 from itertools import chain
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -199,23 +198,6 @@ def write_lockfile(path: Path, lockfile: _Lockfile) -> None:
     tmp.replace(path)
 
 
-def _apply_journal(lockfile: _Lockfile, entries: list[_JournalEntry]) -> _Lockfile:
-    if not entries:
-        return lockfile
-    task_index = {task.id: task for task in lockfile.task}
-    for entry in entries:
-        task_index[entry.id] = _TaskEntry(
-            id=entry.id,
-            state=entry.state,
-            depends_on=entry.depends_on,
-            produces=entry.produces,
-        )
-    return _Lockfile(
-        lock_version=CURRENT_LOCKFILE_VERSION,
-        task=list(task_index.values()),
-    )
-
-
 def _build_task_entry(session: Session, task: PTask, root: Path) -> _TaskEntry | None:
     task_state = task.state()
     if task_state is None:
@@ -313,68 +295,42 @@ class LockfileState:
     path: Path
     root: Path
     use_lockfile_for_skip: bool
-    lockfile: _Lockfile
-    _task_index: dict[str, _TaskEntry] = field(init=False, default_factory=dict)
-    _node_index: dict[str, dict[str, str]] = field(init=False, default_factory=dict)
-    _dirty: bool = field(init=False, default=False)
-
-    def __post_init__(self) -> None:
-        self._rebuild_indexes()
+    _task_index: dict[str, _TaskEntry]
+    _dirty: bool = False
 
     @classmethod
     def from_path(cls, path: Path, root: Path) -> LockfileState:
         existing = read_lockfile(path)
-        journal = _journal(path)
-        journal_entries = _read_journal_entries(journal)
-        if existing is None:
-            lockfile = _Lockfile(
-                lock_version=CURRENT_LOCKFILE_VERSION,
-                task=[],
+        index = {entry.id: entry for entry in existing.task} if existing else {}
+        entries = _read_journal_entries(_journal(path))
+        for entry in entries:
+            index[entry.id] = _TaskEntry(
+                id=entry.id,
+                state=entry.state,
+                depends_on=entry.depends_on,
+                produces=entry.produces,
             )
-            lockfile = _apply_journal(lockfile, journal_entries)
-            state = cls(
-                path=path,
-                root=root,
-                use_lockfile_for_skip=bool(journal_entries),
-                lockfile=lockfile,
-            )
-            if journal_entries:
-                state._dirty = True
-            return state
-        lockfile = _apply_journal(existing, journal_entries)
-        state = cls(
+        return cls(
             path=path,
             root=root,
-            use_lockfile_for_skip=True,
-            lockfile=lockfile,
+            use_lockfile_for_skip=existing is not None or bool(entries),
+            _task_index=index,
+            _dirty=bool(entries),
         )
-        if journal_entries:
-            state._dirty = True
-        return state
-
-    def _rebuild_indexes(self) -> None:
-        self._task_index = {task.id: task for task in self.lockfile.task}
-        self._node_index = {}
-        for task in self.lockfile.task:
-            nodes = {**task.depends_on, **task.produces}
-            self._node_index[task.id] = nodes
 
     def get_task_entry(self, task_id: str) -> _TaskEntry | None:
         return self._task_index.get(task_id)
 
     def get_node_state(self, task_id: str, node_id: str) -> str | None:
-        return self._node_index.get(task_id, {}).get(node_id)
+        entry = self._task_index.get(task_id)
+        if entry is None:
+            return None
+        if node_id in entry.produces:
+            return entry.produces[node_id]
+        return entry.depends_on.get(node_id)
 
     def task_ids(self) -> set[str]:
         return set(self._task_index)
-
-    def _update_from_task_index(self) -> None:
-        self.lockfile = _Lockfile(
-            lock_version=CURRENT_LOCKFILE_VERSION,
-            task=list(self._task_index.values()),
-        )
-        self._rebuild_indexes()
-        self._dirty = True
 
     def update_task(self, session: Session, task: PTask) -> None:
         entry = _build_task_entry(session, task, self.root)
@@ -383,12 +339,6 @@ class LockfileState:
         existing = self._task_index.get(entry.id)
         if existing == entry:
             return
-        self._task_index[entry.id] = entry
-        self.lockfile = _Lockfile(
-            lock_version=CURRENT_LOCKFILE_VERSION,
-            task=list(self._task_index.values()),
-        )
-        self._rebuild_indexes()
         journal = _journal(self.path)
         journal.append(
             _JournalEntry(
@@ -399,6 +349,7 @@ class LockfileState:
                 produces=entry.produces,
             )
         )
+        self._task_index[entry.id] = entry
         self._dirty = True
 
     def set_task_entries(self, entries: list[_TaskEntry]) -> list[str]:
@@ -410,7 +361,7 @@ class LockfileState:
             self._task_index[entry.id] = entry
             changed.append(entry.id)
         if changed:
-            self._update_from_task_index()
+            self._dirty = True
         return changed
 
     def remove_task_entries(self, task_ids: set[str]) -> list[str]:
@@ -420,30 +371,17 @@ class LockfileState:
                 del self._task_index[task_id]
                 removed.append(task_id)
         if removed:
-            self._update_from_task_index()
+            self._dirty = True
         return removed
-
-    def rebuild_from_session(self, session: Session) -> None:
-        if session.dag is None:
-            return
-        tasks = []
-        for task in session.tasks:
-            entry = _build_task_entry(session, task, self.root)
-            if entry is not None:
-                tasks.append(entry)
-        self.lockfile = _Lockfile(
-            lock_version=CURRENT_LOCKFILE_VERSION,
-            task=tasks,
-        )
-        self._rebuild_indexes()
-        write_lockfile(self.path, self.lockfile)
-        _journal(self.path).delete()
-        self._dirty = False
 
     def flush(self) -> None:
         if not self._dirty:
             return
-        write_lockfile(self.path, self.lockfile)
+        lockfile = _Lockfile(
+            lock_version=CURRENT_LOCKFILE_VERSION,
+            task=list(self._task_index.values()),
+        )
+        write_lockfile(self.path, lockfile)
         _journal(self.path).delete()
         self._dirty = False
 
