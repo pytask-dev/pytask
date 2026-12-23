@@ -171,6 +171,10 @@ class ExecutionLoop:
             result = future.result()
             if result.duration is not None:
                 task.attributes["duration"] = result.duration
+            if result.logs:
+                self.session.config["pm"].get_plugin("loggingmanager").replay(
+                    task, "call", result.logs
+                )
             self.session.warnings.extend(result.warning_reports)
             if result.stdout:
                 task.report_sections.append(("call", "stdout", result.stdout))

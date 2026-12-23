@@ -20,12 +20,14 @@ from rich.text import Text
 import _pytask
 from _pytask import terminal
 from _pytask.capture_utils import ShowCapture
+from _pytask.config_utils import is_experimental_execution
 from _pytask.console import console
 from _pytask.outcomes import TaskOutcome
 from _pytask.pluginmanager import hookimpl
 from _pytask.reports import ExecutionReport
 from _pytask.shared import convert_to_enum
 from _pytask.traceback import Traceback
+from _pytask.worker_logging import capture_logs
 
 if TYPE_CHECKING:
     from collections.abc import Generator
@@ -418,6 +420,31 @@ class LoggingManager:
         self.report_handler = LogCaptureHandler()
         self.report_handler.setFormatter(formatter)
         self.log_file_handler = log_file_handler
+        self.experimental = False
+        self.report_handler.setLevel(
+            log_level if log_level is not None else logging.getLogger().level
+        )
+        self.handlers = [
+            h
+            for h in (self.report_handler, live_log_handler, log_file_handler)
+            if h is not None
+        ]
+        # NOTSET allows records through a destination without lowering the root.
+        self.worker_level = min(
+            (h.level for h in self.handlers if h.level != logging.NOTSET),
+            default=logging.getLogger().level,
+        )
+
+    def replay(self, task: PTask, when: str, records: list[dict[str, Any]]) -> None:
+        """Format records once on the coordinator using each destination's level."""
+        self.report_handler.reset()
+        for data in records:
+            record = logging.makeLogRecord(data)
+            for handler in self.handlers:
+                if record.levelno >= handler.level:
+                    handler.handle(record)
+        if log := self.report_handler.get_text():
+            task.report_sections.append((when, "log", log))
 
     @classmethod
     def from_config(cls, config: dict[str, Any]) -> LoggingManager:
@@ -443,7 +470,7 @@ class LoggingManager:
             log_file_level=log_file_level,
             log_file_mode=config["log_file_mode"],
         )
-        return cls(
+        manager = cls(
             formatter=logging.Formatter(
                 config["log_format"], datefmt=config["log_date_format"]
             ),
@@ -453,6 +480,8 @@ class LoggingManager:
             log_file_handler=log_file_handler,
             log_file_level=log_file_level if log_file_handler is not None else None,
         )
+        manager.experimental = is_experimental_execution(config)
+        return manager
 
     @contextlib.contextmanager
     def _catching_logs(self) -> Generator[None, None, None]:
@@ -495,6 +524,14 @@ class LoggingManager:
 
     @contextlib.contextmanager
     def _task_logging(self, when: str, task: PTask) -> Generator[None, None, None]:
+        if self.experimental:
+            records: list[dict[str, Any]] = []
+            try:
+                with capture_logs(records, self.worker_level):
+                    yield
+            finally:
+                self.replay(task, when, records)
+            return
         self.report_handler.reset()
         with self._catching_logs():
             try:

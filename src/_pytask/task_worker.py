@@ -18,6 +18,7 @@ from _pytask.task_result import TaskResult
 from _pytask.task_result import collect_task_products
 from _pytask.traceback import Traceback
 from _pytask.warnings_utils import capture_task_warnings
+from _pytask.worker_logging import capture_logs
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -57,6 +58,7 @@ class TaskWorker:
     capture: CaptureMethod = CaptureMethod.NO
     filterwarnings: tuple[str, ...] = ()
     disable_warnings: bool = False
+    log_level: int | None = None
 
     @contextmanager
     def _warnings(self, task: PTask, result: TaskResult) -> Generator[None, None, None]:
@@ -85,7 +87,7 @@ class TaskWorker:
         manager = manager or CaptureManager(
             self.capture, shared=not self.exclusive_process
         )
-        with manager.capture() as output:
+        with manager.capture() as output, capture_logs(result.logs, self.log_level):
             try:
                 start = time.perf_counter()
                 try:
