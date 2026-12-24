@@ -5,6 +5,11 @@ chronological order. Releases follow [semantic versioning](https://semver.org/) 
 releases are available on [PyPI](https://pypi.org/project/pytask) and
 [Anaconda.org](https://anaconda.org/conda-forge/pytask).
 
+## Unreleased (0.7.x)
+
+- Validate lockfile node IDs after task modification hooks complete during initial
+  collection and generated-task admission.
+
 ## 0.7.0 - 2026-11-22
 
 - [#1053](https://github.com/pytask-dev/pytask/pull/1053) supports rendering extracted

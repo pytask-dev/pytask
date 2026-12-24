@@ -680,6 +680,64 @@ def test_generated_task_identity_conflict_stops_before_dag_rebuild(
     assert len(session.dag.nodes) == 2
 
 
+def test_generated_tasks_validate_existing_tasks_after_hook_wrapper(
+    tmp_path, monkeypatch
+):
+    source = """
+    from dataclasses import dataclass, field
+    from pathlib import Path
+    from typing import Any
+    from pytask import task, mark
+
+    @dataclass
+    class CustomNode:
+        name: str
+        signature: str
+        attributes: dict[Any, Any] = field(default_factory=dict)
+        def state(self): return "state"
+        def load(self, is_product=False): return None
+        def save(self, value): pass
+
+    def task_existing(first=CustomNode("dup", "first")):
+        Path(__file__).with_name("existing-ran").touch()
+
+    @mark.try_first
+    @task(is_generator=True)
+    def task_generator():
+        @task
+        def task_generated():
+            Path(__file__).with_name("generated-ran").touch()
+    """
+    tmp_path.joinpath("task_module.py").write_text(textwrap.dedent(source))
+
+    class Plugin:
+        @hookimpl(wrapper=True)
+        def pytask_collect_modify_tasks(self, tasks):
+            result = yield
+            if any(task.base_name == "task_generated" for task in tasks):
+                existing = next(
+                    task for task in tasks if task.base_name == "task_existing"
+                )
+                first = existing.depends_on["first"]
+                existing.depends_on["second"] = type(first)("dup", "second")
+            return result
+
+    pm = get_plugin_manager()
+    pm.register(Plugin())
+    monkeypatch.setattr("_pytask.build.get_plugin_manager", lambda: pm)
+    session = build(paths=tmp_path, force=True)
+
+    assert session.exit_code == ExitCode.FAILED
+    assert session.should_stop
+    assert len(session.tasks) == 2
+    assert not tmp_path.joinpath("existing-ran").exists()
+    assert not tmp_path.joinpath("generated-ran").exists()
+    assert any(
+        report.exc_info and "Ambiguous lockfile ids" in str(report.exc_info[1])
+        for report in session.execution_reports
+    )
+
+
 def test_generator_failed_dag_rebuild_restores_execution_state(tmp_path, monkeypatch):
     source = """
     from pathlib import Path

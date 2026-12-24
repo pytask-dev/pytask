@@ -308,6 +308,12 @@ def _raise_error_if_lockfile_ids_are_ambiguous(tasks: list[PTask], root: Path) -
         raise ValueError(msg)
 
 
+def validate_lockfile_ids(session: Session, tasks: list[PTask]) -> None:
+    """Validate portable node IDs for commands that use collected lockfile state."""
+    if _should_validate_lockfile_ids(session.config.get("command")):
+        _raise_error_if_lockfile_ids_are_ambiguous(tasks, session.config["root"])
+
+
 @dataclass
 class LockfileState:
     path: Path
@@ -456,14 +462,6 @@ def pytask_post_parse(config: dict[str, Any]) -> None:
     path = config["root"] / "pytask.lock"
     config["lockfile_path"] = path
     config["lockfile_state"] = LockfileState.from_path(path, config["root"])
-
-
-@hookimpl(trylast=True)
-def pytask_collect_modify_tasks(session: Session, tasks: list[PTask]) -> None:
-    """Validate that lockfile ids are unambiguous for collected tasks."""
-    if not _should_validate_lockfile_ids(session.config.get("command")):
-        return
-    _raise_error_if_lockfile_ids_are_ambiguous(tasks, session.config["root"])
 
 
 @hookimpl
