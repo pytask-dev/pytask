@@ -7,10 +7,45 @@ releases are available on [PyPI](https://pypi.org/project/pytask) and
 
 ## Unreleased (0.7.x)
 
-- Reject ambiguous lockfile IDs discovered when provisional dependencies or products
-  resolve, before publishing the updated execution graph or recording task state.
-- Validate lockfile node IDs after task modification hooks complete during initial
-  collection and generated-task admission.
+- [#1121](https://github.com/pytask-dev/pytask/pull/1121) rejects ambiguous lockfile
+  IDs discovered when provisional dependencies or products resolve, before publishing
+  the updated execution graph or recording task state.
+- [#1120](https://github.com/pytask-dev/pytask/pull/1120) validates lockfile node IDs
+  after task modification hooks complete during initial collection and generated-task
+  admission.
+- [#1083](https://github.com/pytask-dev/pytask/pull/1083),
+  [#1084](https://github.com/pytask-dev/pytask/pull/1084), and
+  [#1094](https://github.com/pytask-dev/pytask/pull/1094) derive skip, failure, and
+  explain cascades from processed producer reports instead of adding internal markers
+  to descendant tasks. Execution backends must call
+  `pytask_execute_task_process_report` for each task before starting its dependents.
+  The internal `skip_ancestor_failed` and `skip_unchanged` markers are no longer
+  registered or used for cascade handling.
+- [#1067](https://github.com/pytask-dev/pytask/pull/1067) and
+  [#1068](https://github.com/pytask-dev/pytask/pull/1068) introduce compact output
+  and live task timers for interactive UTF-8 builds at default verbosity. Their final
+  task rows default to start order; use `--sort-table` to sort alphabetically.
+  Non-interactive output and other verbosity levels retain the existing layout.
+- [#1072](https://github.com/pytask-dev/pytask/pull/1072) ensures explicit command-line
+  options override values from the project configuration.
+- [#1086](https://github.com/pytask-dev/pytask/pull/1086) and
+  [#1087](https://github.com/pytask-dev/pytask/pull/1087) improve scheduling
+  performance by tracking direct producers and maintaining a queue of ready tasks.
+  Tasks with equal priority are now ordered by signature.
+- [#1088](https://github.com/pytask-dev/pytask/pull/1088) publishes rebuilt execution
+  graphs and schedulers together, restoring provisional inputs or products when a
+  rebuild fails.
+- [#1055](https://github.com/pytask-dev/pytask/pull/1055) adds
+  `pytask.Traceback.extract()` to extract a Rich trace using pytask's frame filtering
+  and locals settings.
+- [#1073](https://github.com/pytask-dev/pytask/pull/1073) restores Python snippets
+  across the documentation and checks snippet directives for formatting errors.
+- [#1082](https://github.com/pytask-dev/pytask/pull/1082) and
+  [#1089](https://github.com/pytask-dev/pytask/pull/1089) expand test coverage for
+  execution cascades, graph rebuilds, and scheduler state transitions.
+- [#1092](https://github.com/pytask-dev/pytask/pull/1092) and
+  [#1093](https://github.com/pytask-dev/pytask/pull/1093) streamline the CI test
+  matrix and aggregate its test results.
 
 ## 0.7.0 - 2026-11-22
 
