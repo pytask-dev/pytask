@@ -8,6 +8,7 @@ from typing import Any
 
 from _pytask.collect_utils import collect_dependency
 from _pytask.dag import create_dag_from_session
+from _pytask.lockfile import validate_lockfile_ids
 from _pytask.models import NodeInfo
 from _pytask.node_protocols import NodeTree
 from _pytask.node_protocols import PProvisionalNode
@@ -94,6 +95,7 @@ def collect_provisional_products(session: Session, task: PTask) -> None:
 
     if task.signature in TASKS_WITH_PROVISIONAL_NODES:
         try:
+            validate_lockfile_ids(session, [task])
             rebuild_execution_graph(session)
         except BaseException:
             task.produces = previous

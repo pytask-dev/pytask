@@ -7,6 +7,8 @@ releases are available on [PyPI](https://pypi.org/project/pytask) and
 
 ## Unreleased (0.7.x)
 
+- Reject ambiguous lockfile IDs discovered when provisional dependencies or products
+  resolve, before publishing the updated execution graph or recording task state.
 - Validate lockfile node IDs after task modification hooks complete during initial
   collection and generated-task admission.
 
