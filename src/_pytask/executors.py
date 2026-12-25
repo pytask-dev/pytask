@@ -11,14 +11,18 @@ from typing import Any
 from typing import Protocol
 
 from _pytask.config_utils import is_experimental_execution
-from _pytask.task_result import TaskResult
+from _pytask.debugging import debug_result
+from _pytask.debugging import trace_task
+from _pytask.mark_utils import get_marks
 from _pytask.task_worker import TaskWorker
+from _pytask.typing import is_task_generator
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
     from _pytask.node_protocols import PTask
     from _pytask.session import Session
+    from _pytask.task_result import TaskResult
 
 
 @dataclass(frozen=True)
@@ -45,6 +49,10 @@ class Capacity:
             raise ValueError(msg)
 
 
+COORDINATOR = "__pytask_coordinator__"
+SINGLE_SLOT = Capacity(Resources(1), Resources(1))
+
+
 class Executor(Protocol):
     """Experimental executor. Only the coordinator calls these methods.
 
@@ -66,35 +74,46 @@ class Executor(Protocol):
         """Wait for outstanding work to settle and release owned resources."""
 
 
+def _make_worker(
+    config: dict[str, Any], *, shared: bool, exclusive: bool
+) -> TaskWorker:
+    manager = config["pm"].get_plugin("loggingmanager") if "pm" in config else None
+    return TaskWorker(
+        log_level=manager.worker_level if manager else None,
+        shared_memory=shared,
+        exclusive_process=exclusive,
+        capture=config["capture"],
+        show_locals=config["show_locals"],
+        filterwarnings=tuple(config["filterwarnings"]),
+        disable_warnings=config["disable_warnings"],
+    )
+
+
 class SequentialExecutor:
-    """Run on the coordinator so capture, debugging and task hooks still apply."""
+    """Bind the session capture manager only on the coordinator."""
 
     def __init__(self, session: Session) -> None:
         self.session = session
+        config = session.config
+        worker = _make_worker(
+            config, shared=True, exclusive=not config.get("_shared_capture", False)
+        )
+        self.run = partial(
+            worker.run,
+            capture_manager=config["pm"].get_plugin("capturemanager"),
+        )
 
     def capacity(self) -> Capacity:
         """One task can run immediately."""
-        return Capacity(Resources(1), Resources(1))
+        return SINGLE_SLOT
 
     def submit(self, task: PTask) -> Future[TaskResult]:
         """Run synchronously and return an already settled future."""
         future: Future[TaskResult] = Future()
-        try:
-            self.session.hook.pytask_execute_task(session=self.session, task=task)
-        except Exception as error:  # noqa: BLE001
-            # Preserve the task's traceback without adding Future.result frames.
-            exc_info = (type(error), error, error.__traceback__)
-        else:
-            exc_info = None
-        future.set_result(
-            TaskResult(
-                carry_over_products=None,
-                warning_reports=[],
-                exc_info=exc_info,
-                stdout="",
-                stderr="",
-            )
-        )
+        with trace_task(self.session, task):
+            result = self.run(task)
+        debug_result(self.session, result)
+        future.set_result(result)
         return future
 
     def shutdown(self) -> None:
@@ -145,6 +164,9 @@ class ExecutorRegistry:
         if not isinstance(specs, dict):
             msg = "executors must be a table of named configurations."
             raise TypeError(msg)
+        if COORDINATOR in specs:
+            msg = f"Executor name {COORDINATOR!r} is reserved for task generators."
+            raise ValueError(msg)
         if not specs:
             specs = {"default": {"type": config.get("executor", "sequential")}}
         elif "default_executor" not in config:
@@ -190,19 +212,8 @@ class ExecutorRegistry:
                 raise ValueError(msg)
             if kind in self._environments:
                 shared, exclusive = self._environments[kind]
-                logging_manager = (
-                    config["pm"].get_plugin("loggingmanager")
-                    if "pm" in config
-                    else None
-                )
-                options["worker"] = TaskWorker(
-                    log_level=logging_manager.worker_level if logging_manager else None,
-                    shared_memory=shared,
-                    exclusive_process=exclusive,
-                    capture=config["capture"],
-                    show_locals=config["show_locals"],
-                    filterwarnings=tuple(config["filterwarnings"]),
-                    disable_warnings=config["disable_warnings"],
+                options["worker"] = _make_worker(
+                    config, shared=shared, exclusive=exclusive
                 )
                 if shared and not exclusive:
                     config["_shared_capture"] = True
@@ -217,6 +228,15 @@ def resolve_route(task: PTask, config: dict[str, Any]) -> None:
         if explicit is not None:
             msg = "Task routing requires experimental.execution-engine = true."
             raise ValueError(msg)
+        return
+    if is_task_generator(task):
+        if explicit is not None or get_marks(task, "exclusive_group"):
+            msg = (
+                f"Task generator {task.name!r} runs on the coordinator. "
+                "Set executor or exclusive_group on its generated tasks instead."
+            )
+            raise ValueError(msg)
+        task.attributes["_executor"] = COORDINATOR
         return
     name = explicit
     if name is None and inspect.iscoroutinefunction(task.function):

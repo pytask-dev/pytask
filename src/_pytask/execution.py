@@ -10,13 +10,15 @@ from contextlib import ExitStack
 from typing import TYPE_CHECKING
 
 from _pytask.execute import decide_task
+from _pytask.executors import COORDINATOR
+from _pytask.executors import SINGLE_SLOT
 from _pytask.executors import SequentialExecutor
 from _pytask.explain import TaskExplanation
 from _pytask.node_protocols import PTask
+from _pytask.provisional import run_generator
 from _pytask.reports import ExecutionReport
 from _pytask.task_result import apply_task_products
 from _pytask.traceback import remove_traceback_from_exc_info
-from _pytask.typing import is_task_generator
 from _pytask.warnings_utils import catch_configured_warnings
 from _pytask.warnings_utils import context_aware_warnings
 
@@ -82,6 +84,8 @@ class ExecutionLoop:
             capacities = {
                 name: executor.capacity() for name, executor in self.executors.items()
             }
+            # Generators finish inline, independently of executor availability.
+            capacities[COORDINATOR] = SINGLE_SLOT
             for signature in scheduler.get_ready(capacities):
                 task = self.session.dag.nodes[signature]
                 assert isinstance(task, PTask)
@@ -149,13 +153,13 @@ class ExecutionLoop:
         session.hook.pytask_execute_task_log_start(session=session, task=task)
         try:
             decide_task(session, task)
-            if is_task_generator(task):
-                executor = SequentialExecutor(session)
-            else:
-                executor = self.executors[task.attributes["_executor"]]
             session.hook.pytask_execute_task_setup(session=session, task=task)
             start = time.perf_counter()
-            future = executor.submit(task)
+            route = task.attributes["_executor"]
+            if route == COORDINATOR:
+                future = run_generator(session, task, SequentialExecutor(session))
+            else:
+                future = self.executors[route].submit(task)
         except BaseException:  # noqa: BLE001
             self._record(ExecutionReport.from_task_and_exception(task, sys.exc_info()))
         else:

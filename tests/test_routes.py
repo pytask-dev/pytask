@@ -5,6 +5,8 @@ from concurrent.futures import wait
 
 import pytest
 
+from _pytask import execution
+from _pytask.executors import COORDINATOR
 from pytask import Capacity
 from pytask import ExecutorRegistry
 from pytask import ExitCode
@@ -35,6 +37,18 @@ def test_binding_keeps_instances_independent():
 def test_bad_configuration(tmp_path, options):
     session = build(paths=tmp_path, experimental=OPT_IN, **options)
     assert session.exit_code == ExitCode.CONFIGURATION_FAILED
+
+
+def test_coordinator_route_is_reserved():
+    registry = ExecutorRegistry()
+    registry.register("threads", lambda _session: None)
+    with pytest.raises(ValueError, match="reserved for task generators"):
+        registry.bind(
+            {
+                "_named_executors": {COORDINATOR: {"type": "threads"}},
+                "default_executor": COORDINATOR,
+            }
+        )
 
 
 def test_unknown_route(tmp_path):
@@ -75,6 +89,14 @@ def task_waiting(): pass
     events = []
     first = Future()
     snapshots = []
+
+    run_generator = execution.run_generator
+
+    def track_generator(session, task, executor):
+        events.append(task.base_name)
+        return run_generator(session, task, executor)
+
+    monkeypatch.setattr(execution, "run_generator", track_generator)
 
     def wait_for_completed(futures, **kwargs):
         # Only task_other releases task_first. Waiting before dispatching it
@@ -118,7 +140,7 @@ def task_waiting(): pass
     session = build(
         paths=tmp_path,
         experimental=OPT_IN,
-        default_executor="b",
+        default_executor="a" if generate else "b",
         executors={
             name: {"type": "fake", "label": name} for name in ("a", "b", "unused")
         },
@@ -130,9 +152,29 @@ def task_waiting(): pass
         "b",
         "unused",
         "task_first",
+        *(["task_generate"] if generate else []),
         "task_other",
         "task_waiting",
         "shutdown unused",
         "shutdown b",
         "shutdown a",
     ]
+
+
+@pytest.mark.parametrize(
+    "decorators",
+    [
+        '@task(is_generator=True, executor="default")',
+        '@mark.exclusive_group("fit")\n@task(is_generator=True)',
+    ],
+)
+def test_generator_rejects_executor_constraints(tmp_path, decorators):
+    (tmp_path / "task_example.py").write_text(
+        f"from pytask import task, mark\n{decorators}\ndef task_generate(): pass"
+    )
+    session = build(paths=tmp_path, experimental=OPT_IN)
+    assert session.exit_code == ExitCode.COLLECTION_FAILED
+    assert any(
+        report.exc_info and "runs on the coordinator" in str(report.exc_info[1])
+        for report in session.collection_reports
+    )

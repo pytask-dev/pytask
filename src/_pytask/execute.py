@@ -24,8 +24,6 @@ from _pytask.dag_utils import node_and_neighbors
 from _pytask.exceptions import ExecutionError
 from _pytask.exceptions import NodeNotFoundError
 from _pytask.execute_utils import execute_task
-from _pytask.execute_utils import invoke_task
-from _pytask.execute_utils import load_task_arguments
 from _pytask.execute_utils import save_return_products
 from _pytask.explain import ChangeReason
 from _pytask.explain import NodeType
@@ -302,10 +300,7 @@ def pytask_execute_task(session: Session, task: PTask) -> bool:
     if session.config["dry_run"] or session.config["explain"]:
         raise WouldBeExecuted
 
-    if is_experimental_execution(session.config):
-        out = invoke_task(task, load_task_arguments(task))
-    else:
-        out = execute_task(task)
+    out = execute_task(task)
 
     save_return_products(task, out)
 
