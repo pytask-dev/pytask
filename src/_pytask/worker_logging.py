@@ -7,26 +7,61 @@ from contextlib import contextmanager
 from contextlib import suppress
 from contextvars import ContextVar
 from copy import copy
+from datetime import date
+from datetime import datetime
+from datetime import timezone
+from decimal import Decimal
 from logging.handlers import QueueHandler
+from pathlib import Path
 from queue import SimpleQueue
 from threading import RLock
 from typing import TYPE_CHECKING
 from typing import Any
+from typing import Protocol
+from typing import TypeAlias
 
 if TYPE_CHECKING:
     from collections.abc import Generator
 
-_target: ContextVar[list[dict[str, Any]] | None] = ContextVar(
-    "pytask_logs", default=None
-)
+PathType = type(Path())
+WorkerLog: TypeAlias = logging.LogRecord | dict[str, Any]
+
+
+class LogSink(Protocol):
+    def emit(self, record: logging.LogRecord) -> None: ...
+
+
+_target: ContextVar[LogSink | None] = ContextVar("pytask_logs", default=None)
 
 
 def _portable(value: Any) -> Any:
-    if type(value) in (str, int, float, bool, type(None)):
+    if type(value) in (str, int, float, bool, type(None), Decimal, date, PathType):
+        return value
+    if type(value) is datetime and type(value.tzinfo) in (type(None), timezone):
         return value
     with suppress(Exception):
         return str(value)
     return f"<{type(value).__name__}>"
+
+
+class LocalLogSink:
+    def __init__(self, records: list[WorkerLog]) -> None:
+        self.records = records
+
+    def emit(self, record: logging.LogRecord) -> None:
+        snapshot = copy(record)
+        snapshot.msg = record.getMessage()
+        snapshot.args = None
+        self.records.append(snapshot)
+
+
+class BufferedLogSink:
+    def __init__(self, records: list[WorkerLog]) -> None:
+        self.records = records
+
+    def emit(self, record: logging.LogRecord) -> None:
+        prepared = _router.prepare(copy(record))
+        self.records.append({k: _portable(v) for k, v in vars(prepared).items()})
 
 
 class _Router(QueueHandler):
@@ -34,10 +69,10 @@ class _Router(QueueHandler):
         target = _target.get()
         if target is not None:
             try:
-                prepared = self.prepare(copy(record))
-                target.append({k: _portable(v) for k, v in vars(prepared).items()})
+                target.emit(record)
             except Exception:  # noqa: BLE001
-                self.handleError(record)
+                with suppress(Exception):
+                    self.handleError(record)
 
     def __init__(self) -> None:
         super().__init__(SimpleQueue())
@@ -70,14 +105,16 @@ _router = _Router()
 
 @contextmanager
 def capture_logs(
-    records: list[dict[str, Any]], level: int | None
+    records: list[WorkerLog], level: int | None, *, local: bool = False
 ) -> Generator[None, None, None]:
     """Collect transferable records without serializing coordinator handlers."""
     if level is None:
         yield
         return
     with _router.active(level):
-        token = _target.set(records)
+        token = _target.set(
+            LocalLogSink(records) if local else BufferedLogSink(records)
+        )
         try:
             yield
         finally:
