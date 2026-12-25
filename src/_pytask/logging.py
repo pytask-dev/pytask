@@ -446,6 +446,12 @@ class LoggingManager:
             default=logging.getLogger().level,
         )
 
+    def emit(self, record: logging.LogRecord) -> None:
+        """Publish session logs without attaching them to a task report."""
+        for handler in (self.live_log_handler, self.log_file_handler):
+            if handler is not None:
+                _deliver(handler, record)
+
     def replay(self, task: PTask, when: str, records: list[WorkerLog]) -> None:
         """Format records once on the coordinator using each destination's level."""
         self.report_handler.reset()

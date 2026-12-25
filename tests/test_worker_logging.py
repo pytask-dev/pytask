@@ -3,12 +3,14 @@ import pickle
 from concurrent.futures import ThreadPoolExecutor
 from decimal import Decimal
 from threading import Barrier
+from unittest.mock import Mock
 from unittest.mock import call
 from unittest.mock import patch
 
 import pytest
 
 from _pytask.worker_logging import capture_logs
+from _pytask.worker_logging import session_logs
 
 
 def test_concurrent_logging():
@@ -64,3 +66,16 @@ def test_numeric_logging_extra(local):
         payload = pickle.loads(pickle.dumps(record))  # noqa: S301
         record = logging.makeLogRecord(payload)
     assert logging.Formatter("%(price).2f %(message)s").format(record) == "1.23 price"
+
+
+@pytest.mark.parametrize("exclusive", [True, False])
+def test_unattributed_log_routing(exclusive):
+    records = []
+    session = Mock()
+    with session_logs(session), ThreadPoolExecutor(1) as pool:
+        # Start the thread outside the context even on free-threaded Python.
+        pool.submit(int).result()
+        with capture_logs(records, logging.WARNING, exclusive=exclusive):
+            pool.submit(logging.warning, "child").result()
+        assert len(records) == int(exclusive)
+        assert session.emit.call_count == int(not exclusive)
