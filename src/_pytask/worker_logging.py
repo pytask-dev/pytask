@@ -54,6 +54,8 @@ class LocalLogSink:
         snapshot.msg = record.getMessage()
         snapshot.args = None
         self.records.append(snapshot)
+        if _router.session is not None and _router.owner == os.getpid():
+            _router.session.emit(snapshot)
 
 
 class BufferedLogSink:
