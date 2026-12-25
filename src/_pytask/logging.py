@@ -386,6 +386,16 @@ class LiveLogHandler(logging.Handler):
                 live_manager.resume()
 
 
+def _deliver(handler: logging.Handler, record: logging.LogRecord) -> None:
+    """Keep a broken destination from suppressing other logs or task outcomes."""
+    try:
+        if record.levelno >= handler.level:
+            handler.handle(record)
+    except Exception:  # noqa: BLE001
+        with contextlib.suppress(Exception):
+            handler.handleError(record)
+
+
 class LoggingManager:
     """Capture task logs for reports and optional log files.
 
@@ -439,10 +449,19 @@ class LoggingManager:
         """Format records once on the coordinator using each destination's level."""
         self.report_handler.reset()
         for data in records:
-            record = logging.makeLogRecord(data)
+            try:
+                record = logging.makeLogRecord(data)
+            except Exception as error:  # noqa: BLE001
+                task.report_sections.append(
+                    (
+                        when,
+                        "log",
+                        f"Log record creation failed ({type(error).__name__})",
+                    )
+                )
+                continue
             for handler in self.handlers:
-                if record.levelno >= handler.level:
-                    handler.handle(record)
+                _deliver(handler, record)
         if log := self.report_handler.get_text():
             task.report_sections.append((when, "log", log))
 
