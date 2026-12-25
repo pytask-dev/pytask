@@ -19,47 +19,11 @@ from _pytask.dag_graph import find_cycle
 from _pytask.dag_utils import immediate_task_predecessors
 from _pytask.mark_utils import has_mark
 from _pytask.node_protocols import PTask
-from _pytask.typing import is_task_generator
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
     from _pytask.executors import Capacity
-
-
-class LateDependencyError(ValueError):
-    """An unfinished producer was discovered after dispatching its consumer."""
-
-
-def _check_dispatched_tasks(dag: DAG, running: set[str], done: set[str]) -> None:
-    """Every dispatched consumer must already have all its producers behind it."""
-    for consumer in dag.nodes:
-        if consumer not in running and consumer not in done:
-            continue
-        for producer in immediate_task_predecessors(consumer, dag):
-            if producer in done:
-                continue
-            dependency = _connecting_dependency(dag, consumer, producer)
-            status = "finished" if consumer in done else "been dispatched"
-            msg = (
-                f"Task {dag.nodes[consumer].name!r} has already {status}, but "
-                f"its dependency {dependency!r} requires unfinished task "
-                f"{dag.nodes[producer].name!r}."
-            )
-            raise LateDependencyError(msg)
-
-
-def _connecting_dependency(dag: DAG, consumer: str, producer: str) -> str:
-    """Identify the input on the consumer side, including wrapped Python nodes."""
-    for key in dag.predecessors(consumer):
-        if key == producer:
-            return f"after={dag.nodes[producer].name}"
-        node = dag.nodes[key]
-        if isinstance(node, PTask):
-            continue
-        if producer in immediate_task_predecessors(key, dag):
-            return node.name
-    raise AssertionError
 
 
 class PScheduler(Protocol):
@@ -70,6 +34,9 @@ class PScheduler(Protocol):
 
     @overload
     def get_ready(self, capacities: Mapping[str, Capacity], /) -> Iterator[str]: ...
+
+    def is_running(self, signature: str) -> bool:
+        """Return whether a task has been dispatched and has no result yet."""
 
     def is_active(self) -> bool:
         """Indicate whether there are still tasks left."""
@@ -111,12 +78,9 @@ class _RouteQueue:
             return None
         return priority
 
-    def next_group(self, priority: int) -> _Group | None:
-        return self.active if self.running else next(iter(self.ready[priority]))
-
     def pop(self, priority: int) -> str:
         bucket = self.ready[priority]
-        group = self.next_group(priority)
+        group = self.active if self.running else next(iter(bucket))
         node = bucket[group].popleft()
         if not bucket[group]:
             del bucket[group]
@@ -229,7 +193,6 @@ class SimpleScheduler:
                 for name, capacity in capacities.items()
             }
         )
-        claimed = False
         while True:
             candidate = max(
                 (
@@ -244,30 +207,19 @@ class SimpleScheduler:
             if candidate is None:
                 return
             priority, route = candidate
-            queue = self._routes[route]
-            generator = False
-            if remaining is None:
-                # A legacy batch cannot be invalidated once handed to the caller.
-                group = queue.next_group(priority)
-                task = self.dag.nodes[queue.ready[priority][group][0]]
-                generator = isinstance(task, PTask) and is_task_generator(task)
-                if generator and claimed:
-                    return
-            node = queue.pop(priority)
+            node = self._routes[route].pop(priority)
             self._nodes_processing.add(node)
             yield node
-            if remaining is None:
-                if generator:
-                    return
-                claimed = True
-                continue
 
             # Inline completion, skipping and submission failures call done()
             # before resumption. Only outstanding work consumes a slot.
-            if node in self._nodes_processing:
+            if remaining is not None and node in self._nodes_processing:
                 count = remaining[route]
                 if count is not None:
                     remaining[route] = count - 1
+
+    def is_running(self, signature: str) -> bool:
+        return signature in self._nodes_processing
 
     def is_active(self) -> bool:
         """Indicate whether there are still tasks left."""
@@ -298,18 +250,21 @@ class SimpleScheduler:
 
     def rebuild(self, dag: DAG) -> SimpleScheduler:
         """Rebuild the scheduler from an updated DAG while preserving state."""
-        rebuilt = type(self).from_dag(dag, previous=self)
-        _check_dispatched_tasks(dag, self._nodes_processing, self._nodes_done)
-        return rebuilt
+        return type(self).from_dag(dag, previous=self)
 
 
 def _extract_priorities_from_tasks(tasks: list[PTask]) -> dict[str, int]:
-    """Prefer generators within each explicit priority tier."""
-    priorities = {}
-    for task in tasks:
-        first = has_mark(task, "try_first")
-        last = has_mark(task, "try_last")
-        tier = 1 if first else -1 if last else 0
-        # Reserve the upper slot in every tier for discovery.
-        priorities[task.signature] = 2 * tier + int(is_task_generator(task))
-    return priorities
+    """Assign one of three priorities from try_first and try_last markers."""
+    priorities = {
+        task.signature: {
+            "try_first": has_mark(task, "try_first"),
+            "try_last": has_mark(task, "try_last"),
+        }
+        for task in tasks
+    }
+
+    numeric_mapping = {(True, False): 1, (False, False): 0, (False, True): -1}
+    return {
+        name: numeric_mapping[(p["try_first"], p["try_last"])]
+        for name, p in priorities.items()
+    }

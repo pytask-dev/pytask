@@ -9,10 +9,13 @@ from _pytask.dag_utils import descending_tasks
 from _pytask.dag_utils import immediate_task_predecessors
 from _pytask.dag_utils import node_and_neighbors
 from _pytask.dag_utils import task_and_descending_tasks
+from _pytask.provisional_utils import _validate_transition
 from _pytask.scheduler import SimpleScheduler
 from pytask import Capacity
 from pytask import Mark
+from pytask import ResolvingDependenciesError
 from pytask import Resources
+from pytask import Session
 from pytask import Task
 from tests.conftest import noop
 
@@ -197,42 +200,24 @@ def test_unlimited_admission_across_routes_and_rebuild():
     assert list(rebuilt.get_ready(capacities)) == [task.signature]
 
 
-def test_rebuild_rejects_late_producer_of_in_flight_task(dag):
-    scheduler = SimpleScheduler.from_dag(dag)
-    (consumer,) = scheduler.get_ready()
-    producer = Task(base_name="late", path=Path(), function=noop)
-    dag.add_node(producer.signature, producer)
-    dag.add_edge(producer.signature, consumer)
-    with pytest.raises(ValueError, match=r"dispatched.*late"):
-        scheduler.rebuild(dag)
-    assert scheduler._nodes_processing == {consumer}
-
-
-def test_generator_dispatched_before_other_ready_tasks():
+def test_generators_use_the_same_batch_and_priority_as_other_tasks():
     dag = DAG()
     reader = Task(base_name="read", path=Path(), function=noop)
-    generator = Task(
-        base_name="generate",
-        path=Path(),
-        function=noop,
-        attributes={"is_generator": True},
-    )
+    generator = Task(base_name="generate", path=Path(), function=noop)
     for task in (reader, generator):
         dag.add_node(task.signature, task)
-    scheduler = SimpleScheduler.from_dag(dag)
-    assert scheduler.get_ready(2) == [generator.signature]
+    ordinary = SimpleScheduler.from_dag(dag).get_ready(2)
+    generator.attributes["is_generator"] = True
+    assert SimpleScheduler.from_dag(dag).get_ready(2) == ordinary
 
 
-def test_rebuild_accepts_already_satisfied_dependency():
-    dag = DAG()
-    tasks = [Task(base_name=name, path=Path(), function=noop) for name in ("a", "b")]
-    for task in tasks:
-        dag.add_node(task.signature, task)
+def test_late_producer_of_in_flight_reader(dag):
     scheduler = SimpleScheduler.from_dag(dag)
-    (producer,) = scheduler.get_ready()
-    scheduler.done(producer)
-    (consumer,) = scheduler.get_ready()
-    dag.add_edge(producer, consumer)
-    rebuilt = scheduler.rebuild(dag)
-    rebuilt.done(consumer)
-    assert not rebuilt.is_active()
+    session = Session(scheduler=scheduler)
+    (reader,) = scheduler.get_ready()
+    producer = Task(base_name="late", path=Path(), function=noop)
+    dag.add_node(producer.signature, producer)
+    dag.add_edge(producer.signature, reader)
+    with pytest.raises(ResolvingDependenciesError, match=r"dispatched.*late"):
+        _validate_transition(session, dag, producer, generated=False)
+    assert scheduler.is_running(reader)

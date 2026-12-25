@@ -8,6 +8,7 @@ from typing import Any
 
 from _pytask.collect_utils import collect_dependency
 from _pytask.dag import create_dag_from_session
+from _pytask.dag_utils import immediate_task_predecessors
 from _pytask.exceptions import ResolvingDependenciesError
 from _pytask.models import NodeInfo
 from _pytask.node_protocols import NodeTree
@@ -15,11 +16,14 @@ from _pytask.node_protocols import PProvisionalNode
 from _pytask.node_protocols import PTask
 from _pytask.node_protocols import PTaskWithPath
 from _pytask.nodes import Task
-from _pytask.scheduler import LateDependencyError
+from _pytask.outcomes import TaskOutcome
 from _pytask.tree_util import tree_map_with_path
 from _pytask.typing import is_task_generator
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
+
+    from _pytask.dag_graph import DAG
     from _pytask.session import Session
 
 
@@ -67,27 +71,76 @@ def collect_provisional_nodes(
     )
 
 
-def rebuild_execution_graph(session: Session, source: PTask) -> None:
+def _ordering_hint(task: PTask) -> str:
+    name = getattr(task.function, "__name__", "")
+    if name.isidentifier() and "<locals>" not in getattr(
+        task.function, "__qualname__", ""
+    ):
+        return f"@task(after={name})"
+    return f"@task(after={task.name!r})"
+
+
+def _input_producers(dag: DAG, signature: str) -> Iterator[tuple[str, str]]:
+    """Pair each consumer input with its producer, including wrapped Python nodes."""
+    for key in dag.predecessors(signature):
+        node = dag.nodes[key]
+        if isinstance(node, PTask):
+            yield f"after={node.name}", key
+        else:
+            for producer in immediate_task_predecessors(key, dag):
+                yield node.name, producer
+
+
+def _validate_transition(
+    session: Session, dag: DAG, source: PTask, *, generated: bool
+) -> None:
+    """Reject late dependencies only for work that may have consumed the input."""
+    assert session.scheduler is not None
+    for signature, consumer in dag.nodes.items():
+        report = session._task_reports.get(signature)
+        if report is None:
+            if not session.scheduler.is_running(signature):
+                continue
+        elif report.outcome in (
+            TaskOutcome.SKIP,
+            TaskOutcome.SKIP_PREVIOUS_FAILED,
+            TaskOutcome.FAIL,
+        ):
+            continue
+
+        for dependency, producer_id in _input_producers(dag, signature):
+            if producer_id in session._task_reports:
+                continue
+            producer = dag.nodes[producer_id]
+            assert isinstance(producer, PTask)
+            status = "finished" if report else "been dispatched"
+            if generated:
+                reason = f"Generator {source.name!r} introduced this dependency."
+                before = source
+            else:
+                reason = (
+                    f"Resolving provisional nodes of {source.name!r} "
+                    "revealed this dependency."
+                )
+                before = producer
+            msg = (
+                f"Task {consumer.name!r} has already {status}, but its dependency "
+                f"{dependency!r} requires unfinished task {producer.name!r}. "
+                f"{reason} Consider using {_ordering_hint(before)} on "
+                f"{consumer.name!r} to schedule {before.name!r} first."
+            )
+            raise ResolvingDependenciesError(msg)
+
+
+def rebuild_execution_graph(
+    session: Session, source: PTask, *, generated: bool = False
+) -> None:
     """Validate both replacements before publishing either to the session."""
     dag = create_dag_from_session(session)
-    try:
-        scheduler = (
-            session.scheduler.rebuild(dag) if session.scheduler is not None else None
-        )
-    except LateDependencyError as error:
-        if is_task_generator(source):
-            name = getattr(source.function, "__name__", source.name)
-            hint = (
-                f"Generator {source.name!r} introduced this dependency. "
-                f"Add @task(after={name}) to the consumer so the generator runs first."
-            )
-        else:
-            hint = (
-                f"Provisional nodes of {source.name!r} revealed this dependency. "
-                "Use @task(after=...) on the consumer to schedule the producer first."
-            )
-        msg = f"{error} {hint}"
-        raise ResolvingDependenciesError(msg) from None
+    scheduler = session.scheduler
+    if scheduler is not None:
+        scheduler = scheduler.rebuild(dag)
+        _validate_transition(session, dag, source, generated=generated)
     session.dag = dag
     session.scheduler = scheduler
 

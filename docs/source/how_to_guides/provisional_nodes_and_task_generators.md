@@ -102,9 +102,10 @@ a return annotation.
 
 ### Ordering generators and consumers
 
-Within a priority level, pytask schedules ready generators first. A generator may
-still be waiting for its own inputs when another task is ready to read an existing
-file. If a generated task will replace that file, order the reader explicitly.
+Generators follow the same scheduling rules as other tasks. If a reader can
+consume an existing file before a generator discovers its writer, you can order
+the reader after the generator. No explicit ordering is needed when the existing
+dependencies already ensure discovery happens first.
 
 ```python
 from pathlib import Path
