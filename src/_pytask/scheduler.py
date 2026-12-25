@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-import heapq
+from collections import OrderedDict
+from collections import defaultdict
+from collections import deque
 from collections.abc import Mapping
 from dataclasses import dataclass
 from dataclasses import field
@@ -43,6 +45,57 @@ class PScheduler(Protocol):
         """Rebuild the scheduler from an updated DAG while preserving state."""
 
 
+_Group = tuple[str, int]  # Name and resolved limit on this executor.
+
+
+@dataclass
+class _RouteQueue:
+    """Each ready task belongs to one priority bucket and one group queue."""
+
+    ready: dict[int, OrderedDict[_Group | None, deque[str]]] = field(
+        default_factory=lambda: defaultdict(OrderedDict)
+    )
+    active: _Group | None = None
+    running: int = 0
+
+    def push(self, priority: int, group: _Group | None, node: str) -> None:
+        bucket = self.ready[priority]
+        if group not in bucket:
+            bucket[group] = deque()
+        bucket[group].append(node)
+
+    def priority(self) -> int | None:
+        """Only consider the highest ready priority, even while draining."""
+        if not self.ready:
+            return None
+        priority = max(self.ready)
+        if self.running and self.active not in self.ready[priority]:
+            return None
+        if self.active is not None and self.running >= self.active[1]:
+            return None
+        return priority
+
+    def pop(self, priority: int) -> str:
+        bucket = self.ready[priority]
+        group = self.active if self.running else next(iter(bucket))
+        node = bucket[group].popleft()
+        if not bucket[group]:
+            del bucket[group]
+        if not bucket:
+            del self.ready[priority]
+        self.start(group)
+        return node
+
+    def start(self, group: _Group | None) -> None:
+        self.active = group
+        self.running += 1
+
+    def finish(self) -> None:
+        self.running -= 1
+        if not self.running:
+            self.active = None
+
+
 @dataclass
 class SimpleScheduler:
     """The default scheduler based on topological sorting."""
@@ -52,28 +105,36 @@ class SimpleScheduler:
     _nodes_processing: set[str] = field(default_factory=set)
     _nodes_done: set[str] = field(default_factory=set)
 
-    _ready: dict[str, list[tuple[int, str]]] = field(init=False, default_factory=dict)
+    _routes: dict[str, _RouteQueue] = field(
+        init=False, default_factory=lambda: defaultdict(_RouteQueue)
+    )
 
     def __post_init__(self) -> None:
+        # Restore claims before queueing anything so a DAG rebuild never
+        # queues completed or in-flight tasks.
+        self.dag.remove_nodes_from(self._nodes_done)
         for node, degree in self.dag.in_degree():
-            if not degree:
+            if node in self._nodes_processing:
+                route, group = self._placement(node)
+                self._routes[route].start(group)
+            elif not degree:
                 self._enqueue(node)
 
+    def _placement(self, node: str) -> tuple[str, _Group | None]:
+        attrs = getattr(self.dag.nodes[node], "attributes", {})
+        return attrs.get("_executor", "default"), attrs.get("_exclusive_group")
+
     def _enqueue(self, node: str) -> None:
-        task = self.dag.nodes[node]
-        route = getattr(task, "attributes", {}).get("_executor", "default")
-        heapq.heappush(
-            self._ready.setdefault(route, []), (-self.priorities.get(node, 0), node)
-        )
+        route, group = self._placement(node)
+        self._routes[route].push(self.priorities.get(node, 0), group, node)
 
     @classmethod
-    def from_dag(cls, dag: DAG) -> SimpleScheduler:
-        """Instantiate from a DAG."""
+    def from_dag(
+        cls, dag: DAG, *, previous: SimpleScheduler | None = None
+    ) -> SimpleScheduler:
+        """Instantiate from a DAG, retaining execution state during rebuilds."""
         cls.check_dag(dag)
-
         tasks = [node for node in dag.nodes.values() if isinstance(node, PTask)]
-        priorities = _extract_priorities_from_tasks(tasks)
-
         task_dag = DAG()
         for task in tasks:
             task_dag.add_node(task.signature, task)
@@ -81,7 +142,12 @@ class SimpleScheduler:
             for producer in immediate_task_predecessors(task.signature, dag):
                 task_dag.add_edge(producer, task.signature)
 
-        return cls(dag=task_dag, priorities=priorities)
+        return cls(
+            dag=task_dag,
+            priorities=_extract_priorities_from_tasks(tasks),
+            _nodes_processing=previous._nodes_processing.copy() if previous else set(),
+            _nodes_done=previous._nodes_done.copy() if previous else set(),
+        )
 
     @staticmethod
     def check_dag(dag: DAG) -> None:
@@ -124,25 +190,21 @@ class SimpleScheduler:
                 for name, capacity in capacities.items()
             }
         )
-        while self._ready:
-            route = min(
+        while True:
+            candidate = max(
                 (
-                    key
-                    for key in self._ready
-                    if remaining is None or remaining[key] != 0
+                    (priority, name)
+                    for name, queue in self._routes.items()
+                    if (remaining is None or remaining[name] != 0)
+                    and (priority := queue.priority()) is not None
                 ),
-                key=lambda key: self._ready[key][0],
+                key=lambda item: item[0],
                 default=None,
             )
-            if route is None:
+            if candidate is None:
                 return
-            queue = self._ready[route]
-            _, node = heapq.heappop(queue)
-            if not queue:
-                del self._ready[route]
-            # Rebuilding can queue tasks already dispatched or completed.
-            if node not in self.dag.nodes or node in self._nodes_processing:
-                continue
+            priority, route = candidate
+            node = self._routes[route].pop(priority)
             self._nodes_processing.add(node)
             yield node
 
@@ -165,34 +227,28 @@ class SimpleScheduler:
             if node in self.dag.nodes
             for child in self.dag.successors(node)
         }
-        self._nodes_processing.difference_update(nodes)
+        for node in nodes:
+            if node in self._nodes_processing:
+                route, _ = self._placement(node)
+                self._routes[route].finish()
+                self._nodes_processing.remove(node)
         self.dag.remove_nodes_from(nodes)
         self._nodes_done.update(nodes)
         for child in affected:
             if (
                 child in self.dag.nodes
+                and child not in self._nodes_processing
                 and next(self.dag.predecessors(child), None) is None
             ):
                 self._enqueue(child)
 
     def rebuild(self, dag: DAG) -> SimpleScheduler:
         """Rebuild the scheduler from an updated DAG while preserving state."""
-        new_scheduler = type(self).from_dag(dag)
-        new_scheduler.done(*self._nodes_done)
-        new_scheduler._nodes_processing = self._nodes_processing.copy()
-        return new_scheduler
+        return type(self).from_dag(dag, previous=self)
 
 
 def _extract_priorities_from_tasks(tasks: list[PTask]) -> dict[str, int]:
-    """Extract priorities from tasks.
-
-    Priorities are set via the [`pytask.mark.try_first`][] and
-    [`pytask.mark.try_last`][] markers. We recode these markers to numeric values to
-    sort all available by priorities. ``try_first`` is assigned the highest value such
-    that it has the rightmost position in the list. Then, we can simply call `list.pop`
-    on the list which is far more efficient than ``list.pop(0)``.
-
-    """
+    """Assign one of three priorities from try_first and try_last markers."""
     priorities = {
         task.signature: {
             "try_first": has_mark(task, "try_first"),
