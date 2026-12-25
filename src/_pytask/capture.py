@@ -30,6 +30,8 @@ import contextlib
 import io
 import os
 import sys
+from contextvars import ContextVar
+from dataclasses import dataclass
 from io import UnsupportedOperation
 from tempfile import TemporaryFile
 from typing import TYPE_CHECKING
@@ -53,6 +55,7 @@ from _pytask.shared import convert_to_enum
 
 if TYPE_CHECKING:
     from collections.abc import Generator
+    from collections.abc import Iterable
     from collections.abc import Iterator
     from types import TracebackType
 
@@ -732,7 +735,69 @@ def _get_multicapture(method: CaptureMethod) -> MultiCapture[str]:
     raise ValueError(msg)
 
 
-# Own implementation of the CaptureManager.
+_buffers: ContextVar[tuple[io.StringIO, io.StringIO] | None] = ContextVar(
+    "pytask_output", default=None
+)
+
+
+class _StreamRouter:
+    """Route Python writes while leaving coordinator output visible."""
+
+    def __init__(self, stream: TextIO, index: int, *, tee: bool) -> None:
+        self.stream = stream
+        self.index = index
+        self.tee = tee
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self.stream, name)
+
+    def flush(self) -> None:
+        self.stream.flush()
+
+    def write(self, text: str, /) -> int:
+        buffers = _buffers.get()
+        if buffers is not None and not buffers[self.index].closed:
+            written = buffers[self.index].write(text)
+            if not self.tee:
+                return written
+        return self.stream.write(text)
+
+    def writelines(self, lines: Iterable[str]) -> None:
+        for line in lines:
+            self.write(line)
+
+
+@dataclass
+class _Output:
+    out: str = ""
+    err: str = ""
+
+
+@contextlib.contextmanager
+def capture_output(method: CaptureMethod, *, shared: bool) -> Generator[_Output]:
+    """Collect a single call, including partial output from failed calls."""
+    output = _Output()
+    if method == CaptureMethod.NO:
+        yield output
+    elif shared:
+        with io.StringIO() as out, io.StringIO() as err:
+            token = _buffers.set((out, err))
+            try:
+                yield output
+            finally:
+                _buffers.reset(token)
+                output.out, output.err = out.getvalue(), err.getvalue()
+    else:
+        capture = _get_multicapture(method)
+        capture.start_capturing()
+        try:
+            yield output
+        finally:
+            try:
+                capture.suspend_capturing(in_=True)
+                output.out, output.err = capture.readouterr()
+            finally:
+                capture.stop_capturing()
 
 
 class CaptureManager:
@@ -750,6 +815,7 @@ class CaptureManager:
 
     def __init__(self, method: CaptureMethod) -> None:
         self._method = method
+        self._shared = False
         self._capturing: MultiCapture[str] | None = None
 
     def __repr__(self) -> str:
@@ -799,8 +865,39 @@ class CaptureManager:
     # Helper context managers
 
     @contextlib.contextmanager
+    def shared_execution(self) -> Generator[None]:
+        """Install one pair of routers until all shared workers have drained."""
+        if self._method == CaptureMethod.NO:
+            yield
+            return
+        if self._method == CaptureMethod.FD:
+            self.write_to_stdout(
+                "Shared-process execution captures Python streams only. "
+                "Native and subprocess output passes through.\n"
+            )
+        tee = self._method == CaptureMethod.TEE_SYS
+        stdout = _StreamRouter(sys.stdout, 0, tee=tee)
+        stderr = _StreamRouter(sys.stderr, 1, tee=tee)
+        with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+            self._shared = True
+            try:
+                yield
+            finally:
+                self._shared = False
+
+    @contextlib.contextmanager
     def task_capture(self, when: str, task: PTask) -> Generator[None, None, None]:
         """Pipe captured stdout and stderr into report sections."""
+        if self._shared:
+            try:
+                with capture_output(self._method, shared=True) as output:
+                    yield
+            finally:
+                if output.out:
+                    task.report_sections.append((when, "stdout", output.out))
+                if output.err:
+                    task.report_sections.append((when, "stderr", output.err))
+            return
         self.resume()
 
         try:

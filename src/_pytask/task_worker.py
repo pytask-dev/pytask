@@ -8,12 +8,15 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 from typing import TypeVar
 
+from _pytask.capture import capture_output
+from _pytask.capture_utils import CaptureMethod
 from _pytask.execute_utils import invoke_task
 from _pytask.execute_utils import invoke_task_async
 from _pytask.execute_utils import load_task_arguments
 from _pytask.task_result import TaskResult
 from _pytask.task_result import collect_task_products
 from _pytask.traceback import Traceback
+from _pytask.warnings_utils import capture_task_warnings
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -49,6 +52,23 @@ class TaskWorker:
 
     shared_memory: bool = False
     show_locals: bool = False
+    exclusive_process: bool = True
+    capture: CaptureMethod = CaptureMethod.NO
+    filterwarnings: tuple[str, ...] = ()
+    disable_warnings: bool = False
+
+    @contextmanager
+    def _warnings(self, task: PTask, result: TaskResult) -> Generator[None, None, None]:
+        if self.disable_warnings:
+            yield
+            return
+        with capture_task_warnings(
+            task,
+            self.filterwarnings,
+            result.warning_reports,
+            exclusive_process=self.exclusive_process,
+        ):
+            yield
 
     @contextmanager
     def _execution_context(self) -> Generator[TaskResult, None, None]:
@@ -59,22 +79,24 @@ class TaskWorker:
             stdout="",
             stderr="",
         )
-        try:
-            yield result
-        except (Exception, KeyboardInterrupt, SystemExit) as error:  # noqa: BLE001
-            info = (type(error), error, error.__traceback__)
-            if self.shared_memory:
-                result.exc_info = info
-            else:
-                trace = Traceback(info, show_locals=self.show_locals).extract()
-                result.exc_info = (type(error), error, trace)
+        with capture_output(self.capture, shared=not self.exclusive_process) as output:
+            try:
+                yield result
+            except (Exception, KeyboardInterrupt, SystemExit) as error:  # noqa: BLE001
+                info = (type(error), error, error.__traceback__)
+                if self.shared_memory:
+                    result.exc_info = info
+                else:
+                    trace = Traceback(info, show_locals=self.show_locals).extract()
+                    result.exc_info = (type(error), error, trace)
+        result.stdout, result.stderr = output.out, output.err
         if self.shared_memory:
             result.carry_over_products = None
 
     def run(self, task: PTask) -> TaskResult:
         """Load, invoke and save on the calling thread."""
         __tracebackhide__ = True
-        with self._execution_context() as result:
+        with self._execution_context() as result, self._warnings(task, result):
             kwargs = load_task_arguments(task)
             out = invoke_task(task, kwargs)
             result.carry_over_products = collect_task_products(task, out)
@@ -83,7 +105,7 @@ class TaskWorker:
     async def run_async(self, task: PTask) -> TaskResult:
         """Run on an existing event loop, keeping blocking I/O off it."""
         __tracebackhide__ = True
-        with self._execution_context() as result:
+        with self._execution_context() as result, self._warnings(task, result):
             kwargs = await _offload(lambda: load_task_arguments(task))
             out = await invoke_task_async(task, kwargs)
             result.carry_over_products = await _offload(
