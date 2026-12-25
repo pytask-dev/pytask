@@ -134,6 +134,12 @@ $ pytask --log-format="%(asctime)s %(levelname)s %(message)s" \
 
 ## Stream logs live while tasks run
 
+With the experimental execution engine, sequential, thread and asyncio tasks
+stream to the console and log file during execution. Process and remote workers
+send buffered logs on completion. Logs from child threads without a task context
+go to the session destinations when workers overlap. They appear in the task
+report only when the worker has exclusive use of the process.
+
 Use `--log-cli` to print log records directly to the terminal during task execution.
 
 ```console

@@ -352,3 +352,24 @@ def test_bad_live_formatter_preserves_outcome(tmp_path, fail):
     if fail:
         assert str(session.execution_reports[0].exc_info[1]) == "original"
     assert (tmp_path / "out.log").read_text().splitlines() == ["kept"]
+
+
+def test_sequential_log_file_is_live(tmp_path):
+    path = tmp_path / "live.log"
+    (tmp_path / "task_live.py").write_text(
+        "import logging\nfrom pathlib import Path\n"
+        "def task_live():\n"
+        "    logging.warning('before')\n"
+        f"    assert Path({str(path)!r}).read_text().splitlines() == ['before']\n"
+    )
+    for _ in range(2):
+        session = build(
+            paths=tmp_path,
+            force=True,
+            experimental={"execution-engine": True},
+            log_file=path,
+            log_file_format="%(message)s",
+            log_file_mode="w",
+        )
+        assert session.exit_code == ExitCode.OK
+        assert path.read_text().splitlines() == ["before"]

@@ -8,7 +8,10 @@ import logging
 import platform
 import sys
 from collections import Counter
+from concurrent.futures import Future
 from pathlib import Path
+from threading import Lock
+from threading import get_ident
 from typing import TYPE_CHECKING
 from typing import Any
 from typing import NamedTuple
@@ -432,6 +435,10 @@ class LoggingManager:
         self.report_handler.setFormatter(formatter)
         self.log_file_handler = log_file_handler
         self.experimental = False
+        self._coordinator = get_ident()
+        self._lock = Lock()
+        self._pending: list[logging.LogRecord] = []
+        self.ready: Future[None] = Future()
         self.report_handler.setLevel(
             log_level if log_level is not None else logging.getLogger().level
         )
@@ -448,9 +455,29 @@ class LoggingManager:
 
     def emit(self, record: logging.LogRecord) -> None:
         """Publish session logs without attaching them to a task report."""
-        for handler in (self.live_log_handler, self.log_file_handler):
-            if handler is not None:
-                _deliver(handler, record)
+        if self.log_file_handler is not None:
+            _deliver(self.log_file_handler, record)
+        if self.live_log_handler is None:
+            return
+        if get_ident() == self._coordinator:
+            _deliver(self.live_log_handler, record)
+        else:
+            # Wake the coordinator without polling or touching Rich on a worker.
+            with self._lock:
+                self._pending.append(record)
+                if not self.ready.done():
+                    self.ready.set_result(None)
+
+    def drain(self) -> None:
+        """Flush a batch outside the lock so workers can continue logging."""
+        with self._lock:
+            if not self._pending:
+                return
+            batch, self._pending = self._pending, []
+            self.ready = Future()
+        assert self.live_log_handler is not None
+        for record in batch:
+            _deliver(self.live_log_handler, record)
 
     def replay(self, task: PTask, when: str, records: list[WorkerLog]) -> None:
         """Format records once on the coordinator using each destination's level."""
@@ -471,8 +498,10 @@ class LoggingManager:
                     )
                 )
                 continue
-            for handler in self.handlers:
-                _deliver(handler, record)
+            # Native records already reached live and file handlers at emission.
+            _deliver(self.report_handler, record)
+            if not isinstance(data, logging.LogRecord):
+                self.emit(record)
         if log := self.report_handler.get_text():
             task.report_sections.append((when, "log", log))
 
