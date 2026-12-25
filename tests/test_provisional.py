@@ -779,3 +779,70 @@ async def task_generator():
     expected = TaskOutcome.SUCCESS if mode == "build" else TaskOutcome.WOULD_BE_EXECUTED
     assert [r.outcome for r in session.execution_reports] == [expected, expected]
     assert (tmp_path / "child.txt").exists() == (mode == "build")
+
+
+@pytest.mark.parametrize(
+    ("priority", "ordering", "fails"),
+    [
+        ("", "", False),
+        ("@mark.try_first", "", True),
+        ("@mark.try_first", "@task(after=task_generate)", False),
+        ("@mark.try_first", '@task(after="task_generate")', False),
+    ],
+)
+def test_generated_input_order(tmp_path, priority, ordering, fails):
+    (tmp_path / "input.csv").write_text("old")
+    (tmp_path / "task_graph.py").write_text(f"""
+from pathlib import Path
+from pytask import mark, task
+
+@task(is_generator=True)
+def task_generate():
+    @task
+    def task_write(produces=Path("input.csv")):
+        produces.write_text("new")
+
+{priority}
+{ordering}
+def task_read(data=Path("input.csv"), produces=Path("output.csv")):
+    produces.write_text(data.read_text())
+""")
+    session = build(paths=tmp_path)
+    if fails:
+        assert session.exit_code == ExitCode.FAILED
+        assert session.should_stop
+        assert len(session.tasks) == 2
+        error = str(session.execution_reports[-1].exc_info[1])
+        for token in (
+            "task_read",
+            "input.csv",
+            "task_write",
+            "@task(after=task_generate)",
+        ):
+            assert token in error
+        assert (tmp_path / "input.csv").read_text() == "old"
+    else:
+        assert session.exit_code == ExitCode.OK
+        assert (tmp_path / "output.csv").read_text() == "new"
+
+
+def test_late_provisional_product_names_dependency(tmp_path):
+    (tmp_path / "input.csv").write_text("old")
+    (tmp_path / "task_files.py").write_text("""
+from pathlib import Path
+from typing import Annotated
+from pytask import DirectoryNode, Product, mark
+
+@mark.try_first
+def task_read(data=Path("input.csv")):
+    assert data.read_text() == "old"
+
+def task_write(folder: Annotated[Path, DirectoryNode(pattern="*.csv"), Product]):
+    (folder / "input.csv").write_text("new")
+""")
+    session = build(paths=tmp_path)
+    assert session.exit_code == ExitCode.FAILED
+    assert session.should_stop
+    error = str(session.execution_reports[-1].exc_info[1])
+    for token in ("task_read", "input.csv", "task_write", "provisional", "after="):
+        assert token in error

@@ -58,7 +58,7 @@ def resolve_provisional_dependencies(session: Session, task: PTask) -> None:
     )
     if task.signature in TASKS_WITH_PROVISIONAL_NODES:
         try:
-            rebuild_execution_graph(session)
+            rebuild_execution_graph(session, task)
         except BaseException:
             task.depends_on = previous
             session.should_stop = True
@@ -157,7 +157,7 @@ def _collect_generated_tasks(
             if report.outcome == CollectionOutcome.SUCCESS
             and isinstance(report.node, PTask)
         ]
-        _commit_generated_tasks(session, generated_tasks)
+        _commit_generated_tasks(session, task, generated_tasks)
         # Generators must run to discover tasks even in simulation modes.
         if session.config["dry_run"] or session.config["explain"]:
             raise WouldBeExecuted
@@ -204,14 +204,16 @@ def _raise_error_for_failed_generated_tasks(
     raise error from first_exception[1]
 
 
-def _commit_generated_tasks(session: Session, generated_tasks: list[PTask]) -> None:
+def _commit_generated_tasks(
+    session: Session, generator: PTask, generated_tasks: list[PTask]
+) -> None:
     """Atomically commit generated tasks and the corresponding execution state."""
     previous_tasks = session.tasks
     session.tasks = [*previous_tasks, *generated_tasks]
     try:
         session.hook.pytask_collect_modify_tasks(session=session, tasks=session.tasks)
         validate_unique_task_signatures(session.tasks)
-        rebuild_execution_graph(session)
+        rebuild_execution_graph(session, generator)
     except BaseException:
         # Rejected children remain available in collection_reports for diagnostics.
         # This restores list membership, not arbitrary plugin mutations to tasks.

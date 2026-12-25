@@ -8,12 +8,14 @@ from typing import Any
 
 from _pytask.collect_utils import collect_dependency
 from _pytask.dag import create_dag_from_session
+from _pytask.exceptions import ResolvingDependenciesError
 from _pytask.models import NodeInfo
 from _pytask.node_protocols import NodeTree
 from _pytask.node_protocols import PProvisionalNode
 from _pytask.node_protocols import PTask
 from _pytask.node_protocols import PTaskWithPath
 from _pytask.nodes import Task
+from _pytask.scheduler import LateDependencyError
 from _pytask.tree_util import tree_map_with_path
 from _pytask.typing import is_task_generator
 
@@ -65,12 +67,27 @@ def collect_provisional_nodes(
     )
 
 
-def rebuild_execution_graph(session: Session) -> None:
+def rebuild_execution_graph(session: Session, source: PTask) -> None:
     """Validate both replacements before publishing either to the session."""
     dag = create_dag_from_session(session)
-    scheduler = (
-        session.scheduler.rebuild(dag) if session.scheduler is not None else None
-    )
+    try:
+        scheduler = (
+            session.scheduler.rebuild(dag) if session.scheduler is not None else None
+        )
+    except LateDependencyError as error:
+        if is_task_generator(source):
+            name = getattr(source.function, "__name__", source.name)
+            hint = (
+                f"Generator {source.name!r} introduced this dependency. "
+                f"Add @task(after={name}) to the consumer so the generator runs first."
+            )
+        else:
+            hint = (
+                f"Provisional nodes of {source.name!r} revealed this dependency. "
+                "Use @task(after=...) on the consumer to schedule the producer first."
+            )
+        msg = f"{error} {hint}"
+        raise ResolvingDependenciesError(msg) from None
     session.dag = dag
     session.scheduler = scheduler
 
@@ -94,7 +111,7 @@ def collect_provisional_products(session: Session, task: PTask) -> None:
 
     if task.signature in TASKS_WITH_PROVISIONAL_NODES:
         try:
-            rebuild_execution_graph(session)
+            rebuild_execution_graph(session, task)
         except BaseException:
             task.produces = previous
             session.should_stop = True
