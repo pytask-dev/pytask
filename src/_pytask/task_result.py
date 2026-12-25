@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from dataclasses import field
 from typing import TYPE_CHECKING
 from typing import Any
 from typing import NamedTuple
@@ -49,6 +50,7 @@ class TaskResult:
     )
     stdout: str
     stderr: str
+    logs: list[dict[str, Any]] = field(default_factory=list)
     duration: float | None = None
 
     def failure_report(self, task: PTask) -> ExecutionReport:

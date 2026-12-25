@@ -190,7 +190,13 @@ class ExecutorRegistry:
                 raise ValueError(msg)
             if kind in self._environments:
                 shared, exclusive = self._environments[kind]
+                logging_manager = (
+                    config["pm"].get_plugin("loggingmanager")
+                    if "pm" in config
+                    else None
+                )
                 options["worker"] = TaskWorker(
+                    log_level=logging_manager.worker_level if logging_manager else None,
                     shared_memory=shared,
                     exclusive_process=exclusive,
                     capture=config["capture"],
