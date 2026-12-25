@@ -86,7 +86,10 @@ def pytask_configure(pm: PluginManager, raw_config: dict[str, Any]) -> dict[str,
         config["_named_executors"] = config.pop("executors", {})
         config["executors"] = ExecutorRegistry()
         config["executors"].register("sequential", SequentialExecutor)
-    elif "executors" in config or "default_executor" in config:
+    elif any(
+        key in config
+        for key in ("executors", "default_executor", "default_async_executor")
+    ):
         msg = "Named executors require experimental.execution-engine = true."
         raise ValueError(msg)
 
