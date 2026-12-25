@@ -288,6 +288,8 @@ def create_summary_panel(
     counts: dict[CollectionOutcome | TaskOutcome, int],
     outcome_enum: type[CollectionOutcome | TaskOutcome],
     description_total: str,
+    *,
+    dag_integrity_errors: int = 0,
 ) -> Panel:
     """Create a summary panel."""
     n_total = sum(counts.values())
@@ -315,13 +317,26 @@ def create_summary_panel(
                 style=outcome.style_textonly,
             )
 
+    if dag_integrity_errors:
+        label = (
+            "DAG integrity error"
+            if dag_integrity_errors == 1
+            else "DAG integrity errors"
+        )
+        grid.add_row(
+            Padding(str(dag_integrity_errors), pad=_HORIZONTAL_PADDING),
+            Padding(label, pad=_HORIZONTAL_PADDING),
+            "",
+            style=outcome_enum.FAIL.style_textonly,
+        )
+
     return Panel(
         grid,
         title=create_panel_title("Summary"),
         expand=False,
         style="none",
         border_style=outcome_enum.FAIL.style
-        if counts[outcome_enum.FAIL]
+        if counts[outcome_enum.FAIL] or dag_integrity_errors
         else outcome_enum.SUCCESS.style,
     )
 

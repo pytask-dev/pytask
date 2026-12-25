@@ -119,7 +119,13 @@ def test_node_not_found_in_task_setup(tmp_path):
     session = build(paths=tmp_path)
 
     assert session.exit_code == ExitCode.FAILED
-    assert sum(i.outcome == TaskOutcome.SUCCESS for i in session.execution_reports) == 2
+    # Final verification also catches the missing product of the first task.
+    producer, remover, _ = session.execution_reports
+    assert producer.outcome == TaskOutcome.SUCCESS
+    assert session.n_tasks_failed == 1
+    assert "deleted.txt" in session.dag_integrity_errors[0]
+    assert "disappeared" in session.dag_integrity_errors[0]
+    assert remover.outcome == TaskOutcome.SUCCESS
 
     report = session.execution_reports[2]
     assert report.outcome == TaskOutcome.FAIL

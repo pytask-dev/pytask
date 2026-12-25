@@ -18,6 +18,7 @@ from _pytask.console import create_url_style_for_task
 from _pytask.console import format_node_name
 from _pytask.console import format_strings_as_flat_tree
 from _pytask.console import unify_styles
+from _pytask.dag_integrity import DAGIntegrity
 from _pytask.dag_utils import node_and_neighbors
 from _pytask.exceptions import ExecutionError
 from _pytask.exceptions import NodeNotFoundError
@@ -62,6 +63,17 @@ def pytask_post_parse(config: dict[str, Any]) -> None:
     """Adjust the configuration after intermediate values have been parsed."""
     if config["show_errors_immediately"]:
         config["pm"].register(ShowErrorsImmediatelyPlugin)
+
+
+@hookimpl(wrapper=True, specname="pytask_execute")
+def _track_dag_integrity(session: Session) -> Generator[None, Any, Any]:
+    """Release build snapshots even when execution or validation raises."""
+    if not (session.config["dry_run"] or session.config["explain"]):
+        session._dag_integrity = DAGIntegrity()
+    try:
+        return (yield)
+    finally:
+        session._dag_integrity = None
 
 
 @hookimpl
@@ -156,6 +168,7 @@ def pytask_execute_task_setup(session: Session, task: PTask) -> None:  # noqa: C
 
     dag = session.dag
     change_reasons = []
+    known: dict[str, str | None] = {}
 
     # Task generators are always executed since their states are not updated, but we
     # skip the checks as well.
@@ -191,6 +204,8 @@ def pytask_execute_task_setup(session: Session, task: PTask) -> None:  # noqa: C
                 raise ExecutionError(msg)
 
             node_state = node.state()
+            if session._dag_integrity:
+                known[node_signature] = node_state
 
             # Dependencies and source files must exist; sourceless tasks may lack state.
             is_required = node_signature in predecessors or (
@@ -240,14 +255,21 @@ def pytask_execute_task_setup(session: Session, task: PTask) -> None:  # noqa: C
                 if has_changed:
                     needs_to_be_executed = True
 
+    if session._dag_integrity:
+        session._dag_integrity.snapshot(task, "dependency", known)
+
     # Update explanation on task if in explain mode
     if session.config["explain"] and "explanation" in task.attributes:
         task.attributes["explanation"].reasons = change_reasons
 
     if not needs_to_be_executed:
         collect_provisional_products(session, task)
+        if session._dag_integrity:
+            session._dag_integrity.snapshot(task, "product", known)
         if not session.config["dry_run"] and not session.config["explain"]:
             update_states(session, task)
+        # The skip traceback retains this frame on the execution report.
+        known.clear()
         raise SkippedUnchanged
 
     # Create directory for product if it does not exist. Maybe this should be a `setup`
@@ -306,7 +328,12 @@ def pytask_execute_task_teardown(session: Session, task: PTask) -> None:
     collect_provisional_products(session, task)
     # Provisional products have been resolved to concrete nodes.
     product_nodes = cast("list[PNode]", tree_leaves(task.produces))
-    missing_nodes = [node for node in product_nodes if not node.state()]
+    if session._dag_integrity:
+        states = {node.signature: node.state() for node in product_nodes}
+        session._dag_integrity.snapshot(task, "product", states)
+        missing_nodes = [node for node in product_nodes if not states[node.signature]]
+    else:
+        missing_nodes = [node for node in product_nodes if not node.state()]
     if missing_nodes:
         paths = session.config["paths"]
         files = [format_node_name(i, paths).plain for i in missing_nodes]
@@ -381,6 +408,8 @@ class ShowErrorsImmediatelyPlugin:
 @hookimpl
 def pytask_execute_log_end(session: Session, reports: list[ExecutionReport]) -> bool:
     """Log information on the execution."""
+    if session._dag_integrity:
+        session._dag_integrity.validate(session)
     session.execution_end = time.time()
 
     counts = count_outcomes(reports, TaskOutcome)
@@ -403,19 +432,34 @@ def pytask_execute_log_end(session: Session, reports: list[ExecutionReport]) -> 
             ):
                 console.print(report)
 
+    _log_dag_integrity_errors(session)
+
     if not compact:
         console.rule(style="dim")
         description_total = "Collected task" if len(reports) == 1 else "Collected tasks"
-        panel = create_summary_panel(counts, TaskOutcome, description_total)
+        panel = create_summary_panel(
+            counts,
+            TaskOutcome,
+            description_total,
+            dag_integrity_errors=len(session.dag_integrity_errors),
+        )
         console.print(panel)
 
+    failed = bool(counts[TaskOutcome.FAIL] or session.dag_integrity_errors)
     session.hook.pytask_log_session_footer(
         session=session,
         duration=session.execution_end - session.execution_start,
-        outcome=TaskOutcome.FAIL if counts[TaskOutcome.FAIL] else TaskOutcome.SUCCESS,
+        outcome=TaskOutcome.FAIL if failed else TaskOutcome.SUCCESS,
     )
 
-    if counts[TaskOutcome.FAIL]:
+    if failed:
         raise ExecutionError
 
     return True
+
+
+def _log_dag_integrity_errors(session: Session) -> None:
+    if session.dag_integrity_errors:
+        console.rule(Text("DAG Integrity Errors", style=TaskOutcome.FAIL.style))
+        for message in session.dag_integrity_errors:
+            console.print(Text(message))
