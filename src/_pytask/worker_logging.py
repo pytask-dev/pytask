@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import os
 from contextlib import contextmanager
 from contextlib import suppress
 from contextvars import ContextVar
@@ -66,7 +67,9 @@ class BufferedLogSink:
 
 class _Router(QueueHandler):
     def emit(self, record: logging.LogRecord) -> None:
-        target = _target.get()
+        target = _target.get() or self.exclusive
+        if target is None and self.owner == os.getpid():
+            target = self.session
         if target is not None:
             try:
                 target.emit(record)
@@ -76,6 +79,9 @@ class _Router(QueueHandler):
 
     def __init__(self) -> None:
         super().__init__(SimpleQueue())
+        self.exclusive: LogSink | None = None
+        self.session: LogSink | None = None
+        self.owner = 0
         self.users = 0
         self.original = logging.NOTSET
         self.guard = RLock()
@@ -104,18 +110,37 @@ _router = _Router()
 
 
 @contextmanager
+def session_logs(sink: LogSink) -> Generator[None, None, None]:
+    """Route unattributed logs only to destinations owned by this process."""
+    previous = _router.session, _router.owner
+    _router.session, _router.owner = sink, os.getpid()
+    try:
+        yield
+    finally:
+        _router.session, _router.owner = previous
+
+
+@contextmanager
 def capture_logs(
-    records: list[WorkerLog], level: int | None, *, local: bool = False
+    records: list[WorkerLog],
+    level: int | None,
+    *,
+    local: bool = False,
+    exclusive: bool = False,
 ) -> Generator[None, None, None]:
     """Collect transferable records without serializing coordinator handlers."""
     if level is None:
         yield
         return
     with _router.active(level):
-        token = _target.set(
-            LocalLogSink(records) if local else BufferedLogSink(records)
-        )
+        sink = LocalLogSink(records) if local else BufferedLogSink(records)
+        token = _target.set(sink)
+        if exclusive:
+            previous = _router.exclusive
+            _router.exclusive = sink
         try:
             yield
         finally:
+            if exclusive:
+                _router.exclusive = previous
             _target.reset(token)
