@@ -749,7 +749,7 @@ def test_rejected_provisional_rebuild_keeps_previous_graph(tmp_path, monkeypatch
 @pytest.mark.parametrize(
     ("priority", "ordering", "fails"),
     [
-        ("", "", False),
+        ("@mark.try_last", "", False),
         ("@mark.try_first", "", True),
         ("@mark.try_first", "@task(after=task_generate)", False),
         ("@mark.try_first", '@task(after="task_generate")', False),
@@ -811,3 +811,50 @@ def task_write(folder: Annotated[Path, DirectoryNode(pattern="*.csv"), Product])
     error = str(session.execution_reports[-1].exc_info[1])
     for token in ("task_read", "input.csv", "task_write", "provisional", "after="):
         assert token in error
+
+
+@pytest.mark.parametrize("skip", ["@mark.skip", "@mark.skipif(True, reason='unused')"])
+def test_skipped_reader_does_not_block_discovery(tmp_path, skip):
+    (tmp_path / "input.csv").write_text("old")
+    (tmp_path / "task_skip_reader.py").write_text(f"""
+from pathlib import Path
+from pytask import mark, task
+
+@mark.try_first
+{skip}
+def task_read(data=Path("input.csv")):
+    raise AssertionError
+
+@task(is_generator=True)
+def task_generate():
+    @task
+    def task_write(produces=Path("input.csv")):
+        produces.write_text("new")
+""")
+    session = build(paths=tmp_path)
+    assert session.exit_code == ExitCode.OK
+    assert session.execution_reports[0].outcome == TaskOutcome.SKIP
+    assert (tmp_path / "input.csv").read_text() == "new"
+
+
+def test_generator_provisional_input_suggests_writer(tmp_path):
+    (tmp_path / "input.csv").write_text("old")
+    (tmp_path / "task_input.py").write_text("""
+from pathlib import Path
+from pytask import DirectoryNode, mark, task
+
+@mark.try_first
+@task(is_generator=True)
+def task_generate(files=DirectoryNode(pattern="*.csv")):
+    @task
+    def task_child(): pass
+
+def task_write(produces=Path("input.csv")):
+    produces.write_text("new")
+""")
+    session = build(paths=tmp_path)
+    assert session.exit_code == ExitCode.FAILED
+    error = str(session.execution_reports[0].exc_info[1])
+    assert "input.csv" in error
+    assert "@task(after=task_write)" in error
+    assert "@task(after=task_generate)" not in error

@@ -13,42 +13,6 @@ from _pytask.dag_graph import find_cycle
 from _pytask.dag_utils import immediate_task_predecessors
 from _pytask.mark_utils import has_mark
 from _pytask.node_protocols import PTask
-from _pytask.typing import is_task_generator
-
-
-class LateDependencyError(ValueError):
-    """An unfinished producer was discovered after dispatching its consumer."""
-
-
-def _check_dispatched_tasks(dag: DAG, running: set[str], done: set[str]) -> None:
-    """Every dispatched consumer must already have all its producers behind it."""
-    for consumer in dag.nodes:
-        if consumer not in running and consumer not in done:
-            continue
-        for producer in immediate_task_predecessors(consumer, dag):
-            if producer in done:
-                continue
-            dependency = _connecting_dependency(dag, consumer, producer)
-            status = "finished" if consumer in done else "been dispatched"
-            msg = (
-                f"Task {dag.nodes[consumer].name!r} has already {status}, but "
-                f"its dependency {dependency!r} requires unfinished task "
-                f"{dag.nodes[producer].name!r}."
-            )
-            raise LateDependencyError(msg)
-
-
-def _connecting_dependency(dag: DAG, consumer: str, producer: str) -> str:
-    """Identify the input on the consumer side, including wrapped Python nodes."""
-    for key in dag.predecessors(consumer):
-        if key == producer:
-            return f"after={dag.nodes[producer].name}"
-        node = dag.nodes[key]
-        if isinstance(node, PTask):
-            continue
-        if producer in immediate_task_predecessors(key, dag):
-            return node.name
-    raise AssertionError
 
 
 class PScheduler(Protocol):
@@ -56,6 +20,9 @@ class PScheduler(Protocol):
 
     def get_ready(self, n: int = 1) -> list[str]:
         """Get up to ``n`` tasks which are ready."""
+
+    def is_running(self, signature: str) -> bool:
+        """Return whether a task has been dispatched and has no result yet."""
 
     def is_active(self) -> bool:
         """Indicate whether there are still tasks left."""
@@ -124,20 +91,15 @@ class SimpleScheduler:
             _, node = heapq.heappop(self._ready)
             # Rebuilding can queue tasks already dispatched or completed.
             if node in self.dag.nodes and node not in self._nodes_processing:
-                # A generator can change the readiness of the rest of the batch.
-                task = self.dag.nodes[node]
-                generator = isinstance(task, PTask) and is_task_generator(task)
-                if generator and batch:
-                    self._enqueue(node)
-                    break
                 batch.append(node)
                 self._nodes_processing.add(node)
-                if generator:
-                    break
 
         # Callers consume the highest priority task from the end of the batch.
         batch.reverse()
         return batch
+
+    def is_running(self, signature: str) -> bool:
+        return signature in self._nodes_processing
 
     def is_active(self) -> bool:
         """Indicate whether there are still tasks left."""
@@ -164,19 +126,31 @@ class SimpleScheduler:
     def rebuild(self, dag: DAG) -> SimpleScheduler:
         """Rebuild the scheduler from an updated DAG while preserving state."""
         new_scheduler = type(self).from_dag(dag)
-        _check_dispatched_tasks(dag, self._nodes_processing, self._nodes_done)
         new_scheduler.done(*self._nodes_done)
         new_scheduler._nodes_processing = self._nodes_processing.copy()
         return new_scheduler
 
 
 def _extract_priorities_from_tasks(tasks: list[PTask]) -> dict[str, int]:
-    """Prefer generators within each explicit priority tier."""
-    priorities = {}
-    for task in tasks:
-        first = has_mark(task, "try_first")
-        last = has_mark(task, "try_last")
-        tier = 1 if first else -1 if last else 0
-        # Reserve the upper slot in every tier for discovery.
-        priorities[task.signature] = 2 * tier + int(is_task_generator(task))
-    return priorities
+    """Extract priorities from tasks.
+
+    Priorities are set via the [`pytask.mark.try_first`][] and
+    [`pytask.mark.try_last`][] markers. We recode these markers to numeric values to
+    sort all available by priorities. ``try_first`` is assigned the highest value such
+    that it has the rightmost position in the list. Then, we can simply call `list.pop`
+    on the list which is far more efficient than ``list.pop(0)``.
+
+    """
+    priorities = {
+        task.signature: {
+            "try_first": has_mark(task, "try_first"),
+            "try_last": has_mark(task, "try_last"),
+        }
+        for task in tasks
+    }
+
+    numeric_mapping = {(True, False): 1, (False, False): 0, (False, True): -1}
+    return {
+        name: numeric_mapping[(p["try_first"], p["try_last"])]
+        for name, p in priorities.items()
+    }

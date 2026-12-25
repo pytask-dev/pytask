@@ -165,7 +165,7 @@ def _commit_generated_tasks(
     try:
         session.hook.pytask_collect_modify_tasks(session=session, tasks=session.tasks)
         validate_unique_task_signatures(session.tasks)
-        rebuild_execution_graph(session, generator)
+        rebuild_execution_graph(session, generator, generated=True)
     except BaseException:
         # Rejected children remain available in collection_reports for diagnostics.
         # This restores list membership, not arbitrary plugin mutations to tasks.
