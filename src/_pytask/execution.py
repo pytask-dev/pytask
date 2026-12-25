@@ -189,9 +189,15 @@ class ExecutionLoop:
         if result.duration is not None:
             task.attributes["duration"] = result.duration
         if result.logs:
-            self.session.config["pm"].get_plugin("loggingmanager").replay(
-                task, "call", result.logs
-            )
+            try:
+                self.session.config["pm"].get_plugin("loggingmanager").replay(
+                    task, "call", result.logs
+                )
+            except Exception as error:  # noqa: BLE001
+                # A plugin may supply its own logging manager.
+                task.report_sections.append(
+                    ("call", "log", f"Log replay failed ({type(error).__name__})")
+                )
         self.session.warnings.extend(result.warning_reports)
         if result.stdout:
             task.report_sections.append(("call", "stdout", result.stdout))

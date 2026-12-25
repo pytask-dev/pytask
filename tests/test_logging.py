@@ -12,6 +12,7 @@ from _pytask.logging import _humanize_time
 from _pytask.logging import pytask_log_session_footer
 from pytask import ExitCode
 from pytask import TaskOutcome
+from pytask import build
 from pytask import cli
 from tests.conftest import run_in_subprocess
 
@@ -330,3 +331,25 @@ def test_show_traceback(runner, tmp_path, flag):
     assert ("Failures" in result.output) is has_traceback
     assert ("Traceback" in result.output) is has_traceback
     assert ("raise Exception" in result.output) is has_traceback
+
+
+@pytest.mark.parametrize("fail", [False, True])
+def test_bad_live_formatter_preserves_outcome(tmp_path, fail):
+    (tmp_path / "task_bad_format.py").write_text(
+        "import logging\ndef task_run():\n    logging.warning('kept')\n"
+        + ("    raise ValueError('original')\n" if fail else "")
+    )
+    session = build(
+        paths=tmp_path,
+        experimental={"execution-engine": True},
+        log_cli=True,
+        log_cli_format="%(missing)s",
+        log_file=tmp_path / "out.log",
+        log_file_format="%(message)s",
+    )
+    assert session.exit_code == (ExitCode.FAILED if fail else ExitCode.OK)
+    if fail:
+        exc_info = session.execution_reports[0].exc_info
+        assert exc_info is not None
+        assert str(exc_info[1]) == "original"
+    assert (tmp_path / "out.log").read_text().splitlines() == ["kept"]
