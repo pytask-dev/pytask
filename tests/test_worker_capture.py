@@ -168,3 +168,25 @@ def test_async_workers_isolate_node_io_and_task_output(capsys):
         assert result.stdout == f"load {name}\ncall {name}\n"
         assert result.stderr == f"save {name}\n"
     assert capsys.readouterr() == ("", "")
+
+
+@pytest.mark.parametrize("exclusive", [True, False])
+@pytest.mark.parametrize("method", [CaptureMethod.SYS, CaptureMethod.FD])
+def test_unattributed_streams(exclusive, method, capfd):
+    def write():
+        sys.stdout.write("out")
+        sys.stderr.write("err")
+
+    with ThreadPoolExecutor(1) as pool:
+        pool.submit(int).result()
+
+        def run():
+            pool.submit(write).result()
+
+        result = TaskWorker(exclusive_process=exclusive, capture=method).run(
+            TaskWithoutPath(name="run", function=run)
+        )
+    assert result.exc_info is None
+    visible = capfd.readouterr()
+    assert (result.stdout, result.stderr) == (("out", "err") if exclusive else ("", ""))
+    assert (visible.out, visible.err) == (("", "") if exclusive else ("out", "err"))
