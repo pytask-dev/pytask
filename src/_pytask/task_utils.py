@@ -160,6 +160,7 @@ def task(
     name: str | None = None,
     *,
     after: AfterInput = None,
+    executor: str | None = None,
     is_generator: bool = False,
     id: str | None = None,
     kwargs: dict[Any, Any] | None = None,
@@ -167,10 +168,11 @@ def task(
 ) -> Callable[[Callable[P, R_co]], TaskDecorated[P, R_co]]: ...
 
 
-def task(  # noqa: PLR0913
+def task(  # noqa: C901, PLR0913
     name: str | Callable[P, R_co] | None = None,
     *,
     after: AfterInput = None,
+    executor: str | None = None,
     is_generator: bool = False,
     id: str | None = None,  # noqa: A002
     kwargs: dict[Any, Any] | None = None,
@@ -195,6 +197,8 @@ def task(  # noqa: PLR0913
         executed before this task can be executed. See
         [after](../tutorials/defining_dependencies_products.md#after) for more
         information.
+    executor
+        Name of the configured experimental executor for this task.
     is_generator
         An indicator whether this task is a task generator.
     id
@@ -311,6 +315,8 @@ def task(  # noqa: PLR0913
             )
             assert isinstance(unwrapped, TaskFunction)
 
+        if executor is not None:
+            unwrapped.pytask_meta.attributes["executor"] = executor
         if coiled_kwargs:
             unwrapped.pytask_meta.attributes["coiled_kwargs"] = coiled_kwargs
 

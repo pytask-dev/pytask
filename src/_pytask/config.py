@@ -83,8 +83,12 @@ def pytask_configure(pm: PluginManager, raw_config: dict[str, Any]) -> dict[str,
         msg = "experimental.execution-engine must be a boolean."
         raise TypeError(msg)
     if is_experimental_execution(config):
+        config["_named_executors"] = config.pop("executors", {})
         config["executors"] = ExecutorRegistry()
         config["executors"].register("sequential", SequentialExecutor)
+    elif "executors" in config or "default_executor" in config:
+        msg = "Named executors require experimental.execution-engine = true."
+        raise ValueError(msg)
 
     with catch_configured_warnings(config, record=False):
         pm.hook.pytask_parse_config(config=config)
@@ -95,9 +99,11 @@ def pytask_configure(pm: PluginManager, raw_config: dict[str, Any]) -> dict[str,
         pm.hook.pytask_post_parse(config=config)
 
     if is_experimental_execution(config):
-        config["_executor_factory"] = config["executors"].resolve(
-            config.get("executor", "sequential")
-        )
+        factories = config["executors"].bind(config)
+        if len(factories) != 1:
+            msg = "This execution loop supports one configured instance."
+            raise ValueError(msg)
+        config["_executor_factory"] = factories[config["default_executor"]]
 
     return config
 

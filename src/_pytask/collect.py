@@ -27,6 +27,7 @@ from _pytask.console import create_summary_panel
 from _pytask.console import get_file
 from _pytask.exceptions import CollectionError
 from _pytask.exceptions import NodeNotCollectedError
+from _pytask.executors import resolve_route
 from _pytask.mark import MarkGenerator
 from _pytask.mark_utils import get_all_marks
 from _pytask.mark_utils import has_mark
@@ -326,6 +327,7 @@ def pytask_collect_task_protocol(
         )
         if task is not None:
             session.hook.pytask_collect_task_teardown(session=session, task=task)
+            resolve_route(task, session.config)
             return CollectionReport(outcome=CollectionOutcome.SUCCESS, node=task)
 
     except Exception:  # noqa: BLE001
