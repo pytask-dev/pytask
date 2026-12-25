@@ -10,7 +10,9 @@ from _pytask.dag_utils import immediate_task_predecessors
 from _pytask.dag_utils import node_and_neighbors
 from _pytask.dag_utils import task_and_descending_tasks
 from _pytask.scheduler import SimpleScheduler
+from pytask import Capacity
 from pytask import Mark
+from pytask import Resources
 from pytask import Task
 from tests.conftest import noop
 
@@ -156,3 +158,19 @@ def test_rebuild_keeps_in_flight_tasks_out_of_ready_queue(dag):
     assert rebuilt.get_ready(5) == []
     rebuilt.done(second)
     assert rebuilt.get_ready(5) == [third]
+
+
+def test_iterator_reuses_slot_after_inline_completion(dag):
+    scheduler = SimpleScheduler.from_dag(dag)
+    first, second, third, *_ = dag.nodes
+    full = {"default": Capacity(Resources(1), Resources(0))}
+    free = {"default": Capacity(Resources(1), Resources(1))}
+    assert list(scheduler.get_ready(full)) == []
+    ready = scheduler.get_ready(free)
+    assert next(ready) == first
+    scheduler.done(first)
+    assert next(ready) == second
+    assert list(ready) == []
+    scheduler.done(second)
+    assert next(scheduler.get_ready(free)) == third
+    assert free["default"].available.n_workers == 1

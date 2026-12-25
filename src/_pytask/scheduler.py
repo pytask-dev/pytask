@@ -3,9 +3,13 @@
 from __future__ import annotations
 
 import heapq
+from collections.abc import Mapping
 from dataclasses import dataclass
 from dataclasses import field
+from itertools import islice
+from typing import TYPE_CHECKING
 from typing import Protocol
+from typing import overload
 
 from _pytask.dag_graph import DAG
 from _pytask.dag_graph import NoCycleError
@@ -14,12 +18,20 @@ from _pytask.dag_utils import immediate_task_predecessors
 from _pytask.mark_utils import has_mark
 from _pytask.node_protocols import PTask
 
+if TYPE_CHECKING:
+    from collections.abc import Iterator
+
+    from _pytask.executors import Capacity
+
 
 class PScheduler(Protocol):
     """Protocol for schedulers that dispatch ready tasks."""
 
-    def get_ready(self, n: int = 1) -> list[str]:
-        """Get up to ``n`` tasks which are ready."""
+    @overload
+    def get_ready(self, n: int = 1) -> list[str]: ...
+
+    @overload
+    def get_ready(self, capacities: Mapping[str, Capacity], /) -> Iterator[str]: ...
 
     def is_active(self) -> bool:
         """Indicate whether there are still tasks left."""
@@ -40,7 +52,7 @@ class SimpleScheduler:
     _nodes_processing: set[str] = field(default_factory=set)
     _nodes_done: set[str] = field(default_factory=set)
 
-    _ready: list[tuple[int, str]] = field(init=False, default_factory=list)
+    _ready: dict[str, list[tuple[int, str]]] = field(init=False, default_factory=dict)
 
     def __post_init__(self) -> None:
         for node, degree in self.dag.in_degree():
@@ -48,7 +60,11 @@ class SimpleScheduler:
                 self._enqueue(node)
 
     def _enqueue(self, node: str) -> None:
-        heapq.heappush(self._ready, (-self.priorities.get(node, 0), node))
+        task = self.dag.nodes[node]
+        route = getattr(task, "attributes", {}).get("_executor", "default")
+        heapq.heappush(
+            self._ready.setdefault(route, []), (-self.priorities.get(node, 0), node)
+        )
 
     @classmethod
     def from_dag(cls, dag: DAG) -> SimpleScheduler:
@@ -77,23 +93,61 @@ class SimpleScheduler:
             msg = "The DAG contains cycles."
             raise ValueError(msg)
 
-    def get_ready(self, n: int = 1) -> list[str]:
-        """Get up to ``n`` tasks which are ready."""
+    @overload
+    def get_ready(self, n: int = 1) -> list[str]: ...
+
+    @overload
+    def get_ready(self, capacities: Mapping[str, Capacity], /) -> Iterator[str]: ...
+
+    def get_ready(
+        self, n: int | Mapping[str, Capacity] = 1
+    ) -> list[str] | Iterator[str]:
+        """Start a scheduling pass, or return a legacy count-based batch."""
+        if isinstance(n, Mapping):
+            return self._iter_ready(n)
         if not isinstance(n, int) or n < 1:
             msg = "'n' must be an integer greater or equal than 1."
             raise ValueError(msg)
 
-        batch = []
-        while self._ready and len(batch) < n:
-            _, node = heapq.heappop(self._ready)
-            # Rebuilding can queue tasks already dispatched or completed.
-            if node in self.dag.nodes and node not in self._nodes_processing:
-                batch.append(node)
-                self._nodes_processing.add(node)
-
-        # Callers consume the highest priority task from the end of the batch.
+        # Legacy consumers pop the highest priority task from the end.
+        batch = list(islice(self._iter_ready(None), n))
         batch.reverse()
         return batch
+
+    def _iter_ready(self, capacities: Mapping[str, Capacity] | None) -> Iterator[str]:
+        """Claim eligible work in priority order for one capacity snapshot."""
+        remaining = (
+            None
+            if capacities is None
+            else {
+                name: capacity.available.n_workers
+                for name, capacity in capacities.items()
+            }
+        )
+        while self._ready:
+            route = min(
+                (key for key in self._ready if remaining is None or remaining[key]),
+                key=lambda key: self._ready[key][0],
+                default=None,
+            )
+            if route is None:
+                return
+            queue = self._ready[route]
+            _, node = heapq.heappop(queue)
+            if not queue:
+                del self._ready[route]
+            # Rebuilding can queue tasks already dispatched or completed.
+            if node not in self.dag.nodes or node in self._nodes_processing:
+                continue
+            self._nodes_processing.add(node)
+            yield node
+
+            # Inline completion, skipping and submission failures call done()
+            # before resumption. Only outstanding work consumes a slot.
+            if remaining is not None and node in self._nodes_processing:
+                count = remaining[route]
+                assert count is not None
+                remaining[route] = count - 1
 
     def is_active(self) -> bool:
         """Indicate whether there are still tasks left."""
