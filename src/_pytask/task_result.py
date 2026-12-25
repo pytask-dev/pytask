@@ -27,6 +27,7 @@ if TYPE_CHECKING:
     from _pytask.node_protocols import PTask
     from _pytask.node_protocols import TaskNode
     from _pytask.warnings_utils import WarningReport
+    from _pytask.worker_logging import WorkerLog
 
 
 class CarryOverPath(NamedTuple):
@@ -50,7 +51,7 @@ class TaskResult:
     )
     stdout: str
     stderr: str
-    logs: list[dict[str, Any]] = field(default_factory=list)
+    logs: list[WorkerLog] = field(default_factory=list)
     duration: float | None = None
 
     def failure_report(self, task: PTask) -> ExecutionReport:

@@ -87,7 +87,10 @@ class TaskWorker:
         manager = manager or CaptureManager(
             self.capture, shared=not self.exclusive_process
         )
-        with manager.capture() as output, capture_logs(result.logs, self.log_level):
+        with (
+            manager.capture() as output,
+            capture_logs(result.logs, self.log_level, local=self.shared_memory),
+        ):
             try:
                 start = time.perf_counter()
                 try:
