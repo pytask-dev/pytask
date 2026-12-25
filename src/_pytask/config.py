@@ -9,6 +9,7 @@ from typing import Any
 
 from _pytask.config_utils import is_experimental_execution
 from _pytask.console import console
+from _pytask.exclusive import parse_group_limits
 from _pytask.executors import ExecutorRegistry
 from _pytask.executors import SequentialExecutor
 from _pytask.pluginmanager import hookimpl
@@ -83,9 +84,15 @@ def pytask_configure(pm: PluginManager, raw_config: dict[str, Any]) -> dict[str,
         msg = "experimental.execution-engine must be a boolean."
         raise TypeError(msg)
     if is_experimental_execution(config):
+        config["markers"]["exclusive_group"] = (
+            "Run only members of this group together on the same executor."
+        )
         config["_named_executors"] = config.pop("executors", {})
         config["executors"] = ExecutorRegistry()
         config["executors"].register("sequential", SequentialExecutor)
+    elif "exclusive_groups" in config:
+        msg = "exclusive_groups requires experimental.execution-engine = true."
+        raise ValueError(msg)
     elif any(
         key in config
         for key in ("executors", "default_executor", "default_async_executor")
@@ -103,6 +110,9 @@ def pytask_configure(pm: PluginManager, raw_config: dict[str, Any]) -> dict[str,
 
     if is_experimental_execution(config):
         config["_executor_factories"] = config["executors"].bind(config)
+        config["_group_limits"] = parse_group_limits(
+            config.get("exclusive_groups", {}), config["_executor_factories"]
+        )
 
     return config
 
