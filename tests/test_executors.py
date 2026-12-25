@@ -42,7 +42,9 @@ def test_execution_engine_default(tmp_path, pytestconfig):
     assert "executors" not in session.config
 
 
-@pytest.mark.parametrize(("total", "available"), [(2, 3), (2, -1), (2, None)])
+@pytest.mark.parametrize(
+    ("total", "available"), [(2, 3), (2, -1), (2, None), (None, -1)]
+)
 def test_invalid_capacity(total, available):
     with pytest.raises(ValueError, match="Invalid worker capacity"):
         Capacity(Resources(total), Resources(available))
