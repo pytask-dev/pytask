@@ -16,6 +16,7 @@ from _pytask.node_protocols import NodeTree
 from _pytask.node_protocols import PProvisionalNode
 from _pytask.node_protocols import PTask
 from _pytask.node_protocols import PTaskWithPath
+from _pytask.nodes import DirectoryNode
 from _pytask.nodes import Task
 from _pytask.outcomes import TaskOutcome
 from _pytask.tree_util import tree_map_with_path
@@ -32,7 +33,12 @@ TASKS_WITH_PROVISIONAL_NODES = set()
 
 
 def collect_provisional_nodes(
-    session: Session, task: PTask, node: Any, path: tuple[Any, ...]
+    session: Session,
+    task: PTask,
+    node: Any,
+    path: tuple[Any, ...],
+    *,
+    product: bool = False,
 ) -> NodeTree:
     """Collect provisional nodes.
 
@@ -48,6 +54,11 @@ def collect_provisional_nodes(
 
     # Collect provisional nodes and receive raw nodes.
     provisional_nodes = node.collect()
+
+    if session._dag_integrity and not product and type(node) is DirectoryNode:
+        session._dag_integrity.directories.append(
+            (task.signature, str(path[0]), node, set(provisional_nodes))
+        )
 
     # Collect raw nodes.
     node_path = task.path.parent if isinstance(task, PTaskWithPath) else Path.cwd()
@@ -180,7 +191,7 @@ def collect_provisional_products(session: Session, task: PTask) -> None:
     # Replace provisional nodes with their actually resolved nodes.
     previous = task.produces
     task.produces = tree_map_with_path(
-        lambda p, x: collect_provisional_nodes(session, task, x, p),
+        lambda p, x: collect_provisional_nodes(session, task, x, p, product=True),
         task.produces,
     )
 

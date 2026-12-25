@@ -241,7 +241,7 @@ def test_use_data_catalog_with_provisional_node(runner, tmp_path):
 
     # Generate input data
     data_catalog = DataCatalog()
-    data_catalog.add("directory", DirectoryNode(pattern="*.txt"))
+    data_catalog.add("directory", DirectoryNode(pattern="[ab].txt"))
 
     def task_add_content(
         paths: Annotated[List[Path], data_catalog["directory"]]

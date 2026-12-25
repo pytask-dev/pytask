@@ -549,7 +549,7 @@ def test_lock_accept_fails_with_provisional_dependencies(runner, tmp_path):
 
     def task_example(
         paths=DirectoryNode(pattern="*.txt")
-    ) -> Annotated[str, Path("out.txt")]:
+    ) -> Annotated[str, Path("out.csv")]:
         raise RuntimeError("should not execute")
     """
     tmp_path.joinpath("task_module.py").write_text(textwrap.dedent(source))

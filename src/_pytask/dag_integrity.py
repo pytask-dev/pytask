@@ -11,12 +11,16 @@ from _pytask.database_utils import State
 from _pytask.database_utils import database_is_configured
 from _pytask.lockfile import build_portable_task_id
 from _pytask.node_protocols import PProvisionalNode
+from _pytask.nodes import PathNode
 from _pytask.outcomes import TaskOutcome
 from _pytask.tree_util import tree_leaves
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from _pytask.node_protocols import PNode
     from _pytask.node_protocols import PTask
+    from _pytask.nodes import DirectoryNode
     from _pytask.session import Session
 
 _VALID = {TaskOutcome.SUCCESS, TaskOutcome.SKIP_UNCHANGED, TaskOutcome.PERSISTENCE}
@@ -26,6 +30,7 @@ class DAGIntegrity:
     """Track observations at task boundaries independently of persisted states."""
 
     def __init__(self) -> None:
+        self.directories: list[tuple[str, str, DirectoryNode, set[Path]]] = []
         self.states: dict[str, list[tuple[str, PNode, str | None]]] = defaultdict(list)
         self.errors: dict[str, list[str]] = defaultdict(list)
 
@@ -41,11 +46,14 @@ class DAGIntegrity:
             state = known[key] if key in known else node.state()
             observations.append((role, node, state))
 
-    def check_states(self) -> None:
+    def check_states(self, removed: set[tuple[str, str]]) -> None:
         final: dict[str, str | None] = {}
         for key, observations in self.states.items():
             for role, node, before in observations:
                 signature = node.signature
+                # The directory report already identifies these missing inputs.
+                if removed and role == "dependency" and (key, signature) in removed:
+                    continue
                 try:
                     if signature not in final:
                         final[signature] = node.state()
@@ -59,8 +67,51 @@ class DAGIntegrity:
                         f"The {role} {node.name!r} {change} during the build."
                     )
 
+    def check_directories(self, session: Session) -> set[tuple[str, str]]:
+        """Report each directory change once per consumer, input and producer."""
+        removed: set[tuple[str, str]] = set()
+        dag = session.dag
+        for key, arg, node, original in self.directories:
+            label = (
+                f"Directory dependency {arg!r} ({node.pattern!r}) in {node.root_dir}"
+            )
+            try:
+                final = set(node.collect())
+            except OSError as e:
+                self.errors[key].append(f"Cannot verify {label}: {e}")
+                continue
+
+            groups: dict[tuple[str, str | None], list[Path]] = defaultdict(list)
+            for path in sorted(original ^ final):
+                signature = PathNode.from_path(path).signature
+                change = "gained" if path in final else "lost"
+                if path in original:
+                    removed.add((key, signature))
+                # DAG validation guarantees at most one producer per file.
+                writer = (
+                    next(dag.predecessors(signature), None)
+                    if signature in dag.nodes
+                    else None
+                )
+                groups[change, writer].append(path)
+
+            for (change, writer), paths in groups.items():
+                detail = _directory_advice(session, key, writer, change)
+                noun = "file" if len(paths) == 1 else "files"
+                assert node.root_dir is not None
+                names = [str(path.relative_to(node.root_dir)) for path in paths[:10]]
+                if len(paths) > len(names):
+                    names.append(f"… and {len(paths) - len(names)} more")
+                listing = "\n    ".join(names)
+                self.errors[key].append(
+                    f"{label} {change} {len(paths)} {noun} during the build."
+                    f"\n    {listing}\n{detail}"
+                )
+        return removed
+
     def validate(self, session: Session) -> None:
-        self.check_states()
+        removed = self.check_directories(session)
+        self.check_states(removed)
         affected = []
         for report in session.execution_reports:
             messages = self.errors.get(report.task.signature)
@@ -71,6 +122,35 @@ class DAGIntegrity:
                 affected.append(report.task)
         if affected:
             _invalidate(session, affected)
+
+
+def _directory_advice(
+    session: Session, consumer: str, writer: str | None, change: str
+) -> str:
+    from _pytask.provisional_utils import ordering_hint  # noqa: PLC0415
+
+    dag = session.dag
+    producer = cast("PTask", dag.nodes[writer]) if writer is not None else None
+    advice = [f"Declared producer: {producer.name!r}."] if producer else []
+    if change == "lost":
+        advice.append(
+            "Check whether another task or an external process removed these "
+            "inputs. Keep them available throughout the build."
+        )
+    else:
+        advice.append("The task did not receive these files as inputs.")
+        if producer is None:
+            advice.append(
+                "If a task creates these inputs, declare them as its products. "
+                "Otherwise, check for changes outside pytask."
+            )
+        elif hint := ordering_hint(session, dag, consumer, producer):
+            advice.append(f"For inputs, add {hint} to {dag.nodes[consumer].name!r}.")
+        advice.append(
+            "For generated results, use separate input and output directories "
+            "or narrow the input pattern."
+        )
+    return " ".join(advice)
 
 
 def _invalidate(session: Session, tasks: list[PTask]) -> None:

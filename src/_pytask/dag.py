@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import itertools
 import sys
+from fnmatch import fnmatch
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 from rich.text import Text
@@ -23,17 +25,18 @@ from _pytask.exceptions import ResolvingDependenciesError
 from _pytask.mark import select_by_after_keyword
 from _pytask.mark import select_tasks_by_marks_and_expressions
 from _pytask.node_protocols import PNode
+from _pytask.node_protocols import PPathNode
 from _pytask.node_protocols import PProvisionalNode
 from _pytask.node_protocols import PTask
+from _pytask.nodes import DirectoryNode
 from _pytask.nodes import PythonNode
 from _pytask.reports import DagReport
 from _pytask.shared import reduce_names_of_multiple_nodes
+from _pytask.tree_util import tree_leaves
 from _pytask.tree_util import tree_map
 from _pytask.typing import is_task_generator
 
 if TYPE_CHECKING:
-    from pathlib import Path
-
     from _pytask.session import Session
 
 
@@ -73,6 +76,8 @@ def _create_dag_from_tasks(tasks: list[PTask]) -> DAG:
 
     def _add_dependency(dag: DAG, task: PTask, node: PNode | PProvisionalNode) -> None:
         """Add a dependency to the DAG."""
+        if type(node) is DirectoryNode:
+            _check_directory_products(task, node)
         dag.add_edge(node.signature, task.signature)
 
         # If a node is a PythonNode wrapped in another PythonNode, it is a product from
@@ -96,6 +101,47 @@ def _create_dag_from_tasks(tasks: list[PTask]) -> DAG:
         tree_map(lambda x: _add_dependency(dag, task, x), task.depends_on)
         tree_map(lambda x: _add_product(dag, task, x), task.produces)
     return dag
+
+
+def _check_directory_products(task: PTask, node: DirectoryNode) -> None:
+    """Reject self-dependencies even before the declared output exists."""
+    if node.root_dir is None:
+        return
+    for product in tree_leaves(task.produces):
+        if not isinstance(product, PPathNode) or not isinstance(product.path, Path):
+            continue
+        if not product.path.is_relative_to(node.root_dir):
+            continue
+        relative = product.path.relative_to(node.root_dir)
+        if _matches_file(relative, node.pattern):
+            msg = (
+                f"Task {task.name!r} declares product {str(product.path)!r} "
+                f"which matches its own directory dependency {node.pattern!r} "
+                f"in {str(node.root_dir)!r}. Narrow the input pattern or move "
+                "the product outside the input directory."
+            )
+            raise ResolvingDependenciesError(msg)
+
+
+def _matches_file(relative: Path, pattern: str) -> bool:
+    """Match from the glob root, including zero or more directories for **."""
+    parts = Path(pattern).parts
+    if not parts or parts[-1] == "**" or pattern.endswith("/"):
+        return False
+    # Path.match is suffix-based and does not support recursive wildcards.
+    positions = {0}
+    for part in parts:
+        if not positions:
+            return False
+        if part == "**":
+            positions = set(range(min(positions), len(relative.parts)))
+        else:
+            positions = {
+                i + 1
+                for i in positions
+                if i < len(relative.parts) and fnmatch(relative.parts[i], part)
+            }
+    return len(relative.parts) in positions
 
 
 def _modify_dag(session: Session, dag: DAG) -> DAG:
