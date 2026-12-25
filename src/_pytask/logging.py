@@ -39,6 +39,7 @@ if TYPE_CHECKING:
     from _pytask.node_protocols import PTask
     from _pytask.outcomes import CollectionOutcome
     from _pytask.session import Session
+    from _pytask.worker_logging import WorkerLog
 
 
 with contextlib.suppress(ImportError):
@@ -445,12 +446,16 @@ class LoggingManager:
             default=logging.getLogger().level,
         )
 
-    def replay(self, task: PTask, when: str, records: list[dict[str, Any]]) -> None:
+    def replay(self, task: PTask, when: str, records: list[WorkerLog]) -> None:
         """Format records once on the coordinator using each destination's level."""
         self.report_handler.reset()
         for data in records:
             try:
-                record = logging.makeLogRecord(data)
+                record = (
+                    data
+                    if isinstance(data, logging.LogRecord)
+                    else logging.makeLogRecord(data)
+                )
             except Exception as error:  # noqa: BLE001
                 task.report_sections.append(
                     (
@@ -544,9 +549,9 @@ class LoggingManager:
     @contextlib.contextmanager
     def _task_logging(self, when: str, task: PTask) -> Generator[None, None, None]:
         if self.experimental:
-            records: list[dict[str, Any]] = []
+            records: list[WorkerLog] = []
             try:
-                with capture_logs(records, self.worker_level):
+                with capture_logs(records, self.worker_level, local=True):
                     yield
             finally:
                 self.replay(task, when, records)

@@ -1,6 +1,7 @@
 import logging
 import pickle
 from concurrent.futures import ThreadPoolExecutor
+from decimal import Decimal
 from threading import Barrier
 from unittest.mock import call
 from unittest.mock import patch
@@ -51,3 +52,15 @@ def test_overlapping_capture_configures_root_once():
         ]
     assert root.level == original
     assert root.handlers == handlers
+
+
+@pytest.mark.parametrize("local", [True, False])
+def test_numeric_logging_extra(local):
+    records = []
+    with capture_logs(records, logging.WARNING, local=local):
+        logging.getLogger("worker").warning("price", extra={"price": Decimal("1.23")})
+    record = records[0]
+    if not local:
+        payload = pickle.loads(pickle.dumps(record))  # noqa: S301
+        record = logging.makeLogRecord(payload)
+    assert logging.Formatter("%(price).2f %(message)s").format(record) == "1.23 price"
