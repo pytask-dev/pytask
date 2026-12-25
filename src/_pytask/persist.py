@@ -36,12 +36,12 @@ def pytask_parse_config(config: dict[str, Any]) -> None:
 
 @hookimpl
 def pytask_execute_task_setup(session: Session, task: PTask) -> None:
-    """Exit persisting tasks early.
+    """Check persistence during legacy setup."""
+    check_persistence(session, task)
 
-    This check needs to run after the same hook implementation that resolves provisional
-    dependencies and before the same hook implementation for skipping tasks.
 
-    """
+def check_persistence(session: Session, task: PTask) -> None:
+    """Exit persisting tasks early after resolving dependencies and skips."""
     if has_mark(task, "persist"):
         stateful_nodes: list[tuple[PTask | PNode, str | None]] = []
         for name in node_and_neighbors(session.dag, task.signature):
