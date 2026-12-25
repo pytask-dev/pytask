@@ -618,21 +618,31 @@ def test_pdb_with_task_that_returns(tmp_path, runner):
 
 @pytest.mark.skipif(not IS_PEXPECT_INSTALLED, reason="pexpect is not installed.")
 @pytest.mark.skipif(sys.platform == "win32", reason="pexpect cannot spawn on Windows.")
-def test_trace_with_task_that_returns(tmp_path):
+@pytest.mark.parametrize("experimental", [True, False])
+def test_trace_with_task_that_returns(tmp_path, experimental):
+    (tmp_path / "pyproject.toml").write_text(
+        "[tool.pytask.ini_options.experimental]\n"
+        f"execution-engine = {str(experimental).lower()}"
+    )
     source = """
     from typing import Annotated
     from pathlib import Path
 
     def task_example() -> Annotated[str, Path("data.txt")]:
-        return "1"
+        value = "returned once"
+        print("hidden after continue")
+        return value
     """
     tmp_path.joinpath("task_module.py").write_text(textwrap.dedent(source))
 
-    child = pexpect.spawn(f"pytask {tmp_path.as_posix()}")
+    child = pexpect.spawn("pytask --trace", cwd=str(tmp_path), timeout=15)
+    child.expect("Pdb")
+    assert b"task_example" in child.before
     child.sendline("c")
-    rest = child.read().decode("utf8")
-    assert "1 succeeded" in _escape_ansi(rest)
-    assert tmp_path.joinpath("data.txt").read_text() == "1"
+    rest = _escape_ansi(child.read().decode("utf8"))
+    assert "hidden after continue" not in rest
+    assert "Succeeded in" in rest
+    assert tmp_path.joinpath("data.txt").read_text() == "returned once"
     _flush(child)
 
 
@@ -657,6 +667,8 @@ def test_async_trace_stops_on_first_task_line(tmp_path):
         "    value = 42\n"
         "    await asyncio.sleep(0)\n"
         "    print('captured after continue')\n"
+        "    with open('calls.txt', 'a', encoding='utf-8') as file:\n"
+        "        file.write(str(value))\n"
     )
     result = subprocess.run(
         ("pytask", "--trace"),
@@ -674,3 +686,4 @@ def test_async_trace_stops_on_first_task_line(tmp_path):
     assert "value = 42" in output.split("(Pdb)", 1)[0], output
     assert "(Pdb) 42" in output
     assert "captured after continue" not in output
+    assert (tmp_path / "calls.txt").read_text() == "42"
