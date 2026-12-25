@@ -49,6 +49,7 @@ class TaskResult:
     )
     stdout: str
     stderr: str
+    duration: float | None = None
 
     def failure_report(self, task: PTask) -> ExecutionReport:
         """Create a report on the coordinator, allowing worker-specific diagnostics."""

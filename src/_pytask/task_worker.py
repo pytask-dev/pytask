@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import time
 from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
@@ -81,7 +82,11 @@ class TaskWorker:
         )
         with capture_output(self.capture, shared=not self.exclusive_process) as output:
             try:
-                yield result
+                start = time.perf_counter()
+                try:
+                    yield result
+                finally:
+                    result.duration = time.perf_counter() - start
             except (Exception, KeyboardInterrupt, SystemExit) as error:  # noqa: BLE001
                 info = (type(error), error, error.__traceback__)
                 if self.shared_memory:
