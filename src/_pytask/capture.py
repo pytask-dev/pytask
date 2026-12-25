@@ -121,6 +121,7 @@ def pytask_post_parse(config: dict[str, Any]) -> None:
     pluginmanager = config["pm"]
     capman = CaptureManager(config["capture"])
     pluginmanager.register(capman, "capturemanager")
+    pluginmanager.register(CapturePlugin(capman), "captureplugin")
     capman.stop_capturing()
     capman.start_capturing()
     capman.suspend()
@@ -851,9 +852,9 @@ class CaptureManager:
 
     """
 
-    def __init__(self, method: CaptureMethod) -> None:
+    def __init__(self, method: CaptureMethod, *, shared: bool = False) -> None:
         self._method = method
-        self._shared = False
+        self._shared = shared
         self._capturing: MultiCapture[str] | None = None
 
     def __repr__(self) -> str:
@@ -921,30 +922,38 @@ class CaptureManager:
                 self._shared = False
 
     @contextlib.contextmanager
-    def task_capture(self, when: str, task: PTask) -> Generator[None, None, None]:
-        """Pipe captured stdout and stderr into report sections."""
-        if self._shared:
-            try:
-                with capture_output(self._method, shared=True) as output:
-                    yield
-            finally:
-                if output.out:
-                    task.report_sections.append((when, "stdout", output.out))
-                if output.err:
-                    task.report_sections.append((when, "stderr", output.err))
+    def capture(self) -> Generator[_Output, None, None]:
+        """Collect one phase using session streams or a worker-local capture."""
+        if self._shared or self._capturing is None:
+            with capture_output(self._method, shared=self._shared) as output:
+                yield output
             return
+        output = _Output()
         self.resume()
-
         try:
-            yield
+            yield output
         finally:
             self.suspend(in_=False)
+            output.out, output.err = self.read()
 
-            out, err = self.read()
-            if out:
-                task.report_sections.append((when, "stdout", out))
-            if err:
-                task.report_sections.append((when, "stderr", err))
+
+class CapturePlugin:
+    """Attach captured output to reports for hook-driven phases."""
+
+    def __init__(self, manager: CaptureManager) -> None:
+        self.manager = manager
+
+    @contextlib.contextmanager
+    def task_capture(self, when: str, task: PTask) -> Generator[None, None, None]:
+        output = _Output()
+        try:
+            with self.manager.capture() as output:
+                yield
+        finally:
+            if output.out:
+                task.report_sections.append((when, "stdout", output.out))
+            if output.err:
+                task.report_sections.append((when, "stderr", output.err))
 
     # Hooks
 
@@ -980,5 +989,5 @@ class CaptureManager:
         Here, we stop the capture manager before logging the final collection status.
 
         """
-        self.suspend(in_=True)
+        self.manager.suspend(in_=True)
         return (yield)

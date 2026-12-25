@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 from typing import TypeVar
 
-from _pytask.capture import capture_output
+from _pytask.capture import CaptureManager
 from _pytask.capture_utils import CaptureMethod
 from _pytask.execute_utils import invoke_task
 from _pytask.execute_utils import invoke_task_async
@@ -72,7 +72,9 @@ class TaskWorker:
             yield
 
     @contextmanager
-    def _execution_context(self) -> Generator[TaskResult, None, None]:
+    def _execution_context(
+        self, manager: CaptureManager | None = None
+    ) -> Generator[TaskResult, None, None]:
         result = TaskResult(
             carry_over_products=None,
             warning_reports=[],
@@ -80,7 +82,10 @@ class TaskWorker:
             stdout="",
             stderr="",
         )
-        with capture_output(self.capture, shared=not self.exclusive_process) as output:
+        manager = manager or CaptureManager(
+            self.capture, shared=not self.exclusive_process
+        )
+        with manager.capture() as output:
             try:
                 start = time.perf_counter()
                 try:
@@ -98,10 +103,15 @@ class TaskWorker:
         if self.shared_memory:
             result.carry_over_products = None
 
-    def run(self, task: PTask) -> TaskResult:
+    def run(
+        self, task: PTask, *, capture_manager: CaptureManager | None = None
+    ) -> TaskResult:
         """Load, invoke and save on the calling thread."""
         __tracebackhide__ = True
-        with self._execution_context() as result, self._warnings(task, result):
+        with (
+            self._execution_context(capture_manager) as result,
+            self._warnings(task, result),
+        ):
             kwargs = load_task_arguments(task)
             out = invoke_task(task, kwargs)
             result.carry_over_products = collect_task_products(task, out)
