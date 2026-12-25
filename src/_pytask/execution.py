@@ -27,6 +27,7 @@ if TYPE_CHECKING:
     from concurrent.futures import Future
 
     from _pytask.executors import Executor
+    from _pytask.logging import LoggingManager
     from _pytask.scheduler import PScheduler
     from _pytask.session import Session
     from _pytask.task_result import TaskResult
@@ -37,6 +38,7 @@ class ExecutionLoop:
 
     def __init__(self, session: Session) -> None:
         self.session = session
+        self.live_logs: LoggingManager | None = None
         self.pending: dict[Future[TaskResult], tuple[PTask, float]] = {}
         self.executors: dict[str, Executor] = {}
 
@@ -52,6 +54,9 @@ class ExecutionLoop:
         with ExitStack() as stack:
             if "pm" in config and (logs := config["pm"].get_plugin("loggingmanager")):
                 stack.enter_context(session_logs(logs))
+                if logs.live_log_handler is not None:
+                    self.live_logs = logs
+                    stack.callback(logs.drain)
             if config.get("_shared_capture") and not (
                 config["dry_run"] or config["explain"]
             ):
@@ -103,7 +108,13 @@ class ExecutionLoop:
             if not self.pending:
                 msg = "No worker can accept a ready task and no work is pending."
                 raise RuntimeError(msg)
-            done, _ = wait(self.pending, return_when=FIRST_COMPLETED)
+            if self.live_logs is None:
+                done, _ = wait(self.pending, return_when=FIRST_COMPLETED)
+            else:
+                ready = self.live_logs.ready
+                completed, _ = wait([*self.pending, ready], return_when=FIRST_COMPLETED)
+                self.live_logs.drain()
+                done = {future for future in self.pending if future in completed}
             for future in done:
                 self._finish(future)
 
