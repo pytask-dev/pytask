@@ -254,6 +254,9 @@ def pytask_execute_task_setup(session: Session, task: PTask) -> None:  # noqa: C
     # method for the node classes.
     for product in dag.successors(task.signature):
         node = dag.nodes[product]
+        if isinstance(node, PTask):
+            # Ordering edges from generators do not represent products.
+            continue
         if not isinstance(node, (PNode, PProvisionalNode)):
             msg = f"Expected product node for signature {product!r}."
             raise TypeError(msg)

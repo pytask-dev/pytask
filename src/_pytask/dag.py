@@ -29,6 +29,7 @@ from _pytask.nodes import PythonNode
 from _pytask.reports import DagReport
 from _pytask.shared import reduce_names_of_multiple_nodes
 from _pytask.tree_util import tree_map
+from _pytask.typing import is_task_generator
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -107,15 +108,18 @@ def _modify_dag(session: Session, dag: DAG) -> DAG:
     for task in session.tasks:
         after = task.attributes.get("after")
         if isinstance(after, list):
-            for temporary_id in after:
-                other_task = temporary_id_to_task[temporary_id]
-                for successor in dag.successors(other_task.signature):
-                    dag.add_edge(successor, task.signature)
+            signatures = {temporary_id_to_task[key].signature for key in after}
         elif isinstance(after, str):
-            task_signature = task.signature
             signatures = select_by_after_keyword(session, after)
-            signatures.discard(task_signature)
-            for signature in signatures:
+            signatures.discard(task.signature)
+        else:
+            continue
+        for signature in signatures:
+            predecessor = dag.nodes[signature]
+            if isinstance(predecessor, PTask) and is_task_generator(predecessor):
+                # Generators have no products through which to express ordering.
+                dag.add_edge(signature, task.signature)
+            else:
                 for successor in dag.successors(signature):
                     dag.add_edge(successor, task.signature)
     return dag

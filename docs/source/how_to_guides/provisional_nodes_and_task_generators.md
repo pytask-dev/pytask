@@ -99,3 +99,33 @@ content to a `.txt` file.
 Task generators are only used to define other tasks. Their ordinary return values are
 ignored. Task generators cannot define products with a `produces` function argument or
 a return annotation.
+
+### Ordering generators and consumers
+
+Within a priority level, pytask schedules ready generators first. A generator may
+still be waiting for its own inputs when another task is ready to read an existing
+file. If a generated task will replace that file, order the reader explicitly.
+
+```python
+from pathlib import Path
+
+from pytask import task
+
+
+@task(is_generator=True)
+def task_generate():
+    @task
+    def task_write(produces=Path("data.csv")):
+        produces.write_text("new data")
+
+
+@task(after=task_generate)
+def task_read(data=Path("data.csv"), produces=Path("result.csv")):
+    produces.write_text(data.read_text())
+```
+
+The `after` argument makes the reader wait for discovery. The dependency on
+`data.csv` then makes it wait for `task_write`. If a graph update reveals an
+unfinished producer after the reader was dispatched, pytask stops the build and
+identifies the dependency, producer and reader. For provisional products, use
+`after` to order the reader after the task that creates the files.

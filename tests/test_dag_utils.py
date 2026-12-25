@@ -156,3 +156,44 @@ def test_rebuild_keeps_in_flight_tasks_out_of_ready_queue(dag):
     assert rebuilt.get_ready(5) == []
     rebuilt.done(second)
     assert rebuilt.get_ready(5) == [third]
+
+
+def test_rebuild_rejects_late_producer_of_in_flight_task(dag):
+    scheduler = SimpleScheduler.from_dag(dag)
+    (consumer,) = scheduler.get_ready()
+    producer = Task(base_name="late", path=Path(), function=noop)
+    dag.add_node(producer.signature, producer)
+    dag.add_edge(producer.signature, consumer)
+    with pytest.raises(ValueError, match=r"dispatched.*late"):
+        scheduler.rebuild(dag)
+    assert scheduler._nodes_processing == {consumer}
+
+
+def test_generator_dispatched_before_other_ready_tasks():
+    dag = DAG()
+    reader = Task(base_name="read", path=Path(), function=noop)
+    generator = Task(
+        base_name="generate",
+        path=Path(),
+        function=noop,
+        attributes={"is_generator": True},
+    )
+    for task in (reader, generator):
+        dag.add_node(task.signature, task)
+    scheduler = SimpleScheduler.from_dag(dag)
+    assert scheduler.get_ready(2) == [generator.signature]
+
+
+def test_rebuild_accepts_already_satisfied_dependency():
+    dag = DAG()
+    tasks = [Task(base_name=name, path=Path(), function=noop) for name in ("a", "b")]
+    for task in tasks:
+        dag.add_node(task.signature, task)
+    scheduler = SimpleScheduler.from_dag(dag)
+    (producer,) = scheduler.get_ready()
+    scheduler.done(producer)
+    (consumer,) = scheduler.get_ready()
+    dag.add_edge(producer, consumer)
+    rebuilt = scheduler.rebuild(dag)
+    rebuilt.done(consumer)
+    assert not rebuilt.is_active()
