@@ -7,6 +7,7 @@ from typing import Any
 
 from _pytask.collect import _clear_annotation_locals
 from _pytask.config import hookimpl
+from _pytask.config_utils import is_experimental_execution
 from _pytask.exceptions import CollectionError
 from _pytask.execute_utils import execute_task
 from _pytask.node_protocols import PTask
@@ -37,7 +38,8 @@ if TYPE_CHECKING:
 @hookimpl(tryfirst=True)
 def pytask_execute_task_setup(session: Session, task: PTask) -> None:
     """Resolve provisional dependencies during legacy setup."""
-    resolve_provisional_dependencies(session, task)
+    if not is_experimental_execution(session.config):
+        resolve_provisional_dependencies(session, task)
 
 
 def resolve_provisional_dependencies(session: Session, task: PTask) -> None:
