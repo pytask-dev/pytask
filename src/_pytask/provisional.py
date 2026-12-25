@@ -53,6 +53,9 @@ def pytask_execute_task_setup(session: Session, task: PTask) -> None:
             task.depends_on = previous
             session.should_stop = True
             raise
+    if session._dag_integrity:
+        audit = session._dag_integrity
+        audit.started[task.signature] = next(audit.events)
 
 
 @hookimpl

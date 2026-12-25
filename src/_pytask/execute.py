@@ -349,6 +349,9 @@ def _index_task_report(
 ) -> Generator[None, Any, Any]:
     """Index the processed report even when another plugin handles it first."""
     result = yield
+    if session._dag_integrity:
+        audit = session._dag_integrity
+        audit.finished[report.task.signature] = next(audit.events)
     session._task_reports[report.task.signature] = report
     return result
 
