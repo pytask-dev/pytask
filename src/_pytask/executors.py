@@ -6,6 +6,7 @@ import inspect
 from concurrent.futures import Future
 from dataclasses import dataclass
 from functools import partial
+from threading import Lock
 from typing import TYPE_CHECKING
 from typing import Any
 from typing import Protocol
@@ -120,11 +121,39 @@ class SequentialExecutor:
         """There are no background workers to stop."""
 
 
+class CapacityNotifier:
+    """Coalesce capacity changes into one wakeup for the current scheduling pass."""
+
+    def __init__(self) -> None:
+        self._lock = Lock()
+        self._signal: Future[None] | None = None
+
+    def subscribe(self) -> Future[None]:
+        """Arm before inspecting any executor. Only the coordinator subscribes."""
+        with self._lock:
+            if self._signal is None:
+                self._signal = Future()
+            return self._signal
+
+    def notify(self) -> None:
+        """Wake at most once until the coordinator subscribes again."""
+        with self._lock:
+            signal, self._signal = self._signal, None
+        if signal is not None:
+            signal.set_result(None)
+
+    def close(self) -> None:
+        """Ignore late notifications after the coordinator stops waiting."""
+        with self._lock:
+            self._signal = None
+
+
 class ExecutorRegistry:
     """Factories registered during configuration of one build."""
 
     def __init__(self) -> None:
         self._factories: dict[str, Callable[..., Executor]] = {}
+        self._notifying: set[str] = set()
         self._environments: dict[str, tuple[bool, bool]] = {}
 
     def register(
@@ -134,11 +163,17 @@ class ExecutorRegistry:
         *,
         shared_memory: bool | None = None,
         exclusive_process: bool | None = None,
+        capacity_notifications: bool = False,
     ) -> None:
         """Declare both properties to receive a configured worker keyword.
 
         Shared memory lets a call update the coordinator's Python nodes directly.
         Exclusive process access allows redirecting process-wide descriptors.
+
+        Set capacity_notifications to receive a thread-safe, zero-argument
+        notify_capacity_changed callback. Call it after publishing additional
+        capacity while work is pending. Repeated notifications may coalesce.
+        Task completions already wake the coordinator.
         """
         if not name or name == "none" or name in self._factories:
             msg = f"Executor name {name!r} is reserved or already registered."
@@ -148,6 +183,8 @@ class ExecutorRegistry:
         elif shared_memory is not None or exclusive_process is not None:
             msg = "Declare both shared_memory and exclusive_process."
             raise ValueError(msg)
+        if capacity_notifications:
+            self._notifying.add(name)
         self._factories[name] = factory
 
     def resolve(self, name: str) -> Callable[..., Executor]:
@@ -210,6 +247,10 @@ class ExecutorRegistry:
                     "Sequential execution is standalone. Use threads with n_workers=1."
                 )
                 raise ValueError(msg)
+            if kind in self._notifying:
+                if "_capacity_notifier" not in config:
+                    config["_capacity_notifier"] = CapacityNotifier()
+                options["notify_capacity_changed"] = config["_capacity_notifier"].notify
             if kind in self._environments:
                 shared, exclusive = self._environments[kind]
                 options["worker"] = _make_worker(
