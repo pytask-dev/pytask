@@ -2,30 +2,21 @@
 
 from __future__ import annotations
 
-import os
-from collections import Counter
-from contextlib import contextmanager
-from contextlib import suppress
 from dataclasses import dataclass
 from dataclasses import field
-from time import perf_counter
 from typing import TYPE_CHECKING
 from typing import Any
 from typing import NamedTuple
 
 import click
 from rich.box import ROUNDED
-from rich.console import Console
 from rich.errors import LiveError
 from rich.live import Live
-from rich.spinner import Spinner
 from rich.status import Status
 from rich.style import Style
 from rich.table import Table
 from rich.text import Text
 
-from _pytask import terminal
-from _pytask.capture_utils import CaptureMethod
 from _pytask.console import console
 from _pytask.console import format_task_name
 from _pytask.logging_utils import TaskExecutionStatus
@@ -59,9 +50,9 @@ def pytask_extend_command_line_interface(cli: click.Group) -> None:
         ),
         click.Option(
             ["--sort-table/--do-not-sort-table"],
-            default=None,
+            default=True,
             type=bool,
-            help="Sort the final task table alphabetically.",
+            help="Sort the table of tasks at the end of the execution.",
         ),
     ]
     cli.commands["build"].params.extend(additional_parameters)
@@ -80,6 +71,7 @@ def pytask_post_parse(config: dict[str, Any]) -> None:
             verbose=config["verbose"],
             editor_url_scheme=config["editor_url_scheme"],
             render_immediately=console.is_interactive,
+            sort_final_table=config["sort_table"],
         )
         config["pm"].register(live_execution, "live_execution")
 
@@ -95,15 +87,6 @@ def pytask_execute(session: Session) -> Generator[None, None, None]:
         live_execution = session.config["pm"].get_plugin("live_execution")
         if live_execution:
             live_execution.n_tasks = len(session.tasks)
-            live_execution.compact = terminal.compact(session)
-            # When task writes are visible, keep Rich's normal stdout proxy.
-            live_execution.animate = live_execution.compact and session.config[
-                "capture"
-            ] in (CaptureMethod.FD, CaptureMethod.SYS)
-            sort = session.config["sort_table"]
-            live_execution.sort_final_table = (
-                not live_execution.compact if sort is None else sort
-            )
     return (yield)
 
 
@@ -114,6 +97,17 @@ class LiveManager:
     This class allows to display live information during a session and handles the
     interaction with the `_pytask.debugging.PytaskPDB`.
 
+    The renderable is not updated automatically for two reasons.
+
+    1. Usually, the duration of tasks is highly heterogeneous and there are probably not
+       many tasks which last much less than a second. Therefore, updating the renderable
+       automatically by a fixed time interval seems unnecessary.
+
+    2. To update the renderable automatically a thread is started which pushes the
+       updates. When a task is run simultaneously and capturing is activated, all
+       updates will be captured and added to the stdout of the task instead of printed
+       to the terminal.
+
     """
 
     _live: Live = field(
@@ -121,57 +115,6 @@ class LiveManager:
             renderable=None, console=console, auto_refresh=False
         )
     )
-
-    @contextmanager
-    def collection(self, *, animate: bool) -> Generator[None, None, None]:
-        """Refresh the spinner during imports, before task capture starts."""
-        original = self._live
-        if animate:
-            self._live = Live(console=console, transient=True, refresh_per_second=8)
-        try:
-            self.start()
-            try:
-                yield
-            finally:
-                if self.is_started:
-                    self.stop(transient=True)
-        finally:
-            self._live = original
-
-    @contextmanager
-    def execution(self, *, animate: bool) -> Generator[None, None, None]:
-        """Keep refreshes off the file descriptors redirected during each task."""
-        original = self._live
-        stream = None
-        if animate and console.is_terminal and not console.is_jupyter:
-            # Interactive hosts such as IDEs may not expose a descriptor.
-            with suppress(OSError, ValueError, AttributeError):
-                # Duplicate before task capture starts. Saving sys.stdout alone
-                # would still follow dup2 when fd capture redirects descriptor 1.
-                stream = os.fdopen(os.dup(console.file.fileno()), "w", encoding="utf-8")
-        try:
-            if stream is not None:
-                display = Console(
-                    file=stream, force_terminal=True, no_color=console.no_color
-                )
-                # The capture manager owns sys.stdout and sys.stderr, including
-                # when a debugger or a live log pauses and resumes the display.
-                self._live = Live(
-                    console=display,
-                    refresh_per_second=8,
-                    transient=True,
-                    redirect_stdout=False,
-                    redirect_stderr=False,
-                )
-            self.start()
-            try:
-                yield
-            finally:
-                self.stop(transient=True)
-        finally:
-            self._live = original
-            if stream is not None:
-                stream.close()
 
     def start(self) -> None:
         global _LIVE_DISPLAY_OWNER  # noqa: PLW0603
@@ -229,16 +172,12 @@ class LiveManager:
 class _TaskEntry:
     task: PTask
     status: TaskExecutionStatus
-    position: int
-    started: float = field(default_factory=perf_counter)
 
 
 class _ReportEntry(NamedTuple):
     name: str
     outcome: TaskOutcome
     task: PTask
-    duration: float
-    position: int
 
 
 @dataclass(eq=False, kw_only=True)
@@ -252,9 +191,6 @@ class LiveExecution:
     initial_status: TaskExecutionStatus = TaskExecutionStatus.RUNNING
     sort_final_table: bool = False
     render_immediately: bool = True
-    compact: bool = False
-    animate: bool = False
-    started: float = field(default_factory=perf_counter)
     n_tasks: int | str = "x"
     _reports: list[_ReportEntry] = field(default_factory=list)
     _running_tasks: dict[str, _TaskEntry] = field(default_factory=dict)
@@ -262,18 +198,16 @@ class LiveExecution:
     @hookimpl(wrapper=True)
     def pytask_execute_build(self) -> Generator[None, None, None]:
         """Wrap the execution with the live manager and yield a table at the end."""
-        self.started = perf_counter()
+        self.live_manager.start()
         try:
-            with self.live_manager.execution(animate=self.animate):
-                return (yield)
+            return (yield)
         finally:
+            self.live_manager.stop(transient=True)
             table = self._generate_table(
                 reduce_table=False, sort_table=self.sort_final_table, add_caption=False
             )
             if table is not None:
                 console.print(table)
-                if self.compact:
-                    console.print()
 
     @hookimpl(tryfirst=True)
     def pytask_execute_task_log_start(self, task: PTask) -> bool:
@@ -289,7 +223,7 @@ class LiveExecution:
 
     def _generate_table(
         self, reduce_table: bool, sort_table: bool, add_caption: bool
-    ) -> Table | terminal.ExecutionDisplay | None:
+    ) -> Table | None:
         """Generate the table.
 
         First, display all completed tasks and, then, all running tasks.
@@ -325,9 +259,6 @@ class LiveExecution:
         if sort_table:
             relevant_reports.sort(key=lambda report: report.name)
 
-        if self.compact:
-            return self._compact_table(relevant_reports, add_caption)
-
         table: Table | None
         if add_caption:
             table = Table(
@@ -362,51 +293,6 @@ class LiveExecution:
             return None
         return table
 
-    def _compact_table(
-        self, reports: list[_ReportEntry], live: bool
-    ) -> Table | terminal.ExecutionDisplay | None:
-        table = Table.grid(expand=True, padding=(0, 1))
-        table.add_column(ratio=1, overflow="fold")
-        table.add_column(no_wrap=True, justify="right")
-        previous = ""
-        running = 0
-        entries: list[_ReportEntry | _TaskEntry] = [
-            *reports,
-            *self._running_tasks.values(),
-        ]
-        if live or not self.sort_final_table:
-            entries.sort(key=lambda entry: entry.position)
-        for entry in entries:
-            if isinstance(entry, _ReportEntry):
-                marker = {
-                    TaskOutcome.SUCCESS: ("✓", "green"),
-                    TaskOutcome.FAIL: ("✗", "bold red"),
-                    TaskOutcome.WOULD_BE_EXECUTED: (">", "cyan"),
-                }[entry.outcome]
-                duration = entry.duration
-            else:
-                active = entry.status == TaskExecutionStatus.RUNNING
-                running += active
-                marker = None if active else ("·", "dim")
-                duration = terminal.Elapsed(entry.started)
-            previous = terminal.task_row(
-                table,
-                format_task_name(entry.task, self.editor_url_scheme),
-                previous,
-                marker,
-                duration,
-            )
-        if live and isinstance(self.n_tasks, int):
-            return terminal.ExecutionDisplay(
-                table,
-                Counter(r.outcome for r in self._reports),
-                self.n_tasks,
-                running,
-                len(self._running_tasks) - running,
-                self.started,
-            )
-        return table if table.rows else None
-
     def _update_table(
         self,
         reduce_table: bool = True,
@@ -422,33 +308,25 @@ class LiveExecution:
     def add_task(self, new_running_task: PTask, status: TaskExecutionStatus) -> None:
         """Add a new running task."""
         self._running_tasks[new_running_task.signature] = _TaskEntry(
-            task=new_running_task,
-            status=status,
-            position=len(self._reports) + len(self._running_tasks),
+            task=new_running_task, status=status
         )
         if self.render_immediately:
             self._update_table()
 
     def update_task(self, signature: str, status: TaskExecutionStatus) -> None:
         """Update the status of a running task."""
-        entry = self._running_tasks[signature]
-        if status != entry.status:
-            entry.started = perf_counter()
-        entry.status = status
+        self._running_tasks[signature].status = status
         if self.render_immediately:
             self._update_table()
 
     def update_report(self, new_report: ExecutionReport) -> None:
         """Update the status of a running task by adding its report."""
-        entry = self._running_tasks.pop(new_report.task.signature)
-        duration = perf_counter() - entry.started
+        self._running_tasks.pop(new_report.task.signature)
         self._reports.append(
             _ReportEntry(
                 name=new_report.task.name,
                 outcome=new_report.outcome,
                 task=new_report.task,
-                duration=duration,
-                position=entry.position,
             )
         )
         if self.render_immediately:
@@ -461,28 +339,20 @@ class LiveCollection:
 
     live_manager: LiveManager
     render_immediately: bool = True
-    _started: float = 0
-    _spinner: Spinner = field(default_factory=lambda: Spinner("dots", style="cyan"))
     _n_collected_tasks: int = 0
     _n_errors: int = 0
 
     @hookimpl(wrapper=True)
-    def pytask_collect(self, session: Session) -> Generator[None, None, None]:
-        """Show the project immediately, including while importing the first file."""
-        compact = terminal.compact(session)
-        self._started = perf_counter()
-        with self.live_manager.collection(animate=compact):
-            if compact:
-                self._update_status(session)
-            return (yield)
+    def pytask_collect(self) -> Generator[None, None, None]:
+        """Start the status of the collection."""
+        self.live_manager.start()
+        return (yield)
 
     @hookimpl
-    def pytask_collect_file_log(
-        self, session: Session, reports: list[CollectionReport]
-    ) -> None:
+    def pytask_collect_file_log(self, reports: list[CollectionReport]) -> None:
         """Update the status after a file is collected."""
         self._update_statistics(reports)
-        self._update_status(session)
+        self._update_status()
 
     @hookimpl(wrapper=True)
     def pytask_collect_log(self) -> Generator[None, None, None]:
@@ -498,22 +368,12 @@ class LiveCollection:
             else:
                 self._n_errors += 1
 
-    def _update_status(self, session: Session) -> None:
+    def _update_status(self) -> None:
         """Update the status."""
         if not self.render_immediately:
             return
-        if terminal.compact(session):
-            self.live_manager.update(
-                terminal.CollectionHeader(
-                    session,
-                    self._started,
-                    self._n_collected_tasks,
-                    spinner=self._spinner,
-                    errors=self._n_errors,
-                )
-            )
-        else:
-            self.live_manager.update(self._generate_status())
+        status = self._generate_status()
+        self.live_manager.update(status)
 
     def _generate_status(self) -> Status:
         """Generate the status."""
