@@ -10,6 +10,7 @@ from _pytask.pluginmanager import get_plugin_manager
 from _pytask.scheduler import SimpleScheduler
 from pytask import CollectionOutcome
 from pytask import ExitCode
+from pytask import PProvisionalNode
 from pytask import TaskOutcome
 from pytask import build
 from pytask import cli
@@ -738,6 +739,74 @@ def test_generated_tasks_validate_existing_tasks_after_hook_wrapper(
     )
 
 
+@pytest.mark.parametrize("is_product", [False, True])
+def test_reject_ambiguous_resolved_provisional_nodes(tmp_path, monkeypatch, is_product):
+    source = """
+    from dataclasses import dataclass, field
+    from pathlib import Path
+    from typing import Annotated, Any
+    from pytask import Product
+
+    @dataclass
+    class CustomNode:
+        name: str
+        signature: str
+        attributes: dict[Any, Any] = field(default_factory=dict)
+        def state(self): return "state"
+        def load(self, is_product=False): return self
+        def save(self, value): pass
+
+    @dataclass
+    class Later:
+        name: str = "later"
+        signature: str = "provisional"
+        attributes: dict[Any, Any] = field(default_factory=dict)
+        def collect(self): return [CustomNode("dup", "second")]
+        def load(self, is_product=False): return self
+
+    def task_example(first=CustomNode("dup", "first"), LATER):
+        Path(__file__).with_name("task-ran").touch()
+    """
+    later = (
+        "later: Annotated[Later, Product] = Later()" if is_product else "later=Later()"
+    )
+    tmp_path.joinpath("task_module.py").write_text(
+        textwrap.dedent(source).replace("LATER", later)
+    )
+    before = {}
+
+    class Plugin:
+        @hookimpl(wrapper=True, tryfirst=True)
+        def pytask_execute_task_setup(self, session):
+            before.update(dag=session.dag, scheduler=session.scheduler)
+            return (yield)
+
+    pm = get_plugin_manager()
+    pm.register(Plugin())
+    monkeypatch.setattr("_pytask.build.get_plugin_manager", lambda: pm)
+    session = build(paths=tmp_path, force=True)
+
+    assert session.exit_code == ExitCode.FAILED
+    assert session.should_stop
+    assert [report.outcome for report in session.execution_reports] == [
+        TaskOutcome.FAIL
+    ]
+    assert any(
+        report.exc_info and "Ambiguous lockfile ids" in str(report.exc_info[1])
+        for report in session.execution_reports
+    )
+    task = session.tasks[0]
+    nodes = task.produces if is_product else task.depends_on
+    assert isinstance(nodes["later"], PProvisionalNode)
+    assert session.dag is before["dag"]
+    assert session.scheduler is before["scheduler"]
+    assert tmp_path.joinpath("task-ran").exists() is is_product
+    assert (
+        session.config["lockfile_state"].get_task_entry("task_module.py::task_example")
+        is None
+    )
+
+
 def test_generator_failed_dag_rebuild_restores_execution_state(tmp_path, monkeypatch):
     source = """
     from pathlib import Path
@@ -978,3 +1047,58 @@ def task_outer():
         session.dag.nodes[inner.attributes["generated_by"]]
         is tasks["task_nested.py::task_outer"]
     )
+
+
+def test_failed_provisional_product_validation_invalidates_previous_result(tmp_path):
+    tmp_path.joinpath("pyproject.toml").write_text("[tool.pytask.ini_options]")
+    source = """
+    from dataclasses import dataclass, field
+    from pathlib import Path
+    from typing import Annotated, Any
+    from pytask import Product
+
+    root = Path(__file__).parent
+    output = root / "result.txt"
+    collision = root / "collision"
+
+    @dataclass
+    class ExtraProduct:
+        name: str = "result.txt"
+        signature: str = "other"
+        attributes: dict[Any, Any] = field(default_factory=dict)
+        def state(self): return "state"
+        def load(self, is_product=False): return self
+        def save(self, value): pass
+
+    @dataclass
+    class Later:
+        name: str = "later"
+        signature: str = "provisional"
+        attributes: dict[Any, Any] = field(default_factory=dict)
+        def collect(self):
+            return [output, ExtraProduct()] if collision.exists() else [output]
+        def load(self, is_product=False): return self
+
+    def task_example(later: Annotated[Later, Product] = Later()):
+        output.write_text("bad" if collision.exists() else "good")
+    """
+    tmp_path.joinpath("task_module.py").write_text(textwrap.dedent(source))
+    output = tmp_path / "result.txt"
+    collision = tmp_path / "collision"
+    task_id = "task_module.py::task_example"
+
+    first = build(paths=tmp_path)
+    assert first.exit_code == ExitCode.OK
+    assert first.config["lockfile_state"].get_task_entry(task_id) is not None
+    assert output.read_text() == "good"
+
+    collision.touch()
+    failed = build(paths=tmp_path, force=True)
+    assert failed.exit_code == ExitCode.FAILED
+    assert output.read_text() == "bad"
+    assert failed.config["lockfile_state"].get_task_entry(task_id) is None
+
+    collision.unlink()
+    recovered = build(paths=tmp_path)
+    assert recovered.execution_reports[0].outcome == TaskOutcome.SUCCESS
+    assert output.read_text() == "good"

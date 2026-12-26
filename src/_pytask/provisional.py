@@ -49,6 +49,7 @@ def pytask_execute_task_setup(session: Session, task: PTask) -> None:
     )
     if task.signature in TASKS_WITH_PROVISIONAL_NODES:
         try:
+            validate_lockfile_ids(session, [task])
             rebuild_execution_graph(session, task)
         except BaseException:
             task.depends_on = previous

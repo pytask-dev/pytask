@@ -60,7 +60,7 @@ class DAGIntegrity:
             self.checked[task.signature] = self._read_inputs(task.signature)
         except Exception:
             # Even an older successful entry may now describe invalid products.
-            _invalidate(session, [task])
+            invalidate_task_states(session, [task])
             raise
 
     def _read_inputs(self, key: str) -> dict[str, str | None]:
@@ -172,7 +172,7 @@ class DAGIntegrity:
                 )
                 affected.append(report.task)
         if affected:
-            _invalidate(session, affected)
+            invalidate_task_states(session, affected)
 
 
 def _directory_advice(
@@ -204,8 +204,8 @@ def _directory_advice(
     return " ".join(advice)
 
 
-def _invalidate(session: Session, tasks: list[PTask]) -> None:
-    """Prevent a successful per-task update from hiding a later violation."""
+def invalidate_task_states(session: Session, tasks: list[PTask]) -> None:
+    """Discard saved results that can no longer be trusted."""
     lock = session.config.get("lockfile_state")
     if lock is not None:
         lock.remove_task_entries(
