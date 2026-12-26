@@ -71,6 +71,10 @@ from _pytask.reports import CollectionReport
 from _pytask.reports import DagReport
 from _pytask.execute_utils import load_task_arguments
 from _pytask.reports import ExecutionReport
+from _pytask.task_result import CarryOverPath
+from _pytask.task_result import TaskResult
+from _pytask.task_result import apply_task_products
+from _pytask.task_result import collect_task_products
 from _pytask.session import Session
 from _pytask.task_utils import task
 from _pytask.traceback import Traceback
@@ -89,6 +93,7 @@ from _pytask.cli import cli
 __all__ = [
     "BaseTable",
     "CaptureMethod",
+    "CarryOverPath",
     "CollectionError",
     "CollectionMetadata",
     "CollectionOutcome",
@@ -135,14 +140,17 @@ __all__ = [
     "TaskExecutionStatus",
     "TaskFunction",
     "TaskOutcome",
+    "TaskResult",
     "TaskWithoutPath",
     "Traceback",
     "WarningReport",
     "__version__",
+    "apply_task_products",
     "build",
     "build_dag",
     "check_for_optional_program",
     "cli",
+    "collect_task_products",
     "console",
     "count_outcomes",
     "create_database",
