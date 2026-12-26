@@ -287,3 +287,7 @@ pytask checks this when constructing the DAG, even if the file does not exist ye
 Narrow the pattern or write outputs to a separate directory. At build completion, pytask
 rescans built-in directory inputs and reports added or removed paths. Custom provisional
 nodes and products are not rescanned.
+
+pytask also checks the final graph against task setup and completion events. A producer
+finishing after consumer setup begins is an error even if the consumer finishes last.
+Only recorded intervals are compared. This check cannot find undeclared inputs.

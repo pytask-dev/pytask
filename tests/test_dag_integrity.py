@@ -286,3 +286,32 @@ def task_sub(files=DirectoryNode(pattern="*.txt"),produces=Path("sub/result.txt"
     produces.write_text("ok")
 """)
     assert build(paths=tmp_path).exit_code == ExitCode.OK
+
+
+def test_order_checks_overlapping_intervals(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    check_order = DAGIntegrity.check_order
+
+    def simulate_overlap(audit: DAGIntegrity, session: Session) -> None:
+        producer, consumer = session.execution_reports
+        audit.started[consumer.task.signature] = audit.started[producer.task.signature]
+        check_order(audit, session)
+
+    monkeypatch.setattr(DAGIntegrity, "check_order", simulate_overlap)
+    (tmp_path / "task_chain.py").write_text("""
+from pathlib import Path
+def task_write(produces=Path("data")):
+    produces.touch()
+def task_read(data=Path("data")):
+    pass
+""")
+    session = build(paths=tmp_path)
+    assert session.exit_code == ExitCode.FAILED
+    assert session._dag_integrity is None
+    _, consumer = session.execution_reports
+    assert consumer.outcome == TaskOutcome.SUCCESS
+    assert session.n_tasks_failed == 0
+    message = session.dag_integrity_errors[0]
+    assert "task_write" in message
+    assert "data" in message

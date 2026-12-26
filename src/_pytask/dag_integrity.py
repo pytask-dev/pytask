@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
+from itertools import count
 from typing import TYPE_CHECKING
 from typing import cast
 
@@ -30,6 +31,9 @@ class DAGIntegrity:
     """Track observations at task boundaries independently of persisted states."""
 
     def __init__(self) -> None:
+        self.events = count()
+        self.started: dict[str, int] = {}
+        self.finished: dict[str, int] = {}
         self.directories: list[tuple[str, str, DirectoryNode, set[Path]]] = []
         self.states: dict[str, list[tuple[str, PNode, str | None]]] = defaultdict(list)
         self.errors: dict[str, list[str]] = defaultdict(list)
@@ -109,7 +113,30 @@ class DAGIntegrity:
                 )
         return removed
 
+    def check_order(self, session: Session) -> None:
+        """Check logical intervals, including overlapping tasks finishing in order."""
+        from _pytask.provisional_utils import _input_producers  # noqa: PLC0415
+
+        for key, start in self.started.items():
+            if (
+                key not in self.finished
+                or session._task_reports[key].outcome not in _VALID
+            ):
+                continue
+            for dependency, producer in _input_producers(session.dag, key):
+                if (
+                    producer in self.finished
+                    and session._task_reports[producer].outcome in _VALID
+                    and self.finished[producer] > start
+                ):
+                    name = session.dag.nodes[producer].name
+                    self.errors[key].append(
+                        f"Setup began before producer {name!r} finished "
+                        f"for dependency {dependency!r}."
+                    )
+
     def validate(self, session: Session) -> None:
+        self.check_order(session)
         removed = self.check_directories(session)
         self.check_states(removed)
         affected = []

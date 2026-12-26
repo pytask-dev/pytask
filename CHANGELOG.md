@@ -5,6 +5,21 @@ chronological order. Releases follow [semantic versioning](https://semver.org/) 
 releases are available on [PyPI](https://pypi.org/project/pytask) and
 [Anaconda.org](https://anaconda.org/conda-forge/pytask).
 
+## Unreleased
+
+- [#1128](https://github.com/pytask-dev/pytask/pull/1128) stops a build when a dynamic
+  DAG update reveals that a task started before a required producer finished. The error
+  identifies the dependency and suggests an `after` constraint when possible.
+- [#1130](https://github.com/pytask-dev/pytask/pull/1130) reports dependencies and
+  products that change during a build in `session.dag_integrity_errors`. The build fails
+  and invalidates affected results while preserving individual task outcomes.
+- [#1131](https://github.com/pytask-dev/pytask/pull/1131) rejects file products that
+  match the same task's `DirectoryNode` input pattern and reports files added to or
+  removed from directory inputs during a build.
+- [#1132](https://github.com/pytask-dev/pytask/pull/1132) checks the final DAG for
+  consumers that started before their producers finished, even when the tasks finished
+  in the expected order.
+
 ## 0.7.0 - 2026-11-22
 
 - [#1053](https://github.com/pytask-dev/pytask/pull/1053) supports rendering extracted
