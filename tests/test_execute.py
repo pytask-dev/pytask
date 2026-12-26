@@ -12,6 +12,7 @@ from typing import Annotated
 import pytest
 
 import pytask
+from _pytask.console import console
 from _pytask.mark import MARK_GEN
 from _pytask.path import HashPathCache
 from _pytask.pluginmanager import get_plugin_manager
@@ -1106,3 +1107,18 @@ def test_report_indexed_when_plugin_handles_processing():
     assert session._predecessor_reports(consumer) == [report]
     assert report.outcome == TaskOutcome.SKIP
     assert session.execution_reports == []
+
+
+def test_compact_shared_input(tmp_path, runner, monkeypatch):
+    monkeypatch.setattr(console, "is_interactive", True)
+    (tmp_path / "task_input.py").write_text(
+        "from pathlib import Path\n"
+        "def task_a(dep=Path('raw.csv')): pass\n"
+        "def task_b(dep=Path('raw.csv')): pass\n"
+    )
+    result = runner.invoke(pytask.cli, [str(tmp_path)])
+    assert result.exit_code == 1, result.output
+    assert result.output.count("raw.csv") == 1
+    assert re.search(r"raw\.csv +Required by 2 tasks", result.output)
+    assert "  task_input.py\n    task_a\n    task_b" in result.output
+    assert "2 failed" in result.output
