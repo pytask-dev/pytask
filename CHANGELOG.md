@@ -5,20 +5,56 @@ chronological order. Releases follow [semantic versioning](https://semver.org/) 
 releases are available on [PyPI](https://pypi.org/project/pytask) and
 [Anaconda.org](https://anaconda.org/conda-forge/pytask).
 
-## Unreleased
+## 0.7.1 - 2026-12-26
 
+- [#1140](https://github.com/pytask-dev/pytask/pull/1140) rechecks inputs before marking
+  a task successful. If an input changed or can no longer be read, the task fails and
+  pytask skips its downstream consumers.
+- [#1135](https://github.com/pytask-dev/pytask/pull/1135) preserves failure propagation
+  when a plugin reports `SKIP_PREVIOUS_FAILED` without the original exception. The error
+  identifies the skipped predecessor.
+- [#1132](https://github.com/pytask-dev/pytask/pull/1132) checks the final DAG for tasks
+  that started before their producers finished, even if the tasks finished in the
+  expected order.
+- [#1131](https://github.com/pytask-dev/pytask/pull/1131) rejects products that match
+  the same task's `DirectoryNode` input pattern and detects files added to or removed
+  from directory inputs during a build.
+- [#1130](https://github.com/pytask-dev/pytask/pull/1130) checks dependency and product
+  states at the end of a build. Changes invalidate affected results and fail the build
+  without changing individual task outcomes. See `session.dag_integrity_errors` for
+  details.
 - [#1128](https://github.com/pytask-dev/pytask/pull/1128) stops a build when a dynamic
   DAG update reveals that a task started before a required producer finished. The error
   identifies the dependency and suggests an `after` constraint when possible.
-- [#1130](https://github.com/pytask-dev/pytask/pull/1130) reports dependencies and
-  products that change during a build in `session.dag_integrity_errors`. The build fails
-  and invalidates affected results while preserving individual task outcomes.
-- [#1131](https://github.com/pytask-dev/pytask/pull/1131) rejects file products that
-  match the same task's `DirectoryNode` input pattern and reports files added to or
-  removed from directory inputs during a build.
-- [#1132](https://github.com/pytask-dev/pytask/pull/1132) checks the final DAG for
-  consumers that started before their producers finished, even when the tasks finished
-  in the expected order.
+- [#1121](https://github.com/pytask-dev/pytask/pull/1121) rejects duplicate lockfile
+  IDs for distinct nodes when provisional dependencies or products resolve. If product
+  discovery fails after execution, pytask discards the previous result so the task
+  runs again on the next build.
+- [#1120](https://github.com/pytask-dev/pytask/pull/1120) validates lockfile IDs after
+  plugins finish modifying tasks, both during initial collection and when adding
+  generated tasks.
+- [#1094](https://github.com/pytask-dev/pytask/pull/1094) indexes task reports during
+  report processing. Custom executors should call `pytask_execute_task_process_report`
+  before releasing dependent tasks.
+- [#1089](https://github.com/pytask-dev/pytask/pull/1089) adds property-based tests for
+  scheduler transitions.
+- [#1088](https://github.com/pytask-dev/pytask/pull/1088) updates the DAG and scheduler
+  together when rebuilding the graph.
+- [#1087](https://github.com/pytask-dev/pytask/pull/1087) speeds up task selection by
+  keeping ready tasks in a priority queue.
+- [#1086](https://github.com/pytask-dev/pytask/pull/1086) schedules tasks based on their
+  direct producers.
+- [#1084](https://github.com/pytask-dev/pytask/pull/1084) propagates skips and failures
+  through predecessor reports and removes the internal `skip_ancestor_failed` and
+  `skip_unchanged` markers.
+- [#1083](https://github.com/pytask-dev/pytask/pull/1083) indexes completed task reports
+  and identifies immediate predecessors in the DAG.
+- [#1082](https://github.com/pytask-dev/pytask/pull/1082) adds tests for skip and
+  failure propagation when dependency paths rejoin or the DAG is rebuilt.
+- [#1072](https://github.com/pytask-dev/pytask/pull/1072) lets explicit command-line
+  options override project defaults.
+- [#1055](https://github.com/pytask-dev/pytask/pull/1055) adds `Traceback.extract()` so
+  plugins can capture a structured Rich traceback for later rendering.
 
 ## 0.7.0 - 2026-11-22
 
