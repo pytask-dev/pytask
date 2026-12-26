@@ -11,6 +11,7 @@ from _pytask.lockfile import build_portable_node_id
 from _pytask.lockfile import read_lockfile
 from _pytask.models import NodeInfo
 from _pytask.nodes import PythonNode
+from _pytask.pluginmanager import get_plugin_manager
 from pytask import DatabaseSession
 from pytask import ExitCode
 from pytask import PathNode
@@ -18,6 +19,7 @@ from pytask import State
 from pytask import TaskWithoutPath
 from pytask import build
 from pytask import cli
+from pytask import hookimpl
 
 
 def test_lockfile_rejects_older_version(tmp_path):
@@ -143,6 +145,53 @@ def test_collection_fails_for_ambiguous_lockfile_ids(runner, tmp_path, args):
     assert result.exit_code == ExitCode.COLLECTION_FAILED
     assert "Ambiguous lockfile ids detected" in result.output
     assert "lockfile id 'dup'" in result.output
+
+
+@pytest.mark.parametrize("introduce_collision", [True, False])
+def test_validate_lockfile_ids_after_modify_hook_wrapper(
+    tmp_path, monkeypatch, introduce_collision
+):
+    source = """
+    from dataclasses import dataclass, field
+    from typing import Any
+
+    @dataclass
+    class CustomNode:
+        name: str
+        signature: str
+        attributes: dict[Any, Any] = field(default_factory=dict)
+        def state(self): return "state"
+        def load(self, is_product=False): return None
+        def save(self, value): pass
+
+    def task_example(first=CustomNode("dup", "first"),
+                     second=CustomNode("other", "second")):
+        pass
+    """
+    tmp_path.joinpath("task_module.py").write_text(textwrap.dedent(source))
+
+    class Plugin:
+        @hookimpl(wrapper=True)
+        def pytask_collect_modify_tasks(self, tasks):
+            result = yield
+            tasks[0].depends_on["second"].name = (
+                "dup" if introduce_collision else "other"
+            )
+            return result
+
+    pm = get_plugin_manager()
+    pm.register(Plugin())
+    monkeypatch.setattr("_pytask.build.get_plugin_manager", lambda: pm)
+    session = build(paths=tmp_path)
+
+    if introduce_collision:
+        assert session.exit_code == ExitCode.COLLECTION_FAILED
+        assert any(
+            report.exc_info and "Ambiguous lockfile ids" in str(report.exc_info[1])
+            for report in session.collection_reports
+        )
+    else:
+        assert session.exit_code == ExitCode.OK
 
 
 def test_markers_command_ignores_invalid_lockfile(runner, tmp_path):

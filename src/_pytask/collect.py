@@ -26,6 +26,7 @@ from _pytask.console import create_summary_panel
 from _pytask.console import get_file
 from _pytask.exceptions import CollectionError
 from _pytask.exceptions import NodeNotCollectedError
+from _pytask.lockfile import validate_lockfile_ids
 from _pytask.mark import MarkGenerator
 from _pytask.mark_utils import get_all_marks
 from _pytask.mark_utils import has_mark
@@ -85,6 +86,7 @@ def pytask_collect(session: Session) -> bool:
             session.hook.pytask_collect_modify_tasks(
                 session=session, tasks=session.tasks
             )
+            validate_lockfile_ids(session, session.tasks)
             validate_unique_task_signatures(session.tasks)
         except Exception:  # noqa: BLE001  # pragma: no cover
             report = CollectionReport.from_exception(
