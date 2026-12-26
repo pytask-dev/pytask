@@ -35,6 +35,9 @@ class PScheduler(Protocol):
     @overload
     def get_ready(self, capacities: Mapping[str, Capacity], /) -> Iterator[str]: ...
 
+    def is_running(self, signature: str) -> bool:
+        """Return whether a task has been dispatched and has no result yet."""
+
     def is_active(self) -> bool:
         """Indicate whether there are still tasks left."""
 
@@ -214,6 +217,9 @@ class SimpleScheduler:
                 count = remaining[route]
                 if count is not None:
                     remaining[route] = count - 1
+
+    def is_running(self, signature: str) -> bool:
+        return signature in self._nodes_processing
 
     def is_active(self) -> bool:
         """Indicate whether there are still tasks left."""

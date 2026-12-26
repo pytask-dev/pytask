@@ -779,3 +779,179 @@ async def task_generator():
     expected = TaskOutcome.SUCCESS if mode == "build" else TaskOutcome.WOULD_BE_EXECUTED
     assert [r.outcome for r in session.execution_reports] == [expected, expected]
     assert (tmp_path / "child.txt").exists() == (mode == "build")
+
+
+@pytest.mark.parametrize(
+    ("priority", "ordering", "fails"),
+    [
+        ("@mark.try_last", "", False),
+        ("@mark.try_first", "", True),
+        ("@mark.try_first", "@task(after=task_generate)", False),
+        ("@mark.try_first", '@task(after="task_generate")', False),
+    ],
+)
+def test_generated_input_order(tmp_path, priority, ordering, fails):
+    (tmp_path / "input.csv").write_text("old")
+    (tmp_path / "task_graph.py").write_text(f"""
+from pathlib import Path
+from pytask import mark, task
+
+@task(is_generator=True)
+def task_generate():
+    @task
+    def task_write(produces=Path("input.csv")):
+        produces.write_text("new")
+
+{priority}
+{ordering}
+def task_read(data=Path("input.csv"), produces=Path("output.csv")):
+    produces.write_text(data.read_text())
+""")
+    session = build(paths=tmp_path)
+    if fails:
+        assert session.exit_code == ExitCode.FAILED
+        assert session.should_stop
+        assert len(session.tasks) == 2
+        assert all("generated_by" not in t.attributes for t in session.tasks)
+        exc_info = session.execution_reports[-1].exc_info
+        assert exc_info is not None
+        error = str(exc_info[1])
+        for token in (
+            "task_read",
+            "input.csv",
+            "task_write",
+            "@task(after='task_graph.py::task_generate or task_graph.py::task_write')",
+        ):
+            assert token in error
+        assert (tmp_path / "input.csv").read_text() == "old"
+    else:
+        assert session.exit_code == ExitCode.OK
+        assert (tmp_path / "output.csv").read_text() == "new"
+        tasks = {task.name: task for task in session.tasks}
+        writer = tasks["task_graph.py::task_write"]
+        generator = tasks["task_graph.py::task_generate"]
+        assert writer.attributes["generated_by"] == generator.signature
+        assert session.dag.nodes[writer.attributes["generated_by"]] is generator
+
+
+def test_late_provisional_product_names_dependency(tmp_path):
+    (tmp_path / "input.csv").write_text("old")
+    (tmp_path / "task_files.py").write_text("""
+from pathlib import Path
+from typing import Annotated
+from pytask import DirectoryNode, Product, mark
+
+@mark.try_first
+def task_read(data=Path("input.csv")):
+    assert data.read_text() == "old"
+
+def task_write(folder: Annotated[Path, DirectoryNode(pattern="*.csv"), Product]):
+    (folder / "input.csv").write_text("new")
+""")
+    session = build(paths=tmp_path)
+    assert session.exit_code == ExitCode.FAILED
+    assert session.should_stop
+    exc_info = session.execution_reports[-1].exc_info
+    assert exc_info is not None
+    error = str(exc_info[1])
+    for token in ("task_read", "input.csv", "task_write", "provisional", "after="):
+        assert token in error
+
+
+@pytest.mark.parametrize("skip", ["@mark.skip", "@mark.skipif(True, reason='unused')"])
+def test_skipped_reader_does_not_block_discovery(tmp_path, skip):
+    (tmp_path / "input.csv").write_text("old")
+    (tmp_path / "task_skip_reader.py").write_text(f"""
+from pathlib import Path
+from pytask import mark, task
+
+@mark.try_first
+{skip}
+def task_read(data=Path("input.csv")):
+    raise AssertionError
+
+@task(is_generator=True)
+def task_generate():
+    @task
+    def task_write(produces=Path("input.csv")):
+        produces.write_text("new")
+""")
+    session = build(paths=tmp_path)
+    assert session.exit_code == ExitCode.OK
+    assert session.execution_reports[0].outcome == TaskOutcome.SKIP
+    assert (tmp_path / "input.csv").read_text() == "new"
+
+
+def test_generator_provisional_input_suggests_writer(tmp_path):
+    (tmp_path / "input.csv").write_text("old")
+    (tmp_path / "task_input.py").write_text("""
+from pathlib import Path
+from pytask import DirectoryNode, mark, task
+
+@mark.try_first
+@task(is_generator=True)
+def task_generate(files=DirectoryNode(pattern="*.csv")):
+    @task
+    def task_child(): pass
+
+def task_write(produces=Path("input.csv")):
+    produces.write_text("new")
+""")
+    session = build(paths=tmp_path)
+    assert session.exit_code == ExitCode.FAILED
+    exc_info = session.execution_reports[0].exc_info
+    assert exc_info is not None
+    error = str(exc_info[1])
+    assert "input.csv" in error
+    assert "@task(after=task_write)" in error
+    assert "@task(after=task_generate)" not in error
+
+
+def test_generated_directory_writer_hint_after_discovery(tmp_path):
+    (tmp_path / "input.csv").write_text("old")
+    (tmp_path / "task_graph.py").write_text("""
+from pathlib import Path
+from pytask import DirectoryNode, mark, task
+
+@task(is_generator=True)
+def task_generate():
+    @task
+    def task_write(produces=Path("input.csv")):
+        produces.write_text("new")
+
+@mark.try_first
+@task(after=task_generate)
+def task_read(files=DirectoryNode(pattern="*.csv")):
+    pass
+""")
+    session = build(paths=tmp_path)
+    assert session.exit_code == ExitCode.FAILED
+    exc_info = session.execution_reports[-1].exc_info
+    assert exc_info is not None
+    assert "task_graph.py::task_generate or task_graph.py::task_write" in str(
+        exc_info[1]
+    )
+
+
+def test_nested_generator_origins(tmp_path):
+    (tmp_path / "task_nested.py").write_text("""
+from pytask import task
+
+@task(is_generator=True)
+def task_outer():
+    @task(is_generator=True)
+    def task_inner():
+        @task
+        def task_leaf():
+            pass
+""")
+    session = build(paths=tmp_path)
+    assert session.exit_code == ExitCode.OK
+    tasks = {task.name: task for task in session.tasks}
+    leaf = tasks["task_nested.py::task_leaf"]
+    inner = session.dag.nodes[leaf.attributes["generated_by"]]
+    assert inner is tasks["task_nested.py::task_inner"]
+    assert (
+        session.dag.nodes[inner.attributes["generated_by"]]
+        is tasks["task_nested.py::task_outer"]
+    )
