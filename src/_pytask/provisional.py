@@ -209,15 +209,22 @@ def _commit_generated_tasks(
 ) -> None:
     """Atomically commit generated tasks and the corresponding execution state."""
     previous_tasks = session.tasks
+    previous_origins = session._generated_by
     session.tasks = [*previous_tasks, *generated_tasks]
     try:
         session.hook.pytask_collect_modify_tasks(session=session, tasks=session.tasks)
         validate_unique_task_signatures(session.tasks)
+        # The transition check needs the origins before the new DAG is published.
+        session._generated_by = {
+            **previous_origins,
+            **{child.signature: generator for child in generated_tasks},
+        }
         rebuild_execution_graph(session, generator, generated=True)
     except BaseException:
         # Rejected children remain available in collection_reports for diagnostics.
         # This restores list membership, not arbitrary plugin mutations to tasks.
         session.tasks = previous_tasks
+        session._generated_by = previous_origins
         session.should_stop = True
         raise
 

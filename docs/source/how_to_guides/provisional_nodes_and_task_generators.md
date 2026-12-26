@@ -130,3 +130,8 @@ The `after` argument makes the reader wait for discovery. The dependency on
 unfinished producer after the reader was dispatched, pytask stops the build and
 identifies the dependency, producer and reader. For provisional products, use
 `after` to order the reader after the task that creates the files.
+
+For a directory input such as `DirectoryNode(pattern="*.csv")`, the reader can scan
+the directory before a newly discovered writer creates its file. In that case,
+`@task(after="task_generate or task_write")` selects both tasks. The reader waits
+for the generator first and for the writer once it has been discovered.
