@@ -7,53 +7,47 @@ releases are available on [PyPI](https://pypi.org/project/pytask) and
 
 ## 0.7.1 - 2026-12-26
 
-### Configuration
-
-- Explicit command-line options now take precedence over project defaults
-  ([#1072](https://github.com/pytask-dev/pytask/pull/1072)).
-
-### Scheduling and DAG integrity
-
-- The scheduler tracks direct producers and keeps ready tasks in a priority queue,
-  reducing the work needed to select the next task
-  ([#1083](https://github.com/pytask-dev/pytask/pull/1083),
-  [#1086](https://github.com/pytask-dev/pytask/pull/1086),
-  [#1087](https://github.com/pytask-dev/pytask/pull/1087)).
-- Skips and failures propagate through predecessor reports, including when dependency
-  paths rejoin. A rebuilt graph and its scheduler now take effect together
-  ([#1082](https://github.com/pytask-dev/pytask/pull/1082),
-  [#1084](https://github.com/pytask-dev/pytask/pull/1084),
-  [#1088](https://github.com/pytask-dev/pytask/pull/1088),
-  [#1089](https://github.com/pytask-dev/pytask/pull/1089)).
-- A build fails if a task started before a required producer finished. pytask checks
-  both dynamic updates and the final DAG, identifies the dependency and suggests an
-  `after` constraint when possible
-  ([#1128](https://github.com/pytask-dev/pytask/pull/1128),
-  [#1132](https://github.com/pytask-dev/pytask/pull/1132)).
-- Before marking a task successful, pytask rechecks its inputs. If an input changed
-  or can no longer be read, the task fails and pytask skips downstream tasks so they
-  cannot use stale results ([#1140](https://github.com/pytask-dev/pytask/pull/1140)).
-- At the end of a build, pytask checks dependencies and products again. If it detects
-  changes, it records them in `session.dag_integrity_errors`, fails the build and
-  invalidates affected results while preserving individual task outcomes
-  ([#1130](https://github.com/pytask-dev/pytask/pull/1130)).
-- pytask detects files added to or removed from directory inputs during a build.
-  A task cannot write a file that matches its own `DirectoryNode` input pattern.
-  Narrow the pattern or use separate input and output directories
-  ([#1131](https://github.com/pytask-dev/pytask/pull/1131)).
-
-### Plugin compatibility
-
-- Custom executors should call `pytask_execute_task_process_report` for each producer
-  before releasing its dependents. Use the processed report's outcome to inspect
-  skips. The internal `skip_ancestor_failed` and `skip_unchanged` markers have been
-  removed ([#1084](https://github.com/pytask-dev/pytask/pull/1084),
-  [#1094](https://github.com/pytask-dev/pytask/pull/1094)).
-- When a plugin reports `SKIP_PREVIOUS_FAILED` without the original exception,
-  pytask identifies the skipped predecessor and continues the cascade
-  ([#1135](https://github.com/pytask-dev/pytask/pull/1135)).
-- `Traceback.extract()` lets plugins capture a structured Rich traceback for later
-  rendering ([#1055](https://github.com/pytask-dev/pytask/pull/1055)).
+- [#1140](https://github.com/pytask-dev/pytask/pull/1140) rechecks inputs before marking
+  a task successful. If an input changed or can no longer be read, the task fails and
+  pytask skips its downstream consumers.
+- [#1135](https://github.com/pytask-dev/pytask/pull/1135) preserves failure propagation
+  when a plugin reports `SKIP_PREVIOUS_FAILED` without the original exception. The error
+  identifies the skipped predecessor.
+- [#1132](https://github.com/pytask-dev/pytask/pull/1132) checks the final DAG for tasks
+  that started before their producers finished, even if the tasks finished in the
+  expected order.
+- [#1131](https://github.com/pytask-dev/pytask/pull/1131) rejects products that match
+  the same task's `DirectoryNode` input pattern and detects files added to or removed
+  from directory inputs during a build.
+- [#1130](https://github.com/pytask-dev/pytask/pull/1130) checks dependency and product
+  states at the end of a build. Changes invalidate affected results and fail the build
+  without changing individual task outcomes. See `session.dag_integrity_errors` for
+  details.
+- [#1128](https://github.com/pytask-dev/pytask/pull/1128) stops a build when a dynamic
+  DAG update reveals that a task started before a required producer finished. The error
+  identifies the dependency and suggests an `after` constraint when possible.
+- [#1094](https://github.com/pytask-dev/pytask/pull/1094) indexes task reports during
+  report processing. Custom executors should call `pytask_execute_task_process_report`
+  before releasing dependent tasks.
+- [#1089](https://github.com/pytask-dev/pytask/pull/1089) adds property-based tests for
+  scheduler transitions.
+- [#1088](https://github.com/pytask-dev/pytask/pull/1088) updates the DAG and scheduler
+  together when rebuilding the graph.
+- [#1087](https://github.com/pytask-dev/pytask/pull/1087) speeds up task selection by
+  keeping ready tasks in a priority queue.
+- [#1086](https://github.com/pytask-dev/pytask/pull/1086) schedules tasks based on their
+  direct producers.
+- [#1084](https://github.com/pytask-dev/pytask/pull/1084) propagates skips and failures
+  through predecessor reports and removes the internal `skip_ancestor_failed` and
+  `skip_unchanged` markers.
+- [#1083](https://github.com/pytask-dev/pytask/pull/1083) indexes completed task reports
+  and identifies immediate predecessors in the DAG.
+- [#1082](https://github.com/pytask-dev/pytask/pull/1082) adds tests for skip and
+  failure propagation when dependency paths rejoin or the DAG is rebuilt.
+- [#1072](https://github.com/pytask-dev/pytask/pull/1072) lets explicit command-line
+  options override project defaults.
+- [#1055](https://github.com/pytask-dev/pytask/pull/1055) adds `Traceback.extract()` so
+  plugins can capture a structured Rich traceback for later rendering.
 
 ## 0.7.0 - 2026-11-22
 
