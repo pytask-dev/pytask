@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from time import perf_counter
 from typing import TYPE_CHECKING
 
+from rich.spinner import Spinner
 from rich.table import Table
 from rich.text import Text
 
@@ -16,8 +17,6 @@ from _pytask.outcomes import TaskOutcome
 if TYPE_CHECKING:
     from collections import Counter
     from collections.abc import Mapping
-
-    from rich.spinner import Spinner
 
     from _pytask.session import Session
 
@@ -50,7 +49,18 @@ def compact(session: Session) -> bool:
     )
 
 
-def line(left: Text, right: str | Spinner) -> Table:
+@dataclass(frozen=True)
+class Elapsed:
+    """Render a clock from a fixed start time without reading mutable task state."""
+
+    started: float
+    prefix: str = ""
+
+    def __rich__(self) -> Text:
+        return Text(f"{self.prefix}{perf_counter() - self.started:.2f}s", style="dim")
+
+
+def line(left: Text, right: str | Elapsed | Spinner) -> Table:
     grid = Table.grid(expand=True, padding=(0, 1))
     grid.add_column(ratio=1, overflow="fold")
     grid.add_column(justify="right", style="dim", no_wrap=True)
@@ -103,9 +113,34 @@ def summary(counts: Mapping[TaskOutcome, int]) -> Text:
     return Text(" · ", style="dim").join(parts) if parts else Text("0 tasks")
 
 
+@dataclass(frozen=True)
+class ExecutionDisplay:
+    """Let Rich reveal progress during a long task without polling task state."""
+
+    table: Table
+    counts: Counter[TaskOutcome]
+    total: int
+    running: int
+    pending: int
+    started: float
+
+    def __rich__(self) -> Table:
+        if perf_counter() - self.started < PROGRESS_DELAY:
+            return self.table
+        grid = Table.grid(expand=True)
+        if self.table.rows:
+            grid.add_row(self.table)
+            grid.add_row()
+        grid.add_row(
+            progress(self.counts, self.total, self.running, self.pending, self.started)
+        )
+        return grid
+
+
 def progress(
-    counts: Counter[TaskOutcome], total: int, running: int, pending: int, elapsed: float
+    counts: Counter[TaskOutcome], total: int, running: int, pending: int, started: float
 ) -> Table:
+    elapsed = perf_counter() - started
     done = counts.total()
     waiting = max(0, total - done - running - pending)
     detail = summary(counts) if done else Text()
@@ -145,10 +180,9 @@ def task_row(
     table: Table,
     name: Text,
     previous: str,
-    marker: tuple[str, str],
-    duration: float,
+    marker: tuple[str, str] | None,
+    duration: float | Elapsed,
 ) -> str:
-    symbol, style = marker
     module, _, _ = name.plain.partition("::")
     if "::" not in name.plain:
         module = ""
@@ -162,7 +196,11 @@ def task_row(
     if start >= 0:
         name.stylize("magenta", start)
     table.add_row(
-        Text.assemble((symbol + "  ", style), name),
-        Text(f"{duration:.2f}s", style="dim"),
+        Spinner("dots", text=Text.assemble(" ", name), style="cyan")
+        if marker is None
+        else Text.assemble((marker[0] + "  ", marker[1]), name),
+        duration
+        if isinstance(duration, Elapsed)
+        else Text(f"{duration:.2f}s", style="dim"),
     )
     return module
