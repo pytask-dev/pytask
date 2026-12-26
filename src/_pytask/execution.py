@@ -8,6 +8,7 @@ from concurrent.futures import FIRST_COMPLETED
 from concurrent.futures import wait
 from contextlib import ExitStack
 from typing import TYPE_CHECKING
+from typing import Any
 
 from _pytask.execute import decide_task
 from _pytask.executors import COORDINATOR
@@ -52,6 +53,8 @@ class ExecutionLoop:
         """Fill free slots, then wait for a completion without polling workers."""
         config = self.session.config
         with ExitStack() as stack:
+            if notifier := config.get("_capacity_notifier"):
+                stack.callback(notifier.close)
             if "pm" in config and (logs := config["pm"].get_plugin("loggingmanager")):
                 stack.enter_context(session_logs(logs))
                 if logs.live_log_handler is not None:
@@ -85,8 +88,11 @@ class ExecutionLoop:
             self._shutdown()
 
     def _schedule(self) -> None:
+        notifier = self.session.config.get("_capacity_notifier")
         while self.queue.is_active() and not self.session.should_stop:
             scheduler = self.queue
+            # A change between the snapshot and wait must also wake this pass.
+            signal = notifier.subscribe() if notifier is not None else None
             capacities = {
                 name: executor.capacity() for name, executor in self.executors.items()
             }
@@ -108,15 +114,24 @@ class ExecutionLoop:
             if not self.pending:
                 msg = "No worker can accept a ready task and no work is pending."
                 raise RuntimeError(msg)
-            if self.live_logs is None:
-                done, _ = wait(self.pending, return_when=FIRST_COMPLETED)
-            else:
-                ready = self.live_logs.ready
-                completed, _ = wait([*self.pending, ready], return_when=FIRST_COMPLETED)
+            self._wait_for_progress(signal)
+
+    def _wait_for_progress(self, signal: Future[None] | None) -> None:
+        """Only completed task futures may release dependencies."""
+        if signal is None and self.live_logs is None:
+            done, _ = wait(self.pending, return_when=FIRST_COMPLETED)
+        else:
+            sources: list[Future[Any]] = list(self.pending)
+            if signal is not None:
+                sources.append(signal)
+            if self.live_logs is not None:
+                sources.append(self.live_logs.ready)
+            completed, _ = wait(sources, return_when=FIRST_COMPLETED)
+            if self.live_logs is not None:
                 self.live_logs.drain()
-                done = {future for future in self.pending if future in completed}
-            for future in done:
-                self._finish(future)
+            done = {future for future in self.pending if future in completed}
+        for future in done:
+            self._finish(future)
 
     def _shutdown(self, primary: BaseException | None = None) -> None:
         """Request cancellation everywhere before any adapter starts waiting."""
