@@ -75,11 +75,16 @@ def collect_provisional_nodes(
 def ordering_hint(session: Session, dag: DAG, consumer: str, task: PTask) -> str | None:
     """Wait for discovery as well as production when inputs resolve at setup."""
     chain = [task]
-    while generator := session._generated_by.get(chain[-1].signature):
+    seen = {task.signature}
+    while signature := chain[-1].attributes.get("generated_by"):
+        generator = dag.nodes.get(signature)
+        if signature in seen or not isinstance(generator, PTask):
+            return None
+        seen.add(signature)
         chain.append(generator)
 
     blocked = dag.descendants(consumer) | {consumer}
-    if any(item.signature in blocked for item in chain):
+    if seen & blocked:
         return None
     if len(chain) > 1:
         expression = " or ".join(item.name for item in reversed(chain))
@@ -88,9 +93,7 @@ def ordering_hint(session: Session, dag: DAG, consumer: str, task: PTask) -> str
             selected = select_by_after_keyword(session, expression)
         except ValueError:
             return None
-        if selected != {item.signature for item in chain}:
-            return None
-        return f"@task(after={expression!r})"
+        return f"@task(after={expression!r})" if selected == seen else None
 
     name = getattr(task.function, "__name__", "")
     if name.isidentifier() and "<locals>" not in getattr(

@@ -74,10 +74,6 @@ class Session:
         default_factory=dict, init=False, repr=False, compare=False
     )
 
-    _generated_by: dict[str, PTask] = field(
-        default_factory=dict, init=False, repr=False, compare=False
-    )
-
     def _predecessor_reports(self, task: PTask) -> list[ExecutionReport]:
         """Read completed producers from the current DAG, including after rebuilds."""
         return [
