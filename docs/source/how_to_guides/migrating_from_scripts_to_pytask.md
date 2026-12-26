@@ -82,7 +82,7 @@ You can also use a dictionary to group multiple dependencies or products.
 Finally, execute your newly defined tasks with pytask. Assuming your scripts lie in the
 current directory of your terminal or a subsequent directory, run the following.
 
---8<-- "docs/source/_static/md/migrating-from-scripts-to-pytask.md"
+--8<-- "docs/source/_static/md/migrating-from-scripts-to-pytask.html"
 
 Otherwise, pass the paths explicitly to the pytask executable.
 
@@ -90,9 +90,9 @@ If you have rewritten multiple scripts that can be run in parallel, use the
 `-n/--n-workers` option to define the number of parallel tasks. pytask-parallel will
 then automatically spawn multiple processes to run the workflow in parallel.
 
-```console
-$ pytask -n 4
-```
+Here is a run with three independent tasks and two workers.
+
+--8<-- "docs/source/_static/md/parallel.html"
 
 !!! note
 
