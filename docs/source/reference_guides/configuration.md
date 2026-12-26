@@ -271,3 +271,13 @@ task_files = ["task_*.py"]  # default
 
 task_files = ["task_*.py", "tasks_*.py"]
 ```
+
+## Build integrity checks
+
+At the end of a build, pytask compares dependency and product states with the values
+observed during task setup and completion. This includes tasks skipped as unchanged. A
+mismatch fails the build and invalidates the affected task's saved result. The build
+reports these errors in `session.dag_integrity_errors` and preserves each task's
+original outcome and the count of failed tasks. File edits that preserve modification
+times can go undetected because pytask uses its normal state cache. Custom nodes should
+provide repeatable states. Dry runs and explanations skip these checks.

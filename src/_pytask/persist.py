@@ -65,6 +65,10 @@ def pytask_execute_task_setup(session: Session, task: PTask) -> None:
             )
             if any_node_changed:
                 collect_provisional_products(session, task)
+                if session._dag_integrity:
+                    known = {node.signature: state for node, state in stateful_nodes}
+                    session._dag_integrity.snapshot(task, "dependency", known)
+                    session._dag_integrity.snapshot(task, "product", known)
                 raise Persisted
 
 

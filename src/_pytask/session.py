@@ -14,6 +14,7 @@ from _pytask.dag_utils import immediate_task_predecessors
 from _pytask.outcomes import ExitCode
 
 if TYPE_CHECKING:
+    from _pytask.dag_integrity import DAGIntegrity
     from _pytask.node_protocols import PTask
     from _pytask.reports import CollectionReport
     from _pytask.reports import DagReport
@@ -40,6 +41,8 @@ class Session:
         List of collected tasks.
     dag_report
         Report for failed dependency resolution.
+    dag_integrity_errors
+        Build-level errors detected after execution.
     execution_reports
         Reports for executed tasks.
     n_tasks_failed
@@ -57,6 +60,7 @@ class Session:
     hook: HookRelay = field(default_factory=HookRelay)
     tasks: list[PTask] = field(default_factory=list)
     dag_report: DagReport | None = None
+    dag_integrity_errors: list[str] = field(default_factory=list)
     execution_reports: list[ExecutionReport] = field(default_factory=list)
     exit_code: ExitCode = ExitCode.OK
 
@@ -70,6 +74,9 @@ class Session:
     should_stop: bool = False
     warnings: list[WarningReport] = field(default_factory=list)
 
+    _dag_integrity: DAGIntegrity | None = field(
+        default=None, init=False, repr=False, compare=False
+    )
     _task_reports: dict[str, ExecutionReport] = field(
         default_factory=dict, init=False, repr=False, compare=False
     )
