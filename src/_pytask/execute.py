@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import sys
 import time
+from contextlib import nullcontext
 from typing import TYPE_CHECKING
 from typing import Any
 from typing import cast
@@ -12,6 +13,7 @@ from rich.text import Text
 
 from _pytask import terminal
 from _pytask.config import IS_FILE_SYSTEM_CASE_SENSITIVE
+from _pytask.config_utils import is_experimental_execution
 from _pytask.console import console
 from _pytask.console import create_summary_panel
 from _pytask.console import create_url_style_for_task
@@ -83,7 +85,14 @@ def pytask_execute(session: Session) -> None:
     """Execute tasks."""
     session.hook.pytask_execute_log_start(session=session)
     session.scheduler = SimpleScheduler.from_dag(session.dag)
-    session.hook.pytask_execute_build(session=session)
+    if is_experimental_execution(session.config):
+        from _pytask.execution import Scheduler  # noqa: PLC0415
+
+        live = session.config["pm"].get_plugin("live_execution")
+        with live.display() if live else nullcontext():
+            Scheduler(session).run()
+    else:
+        session.hook.pytask_execute_build(session=session)
     session.hook.pytask_execute_log_end(
         session=session, reports=session.execution_reports
     )
@@ -149,7 +158,8 @@ def pytask_execute_task_protocol(session: Session, task: PTask) -> ExecutionRepo
 @hookimpl(trylast=True)
 def pytask_execute_task_setup(session: Session, task: PTask) -> None:
     """Check freshness and prepare product paths during legacy setup."""
-    check_freshness(session, task)
+    if not is_experimental_execution(session.config):
+        check_freshness(session, task)
     create_product_directories(session, task)
 
 
