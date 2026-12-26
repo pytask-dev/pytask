@@ -102,7 +102,7 @@ def build(  # noqa: PLR0913
     show_errors_immediately: bool = False,
     show_locals: bool = False,
     show_traceback: bool = True,
-    sort_table: bool | None = None,
+    sort_table: bool = True,
     stop_after_first_failure: bool = False,
     strict_markers: bool = False,
     tasks: Callable[..., Any] | PTask | Iterable[Callable[..., Any] | PTask] = (),
@@ -193,9 +193,8 @@ def build(  # noqa: PLR0913
         Show local variables in tracebacks.
     show_traceback : bool, default=True
         Choose whether tracebacks should be displayed or not.
-    sort_table : bool or None, default=None
-        Sort the final table alphabetically. By default, compact output preserves
-        task start order and other modes sort alphabetically.
+    sort_table : bool, default=True
+        Sort the table of tasks at the end of the execution.
     stop_after_first_failure : bool, default=False
         Stop after the first failure.
     strict_markers : bool, default=False
