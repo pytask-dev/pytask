@@ -777,12 +777,15 @@ def task_read(data=Path("input.csv"), produces=Path("output.csv")):
         assert session.exit_code == ExitCode.FAILED
         assert session.should_stop
         assert len(session.tasks) == 2
-        error = str(session.execution_reports[-1].exc_info[1])
+        assert not session._generated_by
+        exc_info = session.execution_reports[-1].exc_info
+        assert exc_info is not None
+        error = str(exc_info[1])
         for token in (
             "task_read",
             "input.csv",
             "task_write",
-            "@task(after=task_generate)",
+            "@task(after='task_graph.py::task_generate or task_graph.py::task_write')",
         ):
             assert token in error
         assert (tmp_path / "input.csv").read_text() == "old"
@@ -808,7 +811,9 @@ def task_write(folder: Annotated[Path, DirectoryNode(pattern="*.csv"), Product])
     session = build(paths=tmp_path)
     assert session.exit_code == ExitCode.FAILED
     assert session.should_stop
-    error = str(session.execution_reports[-1].exc_info[1])
+    exc_info = session.execution_reports[-1].exc_info
+    assert exc_info is not None
+    error = str(exc_info[1])
     for token in ("task_read", "input.csv", "task_write", "provisional", "after="):
         assert token in error
 
@@ -854,7 +859,35 @@ def task_write(produces=Path("input.csv")):
 """)
     session = build(paths=tmp_path)
     assert session.exit_code == ExitCode.FAILED
-    error = str(session.execution_reports[0].exc_info[1])
+    exc_info = session.execution_reports[0].exc_info
+    assert exc_info is not None
+    error = str(exc_info[1])
     assert "input.csv" in error
     assert "@task(after=task_write)" in error
     assert "@task(after=task_generate)" not in error
+
+
+def test_generated_directory_writer_hint_after_discovery(tmp_path):
+    (tmp_path / "input.csv").write_text("old")
+    (tmp_path / "task_graph.py").write_text("""
+from pathlib import Path
+from pytask import DirectoryNode, mark, task
+
+@task(is_generator=True)
+def task_generate():
+    @task
+    def task_write(produces=Path("input.csv")):
+        produces.write_text("new")
+
+@mark.try_first
+@task(after=task_generate)
+def task_read(files=DirectoryNode(pattern="*.csv")):
+    pass
+""")
+    session = build(paths=tmp_path)
+    assert session.exit_code == ExitCode.FAILED
+    exc_info = session.execution_reports[-1].exc_info
+    assert exc_info is not None
+    assert "task_graph.py::task_generate or task_graph.py::task_write" in str(
+        exc_info[1]
+    )

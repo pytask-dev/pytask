@@ -10,6 +10,7 @@ from _pytask.collect_utils import collect_dependency
 from _pytask.dag import create_dag_from_session
 from _pytask.dag_utils import immediate_task_predecessors
 from _pytask.exceptions import ResolvingDependenciesError
+from _pytask.mark import select_by_after_keyword
 from _pytask.models import NodeInfo
 from _pytask.node_protocols import NodeTree
 from _pytask.node_protocols import PProvisionalNode
@@ -71,7 +72,26 @@ def collect_provisional_nodes(
     )
 
 
-def _ordering_hint(task: PTask) -> str:
+def ordering_hint(session: Session, dag: DAG, consumer: str, task: PTask) -> str | None:
+    """Wait for discovery as well as production when inputs resolve at setup."""
+    chain = [task]
+    while generator := session._generated_by.get(chain[-1].signature):
+        chain.append(generator)
+
+    blocked = dag.descendants(consumer) | {consumer}
+    if any(item.signature in blocked for item in chain):
+        return None
+    if len(chain) > 1:
+        expression = " or ".join(item.name for item in reversed(chain))
+        # Keyword matching is substring-based. Never suggest ambiguous selectors.
+        try:
+            selected = select_by_after_keyword(session, expression)
+        except ValueError:
+            return None
+        if selected != {item.signature for item in chain}:
+            return None
+        return f"@task(after={expression!r})"
+
     name = getattr(task.function, "__name__", "")
     if name.isidentifier() and "<locals>" not in getattr(
         task.function, "__qualname__", ""
@@ -116,19 +136,18 @@ def _validate_transition(
             status = "finished" if report else "been dispatched"
             if generated:
                 reason = f"Generator {source.name!r} introduced this dependency."
-                before = source
             else:
                 reason = (
                     f"Resolving provisional nodes of {source.name!r} "
                     "revealed this dependency."
                 )
-                before = producer
             msg = (
                 f"Task {consumer.name!r} has already {status}, but its dependency "
                 f"{dependency!r} requires unfinished task {producer.name!r}. "
-                f"{reason} Consider using {_ordering_hint(before)} on "
-                f"{consumer.name!r} to schedule {before.name!r} first."
+                f"{reason}"
             )
+            if hint := ordering_hint(session, dag, signature, producer):
+                msg += f" Consider using {hint} on {consumer.name!r}."
             raise ResolvingDependenciesError(msg)
 
 
