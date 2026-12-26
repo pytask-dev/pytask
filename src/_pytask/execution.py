@@ -10,6 +10,7 @@ from contextlib import ExitStack
 from typing import TYPE_CHECKING
 from typing import Any
 
+from _pytask.exceptions import ExecutionStateUnknownError
 from _pytask.execute import decide_task
 from _pytask.executors import COORDINATOR
 from _pytask.executors import SINGLE_SLOT
@@ -171,6 +172,12 @@ class ExecutionLoop:
                     self._finish(future)
                 except BaseException as error:  # noqa: BLE001
                     errors.append(error)
+            else:
+                task, _ = self.pending[future]
+                msg = (
+                    f"Task {task.name!r} may still be running after executor shutdown."
+                )
+                errors.append(ExecutionStateUnknownError(msg))
 
     def _dispatch(self, task: PTask) -> None:
         """Decide before opening a pool. Run generators on the coordinator."""
@@ -236,7 +243,11 @@ class ExecutionLoop:
     def _record(self, report: ExecutionReport) -> None:
         """Publish the processed outcome before releasing dependents."""
         session = self.session
-        # A future can raise an interrupt or deliver it in a worker result.
+        # Stop before report hooks and queue.done can release exclusive claims.
+        if report.exc_info and isinstance(
+            report.exc_info[1], ExecutionStateUnknownError
+        ):
+            session.should_stop = True
         if report.exc_info and isinstance(report.exc_info[1], KeyboardInterrupt):
             session.should_stop = True
             report.exc_info = remove_traceback_from_exc_info(report.exc_info)
