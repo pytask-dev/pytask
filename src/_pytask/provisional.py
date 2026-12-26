@@ -9,6 +9,7 @@ from _pytask.collect import _clear_annotation_locals
 from _pytask.config import hookimpl
 from _pytask.exceptions import CollectionError
 from _pytask.execute_utils import execute_task
+from _pytask.lockfile import validate_lockfile_ids
 from _pytask.node_protocols import PTask
 from _pytask.node_protocols import PTaskWithPath
 from _pytask.outcomes import CollectionOutcome
@@ -167,6 +168,7 @@ def _commit_generated_tasks(
     session.tasks = [*previous_tasks, *generated_tasks]
     try:
         session.hook.pytask_collect_modify_tasks(session=session, tasks=session.tasks)
+        validate_lockfile_ids(session, session.tasks)
         validate_unique_task_signatures(session.tasks)
         for child in generated_tasks:
             child.attributes["generated_by"] = generator.signature
