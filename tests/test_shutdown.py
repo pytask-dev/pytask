@@ -6,13 +6,16 @@ from unittest.mock import Mock
 import pytest
 
 from _pytask.execution import ExecutionLoop
+from pytask import ExecutionStateUnknownError
 from pytask import TaskResult
 from pytask import TaskWithoutPath
 from pytask import TaskWorker
 
 
 @pytest.mark.parametrize("source", ["future", "shared", "process"])
-@pytest.mark.parametrize("error", [KeyboardInterrupt, ValueError])
+@pytest.mark.parametrize(
+    "error", [KeyboardInterrupt, ValueError, ExecutionStateUnknownError]
+)
 def test_interrupt_policy_before_report_hooks(source, error):
     def fail():
         raise error
@@ -30,7 +33,7 @@ def test_interrupt_policy_before_report_hooks(source, error):
 
     def check_report(session, report):
         interrupt = error is KeyboardInterrupt
-        assert session.should_stop is interrupt
+        assert session.should_stop is (interrupt or error is ExecutionStateUnknownError)
         assert report.exc_info[0] is error
         assert (report.exc_info[2] is None) is interrupt
         if source != "future":
@@ -80,7 +83,7 @@ def test_cleanup_attempts_every_future_and_executor():
     broken.cancelled.return_value = False
     completed.set_result(None)
     loop.pending = {
-        broken: (Mock(), 0),
+        broken: (TaskWithoutPath(name="lost", function=Mock()), 0),
         queued: (Mock(), 0),
         completed: (Mock(), 0),
     }
@@ -93,6 +96,7 @@ def test_cleanup_attempts_every_future_and_executor():
     assert [str(error) for error in exc.value.exceptions] == [
         "cancel failed",
         "shutdown failed",
+        "Task 'lost' may still be running after executor shutdown.",
     ]
     assert queued.cancelled()
     first.shutdown.assert_called_once_with()
@@ -115,3 +119,14 @@ def test_cleanup_preserves_original_exception():
         ExecutionLoop(session).run()
     assert "shutdown failed" in exc.value.__notes__[0]
     executor.shutdown.assert_called_once_with()
+
+
+def test_unresolved_future_after_shutdown():
+    loop = ExecutionLoop(Mock())
+    running = Future()
+    running.set_running_or_notify_cancel()
+    loop.pending[running] = (TaskWithoutPath(name="still_running", function=Mock()), 0)
+    with pytest.raises(ExceptionGroup) as exc:
+        loop._shutdown()
+    assert isinstance(exc.value.exceptions[0], ExecutionStateUnknownError)
+    assert "still_running" in str(exc.value.exceptions[0])
