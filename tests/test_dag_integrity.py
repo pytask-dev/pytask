@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import gc
+import os
 import subprocess
 import sys
 import weakref
@@ -158,8 +159,9 @@ def task_generate():
         result = subprocess.run(
             [sys.executable, "-m", "pytask", "build", str(project)],
             cwd=project,
+            env=os.environ | {"PYTHONIOENCODING": "utf-8"},
             capture_output=True,
-            text=True,
+            encoding="utf-8",
             check=False,
         )
         assert result.returncode == 0, result.stdout + result.stderr
