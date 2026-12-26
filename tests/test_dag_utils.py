@@ -9,8 +9,11 @@ from _pytask.dag_utils import descending_tasks
 from _pytask.dag_utils import immediate_task_predecessors
 from _pytask.dag_utils import node_and_neighbors
 from _pytask.dag_utils import task_and_descending_tasks
+from _pytask.provisional_utils import _validate_transition
 from _pytask.scheduler import SimpleScheduler
 from pytask import Mark
+from pytask import ResolvingDependenciesError
+from pytask import Session
 from pytask import Task
 from tests.conftest import noop
 
@@ -156,3 +159,26 @@ def test_rebuild_keeps_in_flight_tasks_out_of_ready_queue(dag):
     assert rebuilt.get_ready(5) == []
     rebuilt.done(second)
     assert rebuilt.get_ready(5) == [third]
+
+
+def test_generators_use_the_same_batch_and_priority_as_other_tasks():
+    dag = DAG()
+    reader = Task(base_name="read", path=Path(), function=noop)
+    generator = Task(base_name="generate", path=Path(), function=noop)
+    for task in (reader, generator):
+        dag.add_node(task.signature, task)
+    ordinary = SimpleScheduler.from_dag(dag).get_ready(2)
+    generator.attributes["is_generator"] = True
+    assert SimpleScheduler.from_dag(dag).get_ready(2) == ordinary
+
+
+def test_late_producer_of_in_flight_reader(dag):
+    scheduler = SimpleScheduler.from_dag(dag)
+    session = Session(scheduler=scheduler)
+    (reader,) = scheduler.get_ready()
+    producer = Task(base_name="late", path=Path(), function=noop)
+    dag.add_node(producer.signature, producer)
+    dag.add_edge(producer.signature, reader)
+    with pytest.raises(ResolvingDependenciesError, match=r"dispatched.*late"):
+        _validate_transition(session, dag, producer, generated=False)
+    assert scheduler.is_running(reader)

@@ -21,6 +21,9 @@ class PScheduler(Protocol):
     def get_ready(self, n: int = 1) -> list[str]:
         """Get up to ``n`` tasks which are ready."""
 
+    def is_running(self, signature: str) -> bool:
+        """Return whether a task has been dispatched and has no result yet."""
+
     def is_active(self) -> bool:
         """Indicate whether there are still tasks left."""
 
@@ -94,6 +97,9 @@ class SimpleScheduler:
         # Callers consume the highest priority task from the end of the batch.
         batch.reverse()
         return batch
+
+    def is_running(self, signature: str) -> bool:
+        return signature in self._nodes_processing
 
     def is_active(self) -> bool:
         """Indicate whether there are still tasks left."""
