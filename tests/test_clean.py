@@ -5,6 +5,7 @@ import textwrap
 
 import pytest
 
+from _pytask.console import console
 from _pytask.git import init_repo
 from pytask import ExitCode
 from pytask import cli
@@ -261,3 +262,13 @@ def test_clean_git_files_if_git_is_installed_but_git_root_is_not_found(
     assert "tracked.txt" in result.output
     assert "in_tracked.txt" not in result.output
     assert ".git" not in result.output
+
+
+def test_compact_preview(project, runner, monkeypatch):
+    monkeypatch.setattr(console, "is_interactive", True)
+    result = runner.invoke(cli, ["clean", "--directories", str(project)])
+    assert result.exit_code == 0, result.output
+    assert result.output.count("Would remove") == 1
+    assert "  to_be_deleted_folder_1/" in result.output.split("Directories\n")[1]
+    assert "Files\n  to_be_deleted_file_1.txt" in result.output
+    assert (project / "to_be_deleted_file_1.txt").exists()

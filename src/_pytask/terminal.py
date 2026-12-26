@@ -49,8 +49,9 @@ def compact(session: Session) -> bool:
     return (
         console.is_interactive
         and console.encoding.lower().replace("-", "") == "utf8"
-        and session.config.get("command") == "build"
-        and session.config["verbose"] == 1
+        and session.config.get("command")
+        in {"build", "collect", "profile", "lock", "clean"}
+        and session.config.get("verbose", 1) == 1
     )
 
 
