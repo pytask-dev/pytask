@@ -198,7 +198,14 @@ def pytask_log_session_footer(
     """Format the footer of the log message."""
     if terminal.compact(session) and isinstance(outcome, TaskOutcome):
         counts = Counter(report.outcome for report in session.execution_reports)
-        console.print(terminal.line(terminal.summary(counts), f"{duration:.2f}s"))
+        warnings = (
+            0 if session.config.get("disable_warnings") else len(session.warnings)
+        )
+        console.print(
+            terminal.line(
+                terminal.summary(counts, warnings=warnings), f"{duration:.2f}s"
+            )
+        )
         return
     formatted_duration = _format_duration(duration)
     message = Text(

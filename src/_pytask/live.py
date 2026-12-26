@@ -379,15 +379,15 @@ class LiveExecution:
         for entry in entries:
             if isinstance(entry, _ReportEntry):
                 marker = {
-                    TaskOutcome.SUCCESS: ("✓", "green"),
-                    TaskOutcome.FAIL: ("✗", "bold red"),
-                    TaskOutcome.WOULD_BE_EXECUTED: (">", "cyan"),
+                    TaskOutcome.SUCCESS: ("✓", terminal.SUCCESS),
+                    TaskOutcome.FAIL: ("✗", f"bold {terminal.ERROR}"),
+                    TaskOutcome.WOULD_BE_EXECUTED: (">", terminal.INFO),
                 }[entry.outcome]
                 duration = entry.duration
             else:
                 active = entry.status == TaskExecutionStatus.RUNNING
                 running += active
-                marker = None if active else ("·", "dim")
+                marker = None if active else ("·", terminal.CONTEXT)
                 duration = terminal.Elapsed(entry.started)
             previous = terminal.task_row(
                 table,
@@ -462,7 +462,9 @@ class LiveCollection:
     live_manager: LiveManager
     render_immediately: bool = True
     _started: float = 0
-    _spinner: Spinner = field(default_factory=lambda: Spinner("dots", style="cyan"))
+    _spinner: Spinner = field(
+        default_factory=lambda: Spinner("dots", style=terminal.INFO)
+    )
     _n_collected_tasks: int = 0
     _n_errors: int = 0
 

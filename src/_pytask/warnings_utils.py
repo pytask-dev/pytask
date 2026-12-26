@@ -189,16 +189,17 @@ def catch_warnings_for_item(
                 for arg in mark.args:
                     warnings.filterwarnings(*parse_warning_filter(arg, escape=False))
 
-        yield
+        try:
+            yield
+        finally:
+            id_ = task.name if task is not None else when
 
-        id_ = task.name if task is not None else when
-
-        for warning_message in log:
-            fs_location = warning_message.filename, warning_message.lineno
-            session.warnings.append(
-                WarningReport(
-                    message=warning_record_to_str(warning_message),
-                    fs_location=fs_location,
-                    id_=id_,
+            for warning_message in log:
+                fs_location = warning_message.filename, warning_message.lineno
+                session.warnings.append(
+                    WarningReport(
+                        message=warning_record_to_str(warning_message),
+                        fs_location=fs_location,
+                        id_=id_,
+                    )
                 )
-            )

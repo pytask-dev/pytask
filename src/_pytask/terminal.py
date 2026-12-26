@@ -28,6 +28,13 @@ if TYPE_CHECKING:
 
 PROGRESS_DELAY = 0.3
 
+# Use the terminal palette so user themes and NO_COLOR remain effective.
+INFO = "cyan"
+SUCCESS = "green"
+ERROR = "red"
+CAUTION = "yellow"
+CONTEXT = "dim"
+
 
 @dataclass(frozen=True)
 class CollectionHeader:
@@ -62,13 +69,13 @@ class Elapsed:
     prefix: str = ""
 
     def __rich__(self) -> Text:
-        return Text(f"{self.prefix}{perf_counter() - self.started:.2f}s", style="dim")
+        return Text(f"{self.prefix}{perf_counter() - self.started:.2f}s", style=CONTEXT)
 
 
 def line(left: Text, right: str | Elapsed | Spinner) -> Table:
     grid = Table.grid(expand=True, padding=(0, 1))
     grid.add_column(ratio=1, overflow="fold")
-    grid.add_column(justify="right", style="dim", no_wrap=True)
+    grid.add_column(justify="right", style=CONTEXT, no_wrap=True)
     grid.add_row(left, Text(right) if isinstance(right, str) else right)
     return grid
 
@@ -118,11 +125,11 @@ def header(
     errors: int = 0,
 ) -> Table:
     title = Text.assemble(
-        ("pytask", "bold cyan"),
-        (f" {_pytask.__version__} · {session.config['root'].name}", "dim"),
+        ("pytask", f"bold {INFO}"),
+        (f" {_pytask.__version__} · {session.config['root'].name}", CONTEXT),
     )
     for extra in session.header_extras:
-        title.append(f" · {extra}", style="dim")
+        title.append(f" · {extra}", style=CONTEXT)
     title.no_wrap = True
     title.overflow = "ellipsis"
     if total is None:
@@ -133,30 +140,35 @@ def header(
     label = Text(count if total else "collecting")
     if errors:
         label.append(
-            " · 1 error" if errors == 1 else f" · {errors} errors", style="red"
+            " · 1 error" if errors == 1 else f" · {errors} errors", style=ERROR
         )
     spinner.update(text=label)
     return line(title, spinner)
 
 
 _LABELS = {
-    TaskOutcome.FAIL: ("failed", "bold red"),
-    TaskOutcome.SUCCESS: ("succeeded", "green"),
-    TaskOutcome.SKIP_UNCHANGED: ("unchanged", "dim"),
-    TaskOutcome.SKIP: ("skipped", "yellow"),
-    TaskOutcome.SKIP_PREVIOUS_FAILED: ("blocked", "yellow"),
-    TaskOutcome.PERSISTENCE: ("persisted", "dim"),
-    TaskOutcome.WOULD_BE_EXECUTED: ("would run", "cyan"),
+    TaskOutcome.FAIL: ("failed", f"bold {ERROR}"),
+    TaskOutcome.SUCCESS: ("succeeded", SUCCESS),
+    TaskOutcome.SKIP_UNCHANGED: ("unchanged", CONTEXT),
+    TaskOutcome.SKIP: ("skipped", CAUTION),
+    TaskOutcome.SKIP_PREVIOUS_FAILED: ("blocked", CAUTION),
+    TaskOutcome.PERSISTENCE: ("persisted", CONTEXT),
+    TaskOutcome.WOULD_BE_EXECUTED: ("would run", INFO),
 }
 
 
-def summary(counts: Mapping[TaskOutcome, int]) -> Text:
+def summary(counts: Mapping[TaskOutcome, int], *, warnings: int = 0) -> Text:
     parts = [
         Text(f"{counts[outcome]} {label}", style=style)
         for outcome, (label, style) in _LABELS.items()
         if counts.get(outcome)
     ]
-    return Text(" · ", style="dim").join(parts) if parts else Text("0 tasks")
+    if not parts:
+        parts.append(Text("0 tasks"))
+    if warnings:
+        noun = "warning" if warnings == 1 else "warnings"
+        parts.append(Text(f"{warnings} {noun}", style=CAUTION))
+    return Text(" · ", style=CONTEXT).join(parts)
 
 
 @dataclass(frozen=True)
@@ -191,20 +203,20 @@ def progress(
     waiting = max(0, total - done - running - pending)
     detail = summary(counts) if done else Text()
     for count, label, style in [
-        (running, "running", "cyan"),
-        (pending, "pending", "dim"),
-        (waiting, "waiting", "dim"),
+        (running, "running", INFO),
+        (pending, "pending", CONTEXT),
+        (waiting, "waiting", CONTEXT),
     ]:
         if count:
             if detail:
-                detail.append(" · ", "dim")
+                detail.append(" · ", CONTEXT)
             detail.append(f"{count} {label}", style)
     if done == total:
         return line(detail, f"{elapsed:.2f}s")
     clock = f"{done}/{total}  {elapsed:.2f}s"
     available = console.width - len(clock) - 1
     if detail.cell_len > available:
-        detail = Text(f"{running} running", style="cyan")
+        detail = Text(f"{running} running", style=INFO)
     width = available - detail.cell_len - 2
     if width <= 0:
         return line(detail, clock)
@@ -213,8 +225,8 @@ def progress(
     n = 0
     for count, style in [
         *((counts[key], style) for key, (_, style) in _LABELS.items()),
-        (running, "cyan"),
-        (waiting + pending, "dim"),
+        (running, INFO),
+        (waiting + pending, CONTEXT),
     ]:
         n += count
         end = round(width * n / scale)
@@ -237,16 +249,16 @@ def task_row(
     if previous != module and table.rows:
         table.add_row()
     if module and module != previous:
-        table.add_row(Text(module, style="dim"))
+        table.add_row(Text(module, style=CONTEXT))
     start = name.plain.find("[")
     if start >= 0:
         name.stylize("magenta", start)
     table.add_row(
-        Spinner("dots", text=Text.assemble(" ", name), style="cyan")
+        Spinner("dots", text=Text.assemble(" ", name), style=INFO)
         if marker is None
         else Text.assemble((marker[0] + "  ", marker[1]), name),
         duration
         if isinstance(duration, Elapsed)
-        else Text(f"{duration:.2f}s", style="dim"),
+        else Text(f"{duration:.2f}s", style=CONTEXT),
     )
     return module
