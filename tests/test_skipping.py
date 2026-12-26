@@ -8,6 +8,7 @@ import pytest
 
 from _pytask.node_protocols import PTask
 from _pytask.skipping import pytask_execute_task_setup
+from pytask import ExecutionReport
 from pytask import ExitCode
 from pytask import Mark
 from pytask import Session
@@ -390,3 +391,21 @@ def test_generated_skip_cascades_after_rebuild(tmp_path):
         TaskOutcome.SKIP,
         TaskOutcome.SKIP,
     ]
+
+
+@pytest.mark.parametrize("cause", [None, RuntimeError("plugin error")])
+def test_plugin_skip_report_without_original_failure(cause):
+    session = Session.from_config({})
+    producer = Task(base_name="task_producer", path=Path(), function=noop)
+    consumer = Task(base_name="task_consumer", path=Path(), function=noop)
+    for task in (producer, consumer):
+        session.dag.add_node(task.signature, task)
+    session.dag.add_edge(producer.signature, consumer.signature)
+    session._task_reports[producer.signature] = ExecutionReport(
+        task=producer,
+        outcome=TaskOutcome.SKIP_PREVIOUS_FAILED,
+        exc_info=None if cause is None else (type(cause), cause, None),
+    )
+
+    with pytest.raises(SkippedAncestorFailed, match="task_producer"):
+        pytask_execute_task_setup(session=session, task=consumer)
