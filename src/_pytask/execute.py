@@ -10,6 +10,7 @@ from typing import cast
 
 from rich.text import Text
 
+from _pytask import terminal
 from _pytask.config import IS_FILE_SYSTEM_CASE_SENSITIVE
 from _pytask.console import console
 from _pytask.console import create_summary_panel
@@ -416,9 +417,11 @@ def pytask_execute_log_end(session: Session, reports: list[ExecutionReport]) -> 
 
     counts = count_outcomes(reports, TaskOutcome)
 
+    compact = terminal.compact(session)
     if session.config["show_traceback"]:
-        console.print()
-        if counts[TaskOutcome.FAIL]:
+        if not compact:
+            console.print()
+        if counts[TaskOutcome.FAIL] and not compact:
             console.rule(
                 Text("Failures", style=TaskOutcome.FAIL.style),
                 style=TaskOutcome.FAIL.style,
@@ -434,15 +437,16 @@ def pytask_execute_log_end(session: Session, reports: list[ExecutionReport]) -> 
 
     _log_dag_integrity_errors(session)
 
-    console.rule(style="dim")
-    description_total = "Collected task" if len(reports) == 1 else "Collected tasks"
-    panel = create_summary_panel(
-        counts,
-        TaskOutcome,
-        description_total,
-        dag_integrity_errors=len(session.dag_integrity_errors),
-    )
-    console.print(panel)
+    if not compact:
+        console.rule(style="dim")
+        description_total = "Collected task" if len(reports) == 1 else "Collected tasks"
+        panel = create_summary_panel(
+            counts,
+            TaskOutcome,
+            description_total,
+            dag_integrity_errors=len(session.dag_integrity_errors),
+        )
+        console.print(panel)
 
     failed = bool(counts[TaskOutcome.FAIL] or session.dag_integrity_errors)
     session.hook.pytask_log_session_footer(

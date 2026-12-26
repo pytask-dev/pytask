@@ -89,6 +89,7 @@ class ExecutionReport:
     editor_url_scheme: ClassVar[str] = "file"
     show_locals: ClassVar[bool] = False
     show_capture: ClassVar[ShowCapture] = ShowCapture.ALL
+    compact: ClassVar[bool] = False
 
     @classmethod
     def from_task_and_exception(
@@ -112,7 +113,10 @@ class ExecutionReport:
         assert self.exc_info is not None
         traceback = Traceback(self.exc_info)
 
-        yield Rule(text, style=self.outcome.style)
+        if self.compact:
+            yield Text.assemble(("✗  ", "bold red"), task_name)
+        else:
+            yield Rule(text, style=self.outcome.style)
         yield ""
         yield traceback
         yield ""
@@ -122,5 +126,10 @@ class ExecutionReport:
                 ShowCapture(key),
                 ShowCapture.ALL,
             ):
-                yield Rule(f"Captured {key} during {when}", style="default")
+                label = f"Captured {key} during {when}"
+                yield (
+                    Text(label, style="dim")
+                    if self.compact
+                    else Rule(label, style="default")
+                )
                 yield content
