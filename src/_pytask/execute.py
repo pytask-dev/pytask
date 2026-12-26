@@ -341,6 +341,8 @@ def pytask_execute_task_teardown(session: Session, task: PTask) -> None:
             files, "The task did not produce the following files:\n"
         )
         raise NodeNotFoundError(formatted)
+    if session._dag_integrity:
+        session._dag_integrity.check_inputs(session, task)
 
 
 @hookimpl(wrapper=True, tryfirst=True, specname="pytask_execute_task_process_report")
@@ -351,6 +353,7 @@ def _index_task_report(
     result = yield
     if session._dag_integrity:
         audit = session._dag_integrity
+        audit.checked.pop(report.task.signature, None)
         audit.finished[report.task.signature] = next(audit.events)
     session._task_reports[report.task.signature] = report
     return result

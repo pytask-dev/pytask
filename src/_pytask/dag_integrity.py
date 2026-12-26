@@ -10,6 +10,7 @@ from typing import cast
 from _pytask.database_utils import DatabaseSession
 from _pytask.database_utils import State
 from _pytask.database_utils import database_is_configured
+from _pytask.exceptions import ExecutionError
 from _pytask.lockfile import build_portable_task_id
 from _pytask.node_protocols import PProvisionalNode
 from _pytask.nodes import PathNode
@@ -35,7 +36,10 @@ class DAGIntegrity:
         self.started: dict[str, int] = {}
         self.finished: dict[str, int] = {}
         self.directories: list[tuple[str, str, DirectoryNode, set[Path]]] = []
-        self.states: dict[str, list[tuple[str, PNode, str | None]]] = defaultdict(list)
+        self.checked: dict[str, dict[str, str | None]] = {}
+        self.states: dict[str, list[tuple[str, str, PNode, str | None]]] = defaultdict(
+            list
+        )
         self.errors: dict[str, list[str]] = defaultdict(list)
 
     def snapshot(self, task: PTask, role: str, known: dict[str, str | None]) -> None:
@@ -48,13 +52,33 @@ class DAGIntegrity:
             key = node.signature
             # Forced tasks and generators bypass normal freshness checks.
             state = known[key] if key in known else node.state()
-            observations.append((role, node, state))
+            observations.append((role, key, node, state))
+
+    def check_inputs(self, session: Session, task: PTask) -> None:
+        """Reject stale results before recording success or releasing consumers."""
+        try:
+            self.checked[task.signature] = self._read_inputs(task.signature)
+        except Exception:
+            # Even an older successful entry may now describe invalid products.
+            _invalidate(session, [task])
+            raise
+
+    def _read_inputs(self, key: str) -> dict[str, str | None]:
+        checked: dict[str, str | None] = {}
+        for role, signature, node, before in self.states.get(key, ()):
+            if role != "dependency":
+                continue
+            if signature not in checked:
+                checked[signature] = node.state()
+            if checked[signature] != before:
+                msg = f"The dependency {node.name!r} changed during task execution."
+                raise ExecutionError(msg)
+        return checked
 
     def check_states(self, removed: set[tuple[str, str]]) -> None:
         final: dict[str, str | None] = {}
         for key, observations in self.states.items():
-            for role, node, before in observations:
-                signature = node.signature
+            for role, signature, node, before in observations:
                 # The directory report already identifies these missing inputs.
                 if removed and role == "dependency" and (key, signature) in removed:
                     continue

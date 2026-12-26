@@ -11,6 +11,7 @@ import pytest
 
 from _pytask.dag_integrity import DAGIntegrity
 from pytask import ExitCode
+from pytask import PathNode
 from pytask import TaskOutcome
 from pytask import build
 
@@ -40,10 +41,12 @@ def task_copy(data=Path("input"), produces=Path("out")):
         assert session.exit_code == ExitCode.OK
         return
     assert session.exit_code == ExitCode.FAILED
-    assert "dependency" in session.dag_integrity_errors[0]
-    assert session.n_tasks_failed == 0
-    assert session.execution_reports[0].outcome == TaskOutcome.SUCCESS
-    assert session.execution_reports[0].exc_info is None
+    assert not session.dag_integrity_errors
+    assert session.n_tasks_failed == 1
+    report = session.execution_reports[0]
+    assert report.outcome == TaskOutcome.FAIL
+    assert report.exc_info is not None
+    assert "dependency" in str(report.exc_info[1])
     session = build(paths=tmp_path)
     assert session.execution_reports[0].outcome == TaskOutcome.SUCCESS
     assert (tmp_path / "out").read_text() == "new"
@@ -315,3 +318,61 @@ def task_read(data=Path("data")):
     message = session.dag_integrity_errors[0]
     assert "task_write" in message
     assert "data" in message
+
+
+@pytest.mark.parametrize("change", ["rewrite", "delete"])
+def test_stale_result_blocks_consumer(tmp_path: Path, change: str) -> None:
+    data = tmp_path / "input"
+    data.write_text("before")
+    (tmp_path / "task_publish.py").write_text(
+        """
+from pathlib import Path
+
+def task_copy(data=Path("input"), produces=Path("copy")):
+    produces.write_text(data.read_text())
+    if data.read_text() == "before":
+        CHANGE
+
+def task_publish(data=Path("copy"), produces=Path("published")):
+    produces.write_text(data.read_text())
+""".replace(
+            "CHANGE",
+            'data.write_text("after")' if change == "rewrite" else "data.unlink()",
+        )
+    )
+    session = build(paths=tmp_path)
+    assert session.exit_code == ExitCode.FAILED
+    assert [r.outcome for r in session.execution_reports] == [
+        TaskOutcome.FAIL,
+        TaskOutcome.SKIP_PREVIOUS_FAILED,
+    ]
+    assert not (tmp_path / "published").exists()
+    data.write_text("after")
+    session = build(paths=tmp_path)
+    assert session.exit_code == ExitCode.OK
+    assert (tmp_path / "published").read_text() == "after"
+
+
+def test_reuse_verified_input_when_saving_state(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    data = tmp_path / "input"
+    data.write_text("before")
+    (tmp_path / "task_read.py").write_text("""
+from pathlib import Path
+def task_read(data=Path("input"), produces=Path("out")):
+    produces.write_text(data.read_text())
+""")
+    reads = 0
+    state = PathNode.state
+
+    def count_reads(node: PathNode) -> str | None:
+        nonlocal reads
+        if node.path == data:
+            reads += 1
+        return state(node)
+
+    monkeypatch.setattr(PathNode, "state", count_reads)
+    assert build(paths=tmp_path).exit_code == ExitCode.OK
+    # Setup, teardown and final audit. Saving to both stores adds no reads.
+    assert reads == 3

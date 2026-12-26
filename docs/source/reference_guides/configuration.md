@@ -274,6 +274,12 @@ task_files = ["task_*.py", "tasks_*.py"]
 
 ## Build integrity checks
 
+Before recording a successful execution, pytask rechecks the input nodes observed at
+task setup. If an input changed or disappeared, the task fails and pytask skips its
+downstream consumers. The next build must run the task again. This check covers files
+already collected from a directory. Newly matching files are detected at build
+completion. A failed check cannot undo files written or other side effects.
+
 At the end of a build, pytask compares dependency and product states with the values
 observed during task setup and completion. This includes tasks skipped as unchanged. A
 mismatch fails the build and invalidates the affected task's saved result. The build

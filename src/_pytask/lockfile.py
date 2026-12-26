@@ -225,12 +225,15 @@ def _build_task_entry(session: Session, task: PTask, root: Path) -> _TaskEntry |
     predecessors = set(dag.predecessors(task.signature))
     successors = set(dag.successors(task.signature))
 
+    # Reuse the exact input states verified during teardown.
+    audit = session._dag_integrity
+    checked = audit.checked.get(task.signature, {}) if audit else {}
     depends_on: dict[str, str] = {}
     for node_signature in predecessors:
         node = dag.nodes[node_signature]
         if not isinstance(node, (PNode, PTask)):
             continue
-        state = node.state()
+        state = checked[node_signature] if node_signature in checked else node.state()
         if state is None:
             continue
         node_id = (
