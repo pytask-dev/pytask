@@ -57,10 +57,15 @@ def pytask_execute_task_setup(session: Session, task: PTask) -> None:
             failures.add(f"Previous task {report.task.name!r} failed.")
         elif report.outcome == TaskOutcome.SKIP_PREVIOUS_FAILED:
             # Preserve the original causes when paths split and rejoin.
-            assert report.exc_info is not None
-            cause = report.exc_info[1]
-            assert isinstance(cause, SkippedAncestorFailed)
-            failures.update(cause.reasons or (str(cause),))
+            cause = report.exc_info[1] if report.exc_info else None
+            if isinstance(cause, SkippedAncestorFailed) and (
+                cause.reasons or str(cause)
+            ):
+                failures.update(cause.reasons or (str(cause),))
+            else:
+                failures.add(
+                    f"Previous task {report.task.name!r} was skipped due to a failure."
+                )
     if failures:
         error = SkippedAncestorFailed("\n".join(sorted(failures)))
         error.reasons = frozenset(failures)
