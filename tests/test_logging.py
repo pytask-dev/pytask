@@ -350,7 +350,9 @@ def test_bad_live_formatter_preserves_outcome(tmp_path, fail):
     )
     assert session.exit_code == (ExitCode.FAILED if fail else ExitCode.OK)
     if fail:
-        assert str(session.execution_reports[0].exc_info[1]) == "original"
+        exc_info = session.execution_reports[0].exc_info
+        assert exc_info is not None
+        assert str(exc_info[1]) == "original"
     assert (tmp_path / "out.log").read_text().splitlines() == ["kept"]
 
 
