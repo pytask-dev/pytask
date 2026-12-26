@@ -14,7 +14,9 @@ import pytest
 from click.testing import CliRunner
 from packaging import version
 
+import _pytask.config as pytask_config
 from pytask import console
+from pytask import hookimpl
 from pytask import storage
 
 if TYPE_CHECKING:
@@ -175,3 +177,28 @@ def enter_directory(path: Path):
 
 def noop() -> None:
     """A no-op function for use in tests that need a Task with a function."""
+
+
+def pytest_addoption(parser):
+    parser.addoption(
+        "--experimental-execution",
+        action="store_true",
+        help="Default in-process pytask builds to the experimental execution engine.",
+    )
+
+
+@pytest.fixture(autouse=True)
+def _execution_engine(pytestconfig, monkeypatch):
+    if not pytestconfig.getoption("--experimental-execution"):
+        return
+
+    configure = pytask_config.pytask_configure
+
+    @hookimpl
+    def pytask_configure(pm, raw_config):
+        __tracebackhide__ = True
+        # Both the CLI and build() arrive here. Respect explicit engine choices.
+        raw_config.setdefault("experimental", {"execution-engine": True})
+        return configure(pm, raw_config)
+
+    monkeypatch.setattr(pytask_config, "pytask_configure", pytask_configure)

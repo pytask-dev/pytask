@@ -35,8 +35,9 @@ def test_invalid_flag(tmp_path, value):
     assert session.exit_code == ExitCode.CONFIGURATION_FAILED
 
 
-def test_legacy_config(tmp_path):
-    assert "executors" not in build(paths=tmp_path).config
+def test_execution_engine_default(tmp_path, pytestconfig):
+    enabled = pytestconfig.getoption("--experimental-execution")
+    assert ("executors" in build(paths=tmp_path).config) is enabled
     session = build(paths=tmp_path, experimental={"execution-engine": False})
     assert "executors" not in session.config
 
