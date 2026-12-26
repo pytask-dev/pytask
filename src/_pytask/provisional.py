@@ -36,6 +36,11 @@ if TYPE_CHECKING:
 
 @hookimpl(tryfirst=True)
 def pytask_execute_task_setup(session: Session, task: PTask) -> None:
+    """Resolve provisional dependencies during legacy setup."""
+    resolve_provisional_dependencies(session, task)
+
+
+def resolve_provisional_dependencies(session: Session, task: PTask) -> None:
     """Collect provisional nodes and parse them.
 
     Provisional nodes need to be resolved before the same hook in persist.

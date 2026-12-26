@@ -36,6 +36,11 @@ def pytask_parse_config(config: dict[str, Any]) -> None:
 
 @hookimpl
 def pytask_execute_task_setup(session: Session, task: PTask) -> None:
+    """Check skips during legacy setup."""
+    check_skipping(session, task)
+
+
+def check_skipping(session: Session, task: PTask) -> None:
     """Take a short-cut for skipped tasks during setup with an exception."""
     predecessors = session._predecessor_reports(task)
     if has_mark(task, "skip") or any(
