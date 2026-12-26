@@ -321,8 +321,13 @@ def pytask_execute_log_end(session: Session, reports: list[ExecutionReport]) -> 
 
 
 @hookspec
-def pytask_log_session_header(session: Session) -> None:
-    """Log session information at the begin of a run."""
+def pytask_log_session_header(session: Session) -> str | None:
+    """Return a short plain-text contribution to the session header, or None.
+
+    Called once before collection. Compact builds display contributions beside
+    the project name. Other modes display each contribution on its own line.
+    Plugins that print directly can continue to return None.
+    """
 
 
 @hookspec
