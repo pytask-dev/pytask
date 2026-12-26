@@ -777,7 +777,7 @@ def task_read(data=Path("input.csv"), produces=Path("output.csv")):
         assert session.exit_code == ExitCode.FAILED
         assert session.should_stop
         assert len(session.tasks) == 2
-        assert not session._generated_by
+        assert all("generated_by" not in t.attributes for t in session.tasks)
         exc_info = session.execution_reports[-1].exc_info
         assert exc_info is not None
         error = str(exc_info[1])
@@ -792,6 +792,11 @@ def task_read(data=Path("input.csv"), produces=Path("output.csv")):
     else:
         assert session.exit_code == ExitCode.OK
         assert (tmp_path / "output.csv").read_text() == "new"
+        tasks = {task.name: task for task in session.tasks}
+        writer = tasks["task_graph.py::task_write"]
+        generator = tasks["task_graph.py::task_generate"]
+        assert writer.attributes["generated_by"] == generator.signature
+        assert session.dag.nodes[writer.attributes["generated_by"]] is generator
 
 
 def test_late_provisional_product_names_dependency(tmp_path):
@@ -891,3 +896,26 @@ def task_read(files=DirectoryNode(pattern="*.csv")):
     assert "task_graph.py::task_generate or task_graph.py::task_write" in str(
         exc_info[1]
     )
+
+
+def test_nested_generator_origins(tmp_path):
+    (tmp_path / "task_nested.py").write_text("""
+from pytask import task
+
+@task(is_generator=True)
+def task_outer():
+    @task(is_generator=True)
+    def task_inner():
+        @task
+        def task_leaf():
+            pass
+""")
+    session = build(paths=tmp_path)
+    assert session.exit_code == ExitCode.OK
+    tasks = {task.name: task for task in session.tasks}
+    leaf = tasks["task_nested.py::task_leaf"]
+    inner = session.dag.nodes[leaf.attributes["generated_by"]]
+    assert inner is tasks["task_nested.py::task_inner"]
+    assert session.dag.nodes[inner.attributes["generated_by"]] is tasks[
+        "task_nested.py::task_outer"
+    ]
