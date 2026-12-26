@@ -18,6 +18,7 @@ from _pytask.console import format_node_name
 from _pytask.console import format_strings_as_flat_tree
 from _pytask.console import unify_styles
 from _pytask.dag_integrity import DAGIntegrity
+from _pytask.dag_integrity import invalidate_task_states
 from _pytask.dag_utils import node_and_neighbors
 from _pytask.exceptions import ExecutionError
 from _pytask.exceptions import NodeNotFoundError
@@ -324,7 +325,12 @@ def pytask_execute_task_teardown(session: Session, task: PTask) -> None:
     if is_task_generator(task):
         return
 
-    collect_provisional_products(session, task)
+    try:
+        collect_provisional_products(session, task)
+    except Exception:
+        # Execution may have overwritten products from a previous successful build.
+        invalidate_task_states(session, [task])
+        raise
     # Provisional products have been resolved to concrete nodes.
     product_nodes = cast("list[PNode]", tree_leaves(task.produces))
     if session._dag_integrity:
