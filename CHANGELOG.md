@@ -26,6 +26,13 @@ releases are available on [PyPI](https://pypi.org/project/pytask) and
 - [#1128](https://github.com/pytask-dev/pytask/pull/1128) stops a build when a dynamic
   DAG update reveals that a task started before a required producer finished. The error
   identifies the dependency and suggests an `after` constraint when possible.
+- [#1121](https://github.com/pytask-dev/pytask/pull/1121) rejects duplicate lockfile
+  IDs for distinct nodes when provisional dependencies or products resolve. If product
+  discovery fails after execution, pytask discards the previous result so the task
+  runs again on the next build.
+- [#1120](https://github.com/pytask-dev/pytask/pull/1120) validates lockfile IDs after
+  plugins finish modifying tasks, both during initial collection and when adding
+  generated tasks.
 - [#1094](https://github.com/pytask-dev/pytask/pull/1094) indexes task reports during
   report processing. Custom executors should call `pytask_execute_task_process_report`
   before releasing dependent tasks.
