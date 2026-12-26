@@ -281,3 +281,9 @@ reports these errors in `session.dag_integrity_errors` and preserves each task's
 original outcome and the count of failed tasks. File edits that preserve modification
 times can go undetected because pytask uses its normal state cache. Custom nodes should
 provide repeatable states. Dry runs and explanations skip these checks.
+
+A declared file product must not match the same task's `DirectoryNode` input pattern.
+pytask checks this when constructing the DAG, even if the file does not exist yet.
+Narrow the pattern or write outputs to a separate directory. At build completion, pytask
+rescans built-in directory inputs and reports added or removed paths. Custom provisional
+nodes and products are not rescanned.

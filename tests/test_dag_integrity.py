@@ -1,6 +1,9 @@
 from __future__ import annotations
 
 import gc
+import os
+import subprocess
+import sys
 import weakref
 from typing import TYPE_CHECKING
 
@@ -98,3 +101,188 @@ def task_remove():
     output = capsys.readouterr().out
     assert "DAG Integrity Errors" in output
     assert "DAG integrity error" in output
+
+
+def test_late_directory_writer(tmp_path: Path) -> None:
+    (tmp_path / "task_late.py").write_text("""
+from pathlib import Path
+from pytask import DirectoryNode, mark, task
+@mark.try_first
+@task(is_generator=True)
+def task_generate(files=DirectoryNode(pattern="*.csv")):
+    @task
+    def task_child():
+        pass
+def task_write(produces=Path("data.csv")):
+    produces.touch()
+""")
+    session = build(paths=tmp_path)
+    assert session.exit_code == ExitCode.FAILED
+    message = session.dag_integrity_errors[0]
+    for part in ["files", "*.csv", "data.csv", "task_write", "after="]:
+        assert part in message
+
+
+def test_generated_writer_hint_works_on_clean_and_repeat_builds(tmp_path: Path) -> None:
+    original = tmp_path / "original"
+    original.mkdir()
+    (original / "pyproject.toml").write_text("[tool.pytask.ini_options]")
+    module = original / "task_hint.py"
+    source = """
+from pathlib import Path
+from pytask import DirectoryNode, mark, task
+
+@mark.try_first
+def task_read(files=DirectoryNode(pattern="*.csv"), produces=Path("result.txt")):
+    produces.write_text("".join(f.read_text() for f in files))
+
+@task(is_generator=True)
+def task_generate():
+    @task
+    def task_write(produces=Path("input.csv")):
+        produces.write_text("new")
+"""
+    module.write_text(source)
+    session = build(paths=original)
+    assert session.exit_code == ExitCode.FAILED
+    hint = "@task(after='task_hint.py::task_generate or task_hint.py::task_write')"
+    assert hint in session.dag_integrity_errors[0]
+
+    # Reapply the diagnostic in a fresh project with no imported tasks or saved states.
+    project = tmp_path / "fixed"
+    project.mkdir()
+    (project / "pyproject.toml").write_text("[tool.pytask.ini_options]")
+    (project / module.name).write_text(
+        source.replace("def task_read", hint + "\ndef task_read")
+    )
+    for _ in range(2):
+        result = subprocess.run(
+            [sys.executable, "-m", "pytask", "build", str(project)],
+            cwd=project,
+            env=os.environ | {"PYTHONIOENCODING": "utf-8"},
+            capture_output=True,
+            encoding="utf-8",
+            check=False,
+        )
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert (project / "result.txt").read_text() == "new"
+
+
+def test_group_directory_changes_by_producer_and_input(tmp_path: Path) -> None:
+    (tmp_path / "task_groups.py").write_text("""
+from pathlib import Path
+from pytask import DirectoryNode, mark
+
+@mark.try_first
+def task_read(csv=DirectoryNode(pattern="*.csv"), txt=DirectoryNode(pattern="*.txt")):
+    pass
+
+def task_batch(produces=[Path(f"{i:02}.csv") for i in range(12)] + [Path("a.txt")]):
+    for path in produces:
+        path.touch()
+
+def task_other(produces=Path("other.csv")):
+    produces.touch()
+""")
+    session = build(paths=tmp_path)
+    assert session.exit_code == ExitCode.FAILED
+    assert len(session.dag_integrity_errors) == 3
+    batch = next(m for m in session.dag_integrity_errors if "00.csv" in m)
+    assert "gained 12 files" in batch
+    assert "09.csv" in batch
+    assert "10.csv" not in batch
+    assert "and 2 more" in batch
+    assert "other.csv" not in batch
+    assert "a.txt" not in batch
+    assert batch.count("@task(after=task_batch)") == 1
+    assert "separate input and output directories" in batch
+    assert any("a.txt" in m and "task_batch" in m for m in session.dag_integrity_errors)
+    assert any(
+        "other.csv" in m and "task_other" in m for m in session.dag_integrity_errors
+    )
+
+
+def test_group_directory_removals_without_duplicate_state_errors(
+    tmp_path: Path,
+) -> None:
+    for name in ("a.csv", "b.csv"):
+        (tmp_path / name).touch()
+    (tmp_path / "task_replace.py").write_text("""
+from pathlib import Path
+from pytask import DirectoryNode, mark
+
+@mark.try_first
+def task_read(files=DirectoryNode(pattern="*.csv")):
+    pass
+
+def task_replace():
+    root = Path(__file__).parent
+    for name in ("a.csv", "b.csv"):
+        (root / name).unlink()
+    for name in ("c.csv", "d.csv"):
+        (root / name).touch()
+""")
+    session = build(paths=tmp_path)
+    assert session.exit_code == ExitCode.FAILED
+    assert len(session.dag_integrity_errors) == 2
+    lost = next(m for m in session.dag_integrity_errors if "lost 2 files" in m)
+    assert "a.csv" in lost
+    assert "b.csv" in lost
+    added = next(m for m in session.dag_integrity_errors if "gained 2 files" in m)
+    assert "c.csv" in added
+    assert "d.csv" in added
+    assert "declare them as its products" in added
+    assert "after=" not in added
+
+
+def test_directory_change_downstream(tmp_path: Path) -> None:
+    (tmp_path / "task_dir.py").write_text("""
+from pathlib import Path
+from pytask import DirectoryNode, task
+@task
+def task_read(files=DirectoryNode(pattern="*.csv"),produces=Path("result")):
+    produces.touch()
+@task(after=task_read)
+def task_write(produces=Path("data.csv")):
+    produces.touch()
+""")
+    session = build(paths=tmp_path)
+    assert session.exit_code == ExitCode.FAILED
+    message = session.dag_integrity_errors[0]
+    assert "gained" in message
+    assert "separate input and output directories" in message
+    assert "after=" not in message
+
+
+@pytest.mark.parametrize("existing", [False, True])
+@pytest.mark.parametrize("pattern", ["*.txt", "**/*.txt"])
+def test_directory_matches_own_product(
+    tmp_path: Path, existing: bool, pattern: str
+) -> None:
+    output = tmp_path / "result.txt"
+    if existing:
+        output.write_text("original")
+    (tmp_path / "task_merge.py").write_text(f"""
+from pathlib import Path
+from pytask import DirectoryNode
+def task_merge(files=DirectoryNode(pattern={pattern!r}),produces=Path("result.txt")):
+    produces.write_text("overwritten")
+""")
+    session = build(paths=tmp_path)
+    assert session.exit_code == ExitCode.DAG_FAILED
+    assert session.dag_report is not None
+    message = str(session.dag_report.exc_info[1])
+    for part in ("task_merge", "result.txt", pattern, "own directory dependency"):
+        assert part in message
+    assert not session.execution_reports
+    assert output.read_text() == "original" if existing else not output.exists()
+
+
+def test_directory_glob_is_rooted(tmp_path: Path) -> None:
+    (tmp_path / "task_sub.py").write_text("""
+from pathlib import Path
+from pytask import DirectoryNode
+def task_sub(files=DirectoryNode(pattern="*.txt"),produces=Path("sub/result.txt")):
+    produces.write_text("ok")
+""")
+    assert build(paths=tmp_path).exit_code == ExitCode.OK
