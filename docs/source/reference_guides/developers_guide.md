@@ -22,11 +22,12 @@ The following list covers all steps of a release cycle.
 - Every change is pushed to the repository's main branch and will make it into the next
     release.
 
-- Once all additions to a release are merged, prepare `docs/source/changes.md` listing
-    all changes that made it into the release.
+- Group the changes in `CHANGELOG.md` by topic and link the relevant pull requests.
+    Replace “Unreleased” with the release date before tagging. The documentation
+    includes this file in `docs/source/changes.md`.
 
-- Update the version numbers in the animations if you create a new major or minor
-    release.
+- Refresh terminal examples in `docs/source/_static/md/` when command output changes.
+    Update the displayed version for major and minor releases.
 
 - Go to the main branch and set a new tag with `git tag vx.x.x -m "vx.x.x"`. Then, push
     the tag to the repository.

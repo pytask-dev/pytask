@@ -3,19 +3,11 @@
 ```console
 
 $ pytask
-────────────────────────── Start pytask session ─────────────────────────
-Platform: win32 -- Python 3.13.0, pytask 0.7.0, pluggy 1.3.0
-Root: C:\Users\pytask-dev\git\my_project
-Collected 2 tasks.
+pytask <span class="termynal-dim">0.7.1 · my_project</span>                                         2 tasks
 
-┏━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┳━━━━━━━━━┓
-┃ Task                         ┃ Outcome ┃
-┡━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━╇━━━━━━━━━┩
-│ <span class="termynal-dim">task_capture.py::</span>task_func1  │ <span class="termynal-success">.      </span> │
-│ <span class="termynal-dim">task_capture.py::</span>task_func2  │ <span class="termynal-failed">F      </span> │
-└──────────────────────────────┴─────────┘
-
-<span style="color: #bf2d2d">──────────────────────────────── Failures ───────────────────────────────</span>
+<span class="termynal-dim">task_capture.py</span>
+<span class="termynal-success">✓</span>  task_func1                                                       0.01s
+<span class="termynal-failed">✗</span>  task_func2                                                       0.01s
 
 <span style="color: #bf2d2d">──────────────── Task </span><span style="color: #6c1e1e; font-weight: bold">task_capture.py::</span><span style="color: #bf2d2d">task_func2</span><span style="color: #bf2d2d"> failed ────────────────</span>
 
@@ -35,13 +27,7 @@ Collected 2 tasks.
 ────────────────────── Captured stdout during call ──────────────────────
 Debug Statement
 
-<span class="termynal-dim">─────────────────────────────────────────────────────────────────────────</span>
-<span style="color: #bf2d2d">╭─────────── </span><span style="font-weight: bold;">Summary</span><span style="color: #bf2d2d"> ───────────╮</span>
-<span style="color: #bf2d2d">│</span> <span style="font-weight: bold"> 2  Collected tasks          </span> <span style="color: #bf2d2d">│</span>
-<span style="color: #bf2d2d">│</span> <span class="termynal-success-textonly"> 1  Succeeded        (50.0%) </span> <span style="color: #bf2d2d">│</span>
-<span style="color: #bf2d2d">│</span> <span class="termynal-failed-textonly"> 1  Failed           (50.0%) </span> <span style="color: #bf2d2d">│</span>
-<span style="color: #bf2d2d">╰───────────────────────────────╯</span>
-<span style="color: #bf2d2d">───────────────────────── Failed in 0.03 seconds ────────────────────────</span>
+1 failed · 1 succeeded                                              0.03s
 ```
 
 </div>

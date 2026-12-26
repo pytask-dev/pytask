@@ -5,20 +5,56 @@ chronological order. Releases follow [semantic versioning](https://semver.org/) 
 releases are available on [PyPI](https://pypi.org/project/pytask) and
 [Anaconda.org](https://anaconda.org/conda-forge/pytask).
 
-## Unreleased
+## 0.7.1 - Unreleased
 
-- [#1128](https://github.com/pytask-dev/pytask/pull/1128) stops a build when a dynamic
-  DAG update reveals that a task started before a required producer finished. The error
-  identifies the dependency and suggests an `after` constraint when possible.
-- [#1130](https://github.com/pytask-dev/pytask/pull/1130) reports dependencies and
-  products that change during a build in `session.dag_integrity_errors`. The build fails
-  and invalidates affected results while preserving individual task outcomes.
-- [#1131](https://github.com/pytask-dev/pytask/pull/1131) rejects file products that
-  match the same task's `DirectoryNode` input pattern and reports files added to or
-  removed from directory inputs during a build.
-- [#1132](https://github.com/pytask-dev/pytask/pull/1132) checks the final DAG for
-  consumers that started before their producers finished, even when the tasks finished
-  in the expected order.
+### Terminal output and configuration
+
+- Interactive builds group tasks by file, refresh elapsed times while tasks run and
+  show a compact summary. Use `--sort-table` to sort the final table alphabetically
+  ([#1067](https://github.com/pytask-dev/pytask/pull/1067),
+  [#1068](https://github.com/pytask-dev/pytask/pull/1068)).
+- Explicit command-line options now take precedence over project defaults
+  ([#1072](https://github.com/pytask-dev/pytask/pull/1072)).
+
+### Scheduling and DAG integrity
+
+- The scheduler tracks direct producers and keeps ready tasks in a priority queue,
+  reducing the work needed to select the next task
+  ([#1083](https://github.com/pytask-dev/pytask/pull/1083),
+  [#1086](https://github.com/pytask-dev/pytask/pull/1086),
+  [#1087](https://github.com/pytask-dev/pytask/pull/1087)).
+- Skips and failures propagate through predecessor reports, including when dependency
+  paths rejoin. A rebuilt graph and its scheduler now take effect together
+  ([#1082](https://github.com/pytask-dev/pytask/pull/1082),
+  [#1084](https://github.com/pytask-dev/pytask/pull/1084),
+  [#1088](https://github.com/pytask-dev/pytask/pull/1088),
+  [#1089](https://github.com/pytask-dev/pytask/pull/1089)).
+- A build fails if a task started before a required producer finished. pytask checks
+  both dynamic updates and the final DAG, identifies the dependency and suggests an
+  `after` constraint when possible
+  ([#1128](https://github.com/pytask-dev/pytask/pull/1128),
+  [#1132](https://github.com/pytask-dev/pytask/pull/1132)).
+- If dependencies or products change during a build, pytask reports the changes in
+  `session.dag_integrity_errors`, fails the build and invalidates affected results.
+  Individual task outcomes are preserved
+  ([#1130](https://github.com/pytask-dev/pytask/pull/1130)).
+- pytask detects files added to or removed from directory inputs during a build.
+  A task cannot write a file that matches its own `DirectoryNode` input pattern.
+  Narrow the pattern or use separate input and output directories
+  ([#1131](https://github.com/pytask-dev/pytask/pull/1131)).
+
+### Plugin compatibility
+
+- Custom executors should call `pytask_execute_task_process_report` for each producer
+  before releasing its dependents. Use the processed report's outcome to inspect
+  skips. The internal `skip_ancestor_failed` and `skip_unchanged` markers have been
+  removed ([#1084](https://github.com/pytask-dev/pytask/pull/1084),
+  [#1094](https://github.com/pytask-dev/pytask/pull/1094)).
+- When a plugin reports `SKIP_PREVIOUS_FAILED` without the original exception,
+  pytask identifies the skipped predecessor and continues the cascade
+  ([#1135](https://github.com/pytask-dev/pytask/pull/1135)).
+- `Traceback.extract()` lets plugins capture a structured Rich traceback for later
+  rendering ([#1055](https://github.com/pytask-dev/pytask/pull/1055)).
 
 ## 0.7.0 - 2026-11-22
 

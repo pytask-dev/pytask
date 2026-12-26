@@ -46,8 +46,8 @@ Running pytask will execute the task since the product is missing.
 After that, we accidentally changed the task's source file by formatting the file with
 Black. Without the
 [`@pytask.mark.persist`](../reference_guides/api/marks.md#pytaskmarkpersist) decorator,
-the task would run again since the source has changed. With the decorator, a green p
-signals that the execution is skipped.
+the task would run again since the source has changed. With the decorator, the summary
+shows `1 persisted` because pytask accepts the existing product without running the task.
 
 --8<-- "docs/source/_static/md/persist-persisted.md"
 

@@ -3,23 +3,12 @@
 ```console
 
 $ pytask
-────────────────────────── Start pytask session ─────────────────────────
-Platform: win32 -- Python 3.13.0, pytask 0.7.0, pluggy 1.3.0
-Root: C:\Users\pytask-dev\git\my_project
-Collected 1 task.
+pytask <span class="termynal-dim">0.7.1 · my_project</span>                                          1 task
 
-┏━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┳━━━━━━━━━┓
-┃ Task                                              ┃ Outcome ┃
-┡━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━╇━━━━━━━━━┩
-│ <span class="termynal-dim">task_warning.py::</span>task_warning                     │ <span class="termynal-success">.</span>       │
-└───────────────────────────────────────────────────┴─────────┘
+<span class="termynal-dim">task_warning.py</span>
+<span class="termynal-success">✓</span>  task_warning                                                     0.24s
 
-<span class="termynal-dim">─────────────────────────────────────────────────────────────────────────</span>
-<span class="termynal-success">╭───────────</span> <span style="font-weight: bold;">Summary</span> <span class="termynal-success">────────────╮</span>
-<span class="termynal-success">│</span> <span style="font-weight: bold;"> 1  Collected tasks </span>           <span class="termynal-success">│</span>
-<span class="termynal-success">│</span> <span class="termynal-success-textonly"> 1  Succeeded        (100.0%) </span> <span class="termynal-success">│</span>
-<span class="termynal-success">╰────────────────────────────────╯</span>
-<span class="termynal-success">─────────────────────── Succeeded in 0.24 seconds ──────────────────────</span>
+1 succeeded                                                         0.24s
 <span class="termynal-skipped">╭─────────────────────────────── Warnings ──────────────────────────────╮</span>
 <span class="termynal-skipped">│ task_warning.py::task_warning                                         │</span>
 <span class="termynal-skipped">│     ...\my_project\task_warning.py:8: SettingWithCopyWarning:         │</span>
