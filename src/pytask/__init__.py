@@ -24,6 +24,7 @@ from _pytask.data_catalog import DataCatalog
 from _pytask.exceptions import CollectionError
 from _pytask.exceptions import ConfigurationError
 from _pytask.exceptions import ExecutionError
+from _pytask.exceptions import ExecutionStateUnknownError
 from _pytask.exceptions import ImportPathMismatchError
 from _pytask.exceptions import NodeNotCollectedError
 from _pytask.exceptions import NodeLoadError
@@ -109,6 +110,7 @@ __all__ = [
     "EnumChoice",
     "ExecutionError",
     "ExecutionReport",
+    "ExecutionStateUnknownError",
     "Executor",
     "ExecutorRegistry",
     "Exit",
