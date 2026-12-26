@@ -30,9 +30,12 @@ releases are available on [PyPI](https://pypi.org/project/pytask) and
   `after` constraint when possible
   ([#1128](https://github.com/pytask-dev/pytask/pull/1128),
   [#1132](https://github.com/pytask-dev/pytask/pull/1132)).
-- If dependencies or products change during a build, pytask reports the changes in
-  `session.dag_integrity_errors`, fails the build and invalidates affected results.
-  Individual task outcomes are preserved
+- Before marking a task successful, pytask rechecks its inputs. If an input changed
+  or can no longer be read, the task fails and pytask skips downstream tasks so they
+  cannot use stale results ([#1140](https://github.com/pytask-dev/pytask/pull/1140)).
+- At the end of a build, pytask checks dependencies and products again. If it detects
+  changes, it records them in `session.dag_integrity_errors`, fails the build and
+  invalidates affected results while preserving individual task outcomes
   ([#1130](https://github.com/pytask-dev/pytask/pull/1130)).
 - pytask detects files added to or removed from directory inputs during a build.
   A task cannot write a file that matches its own `DirectoryNode` input pattern.
