@@ -916,6 +916,7 @@ def task_outer():
     leaf = tasks["task_nested.py::task_leaf"]
     inner = session.dag.nodes[leaf.attributes["generated_by"]]
     assert inner is tasks["task_nested.py::task_inner"]
-    assert session.dag.nodes[inner.attributes["generated_by"]] is tasks[
-        "task_nested.py::task_outer"
-    ]
+    assert (
+        session.dag.nodes[inner.attributes["generated_by"]]
+        is tasks["task_nested.py::task_outer"]
+    )
