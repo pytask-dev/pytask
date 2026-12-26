@@ -115,6 +115,8 @@ def update_states_in_database(session: Session, task_signature: str) -> None:
     """Update the state for each node of a task in the database."""
     if _ENGINE is None:
         return
+    audit = session._dag_integrity
+    checked = audit.checked.get(task_signature, {}) if audit else {}
     for name in node_and_neighbors(session.dag, task_signature):
         node = session.dag.nodes[name]
         if isinstance(node, PProvisionalNode):
@@ -123,7 +125,7 @@ def update_states_in_database(session: Session, task_signature: str) -> None:
                 f"{node.name!r} when updating database states."
             )
             raise TypeError(msg)
-        hash_ = node.state()
+        hash_ = checked[name] if name in checked else node.state()
         if hash_ is None:
             continue
         _create_or_update_state(task_signature, node.signature, hash_)
