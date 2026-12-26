@@ -7,12 +7,8 @@ releases are available on [PyPI](https://pypi.org/project/pytask) and
 
 ## 0.7.1 - 2026-12-26
 
-### Terminal output and configuration
+### Configuration
 
-- Interactive builds group tasks by file, refresh elapsed times while tasks run and
-  show a compact summary. Use `--sort-table` to sort the final table alphabetically
-  ([#1067](https://github.com/pytask-dev/pytask/pull/1067),
-  [#1068](https://github.com/pytask-dev/pytask/pull/1068)).
 - Explicit command-line options now take precedence over project defaults
   ([#1072](https://github.com/pytask-dev/pytask/pull/1072)).
 

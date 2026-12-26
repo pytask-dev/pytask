@@ -3,14 +3,21 @@
 ```console
 
 $ pytask --log-cli --log-cli-level=INFO --show-capture=log
-pytask <span class="termynal-dim">0.7.1 · my_project</span>                                         2 tasks
+───────────────────────── Start pytask session ─────────────────────────
+Platform: win32 -- Python 3.13.0, pytask 0.7.1, pluggy 1.3.0
+Root: C:\Users\pytask-dev\git\my_project
+Collected 2 tasks.
 
 10:14:51 INFO     build:preparing report.txt
 10:14:51 WARNING  build:publishing report is about to fail
+╭───────────────────────────────────────────┬─────────╮
+│ Task                                      │ Outcome │
+├───────────────────────────────────────────┼─────────┤
+│ <span class="termynal-dim">task_logging.py::</span>task_prepare_report      │ <span class="termynal-success">.      </span> │
+│ <span class="termynal-dim">task_logging.py::</span>task_publish_report      │ <span class="termynal-failed">F      </span> │
+╰───────────────────────────────────────────┴─────────╯
 
-<span class="termynal-dim">task_logging.py</span>
-<span class="termynal-success">✓</span>  task_prepare_report                                              0.01s
-<span class="termynal-failed">✗</span>  task_publish_report                                              0.01s
+<span style="color: #bf2d2d">─────────────────────────────── Failures ───────────────────────────────</span>
 
 <span style="color: #bf2d2d">─────────── Task </span><span style="color: #6c1e1e; font-weight: bold">task_logging.py::</span><span style="color: #bf2d2d">task_publish_report</span><span style="color: #bf2d2d"> failed ───────────</span>
 

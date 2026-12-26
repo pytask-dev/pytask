@@ -3,14 +3,20 @@
 ```console
 
 $ pytask --explain
-pytask <span class="termynal-dim">0.7.1 · my_project</span>                                         3 tasks
+────────────────────────── Start pytask session ─────────────────────────
+Platform: darwin -- Python 3.13.0, pytask 0.7.1, pluggy 1.6.0
+Root: /Users/pytask-dev/git/my_project
+Collected 3 tasks.
 
-<span class="termynal-dim">task_data.py</span>
-<span class="termynal-dim">&gt;</span>     task_create_data                                              0.01s
+┏━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┳━━━━━━━━━┓
+┃ Task                                              ┃ Outcome ┃
+┡━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━╇━━━━━━━━━┩
+│ <span class="termynal-dim">task_data.py::</span>task_create_data                    │ <span class="termynal-success">w</span>       │
+│ <span class="termynal-dim">task_analysis.py::</span>task_analyze                    │ <span class="termynal-success">w</span>       │
+│ <span class="termynal-dim">task_plot.py::</span>task_plot                           │ <span class="termynal-dim">s</span>       │
+└───────────────────────────────────────────────────┴─────────┘
 
-<span class="termynal-dim">task_analysis.py</span>
-<span class="termynal-dim">&gt;</span>     task_analyze                                                  0.01s
-
+<span class="termynal-dim">─────────────────────────────────────────────────────────────────────────</span>
 <span style="color: var(--termynal-blue); font-weight: bold;">────────────────────────────── Explanation ──────────────────────────────</span>
 
 <span class="termynal-success">─── Tasks that would be executed ────────────────────────────────────────</span>
@@ -26,7 +32,15 @@ pytask <span class="termynal-dim">0.7.1 · my_project</span>                    
 <span style="font-weight: bold;">task_plot.py::task_plot</span>
   • Skipped by marker
 
-1 skipped · 2 would run                                             0.02s
+1 persisted task(s) (use -vv to show details)
+
+<span class="termynal-dim">─────────────────────────────────────────────────────────────────────────</span>
+<span class="termynal-success">╭───────────</span> <span style="font-weight: bold;">Summary</span> <span class="termynal-success">──────────────╮</span>
+<span class="termynal-success">│</span> <span style="font-weight: bold;"> 3  Collected tasks </span>             <span class="termynal-success">│</span>
+<span class="termynal-success">│</span> <span class="termynal-success-textonly"> 2  Would be executed  (66.7%)  </span> <span class="termynal-success">│</span>
+<span class="termynal-success">│</span> <span class="termynal-dim-textonly"> 1  Skipped           (33.3%)   </span> <span class="termynal-success">│</span>
+<span class="termynal-success">╰──────────────────────────────────╯</span>
+<span class="termynal-success">─────────────────────── Succeeded in 0.02 seconds ───────────────────────</span>
 ```
 
 </div>

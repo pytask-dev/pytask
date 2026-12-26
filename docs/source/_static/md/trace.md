@@ -3,7 +3,10 @@
 ```console
 
 $ pytask --trace
-pytask <span class="termynal-dim">0.7.1 · my_project</span>                                          1 task
+────────────────────────── Start pytask session ─────────────────────────
+Platform: win32 -- Python 3.13.0, pytask 0.7.1, pluggy 1.3.0
+Root: C:\Users\pytask-dev\git\my_project
+Collected 1 task.
 
 >>>>>>>>>>>>>>>>>> PDB runcall (IO-capturing turned off) >>>>>>>>>>>>>>>>
 

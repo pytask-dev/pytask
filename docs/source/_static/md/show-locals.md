@@ -3,10 +3,18 @@
 ```console
 
 $ pytask --show-locals
-pytask <span class="termynal-dim">0.7.1 · my_project</span>                                          1 task
+────────────────────────── Start pytask session ─────────────────────────
+Platform: win32 -- Python 3.13.0, pytask 0.7.1, pluggy 1.3.0
+Root: C:\Users\pytask-dev\git\my_project
+Collected 1 task.
 
-<span class="termynal-dim">task_create_random_data.py</span>
-<span class="termynal-failed">✗</span>  task_create_random_data                                          0.01s
+┏━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┳━━━━━━━━━┓
+┃ Task                                                ┃ Outcome ┃
+┡━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━╇━━━━━━━━━┩
+│ <span class="termynal-dim">task_create_random_data.py::</span>task_create_random_data │ <span class="termynal-failed">F      </span> │
+└─────────────────────────────────────────────────────┴─────────┘
+
+<span style="color: #bf2d2d">──────────────────────────────── Failures ───────────────────────────────</span>
 
 <span style="color: #bf2d2d">──── Task </span><span style="color: #6c1e1e; font-weight: bold">task_create_random_data.py::</span><span style="color: #bf2d2d">task_create_random_data</span><span style="color: #bf2d2d"> failed ────</span>
 
@@ -39,7 +47,12 @@ pytask <span class="termynal-dim">0.7.1 · my_project</span>                    
 <span style="color: #cd3131">╰───────────────────────────────────────────────────────────────────────╯</span>
 <span style="color: #f14c4c; font-weight: bold;">Exception</span>
 
-1 failed                                                            0.01s
+<span class="termynal-dim">─────────────────────────────────────────────────────────────────────────</span>
+<span style="color: #bf2d2d">╭─────────── </span><span style="font-weight: bold;">Summary</span><span style="color: #bf2d2d"> ────────────╮</span>
+<span style="color: #bf2d2d">│</span> <span style="font-weight: bold"> 1  Collected tasks           </span> <span style="color: #bf2d2d">│</span>
+<span style="color: #bf2d2d">│</span> <span class="termynal-failed-textonly"> 1  Failed           (100.0%) </span> <span style="color: #bf2d2d">│</span>
+<span style="color: #bf2d2d">╰────────────────────────────────╯</span>
+<span style="color: #bf2d2d">───────────────────────── Failed in 0.01 seconds ────────────────────────</span>
 ```
 
 </div>

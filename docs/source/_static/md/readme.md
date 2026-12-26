@@ -3,12 +3,23 @@
 ```console
 
 $ pytask
-pytask <span class="termynal-dim">0.7.1 · my_project</span>                                          1 task
+──────────────────────────── Start pytask session ────────────────────────────
+Platform: win32 -- Python 3.13.0, pytask 0.7.1, pluggy 1.3.0
+Root: C:\Users\pytask-dev\git\my_project
+Collected 1 task.
 
-<span class="termynal-dim">task_hello_earth.py</span>
-<span class="termynal-success">✓</span>  task_hello_earth                                                 0.07s
+┏━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┳━━━━━━━━━┓
+┃ Task                                              ┃ Outcome ┃
+┡━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━╇━━━━━━━━━┩
+│ <span class="termynal-dim">task_hello_earth.py::</span>task_hello_earth             │ <span class="termynal-success">.</span>       │
+└───────────────────────────────────────────────────┴─────────┘
 
-1 succeeded                                                         0.07s
+<span class="termynal-dim">──────────────────────────────────────────────────────────────────────────────</span>
+<span class="termynal-success">╭───────────</span> <span style="font-weight: bold;">Summary</span> <span class="termynal-success">────────────╮</span>
+<span class="termynal-success">│</span> <span style="font-weight: bold;"> 1  Collected tasks </span>           <span class="termynal-success">│</span>
+<span class="termynal-success">│</span> <span class="termynal-success-textonly"> 1  Succeeded        (100.0%) </span> <span class="termynal-success">│</span>
+<span class="termynal-success">╰────────────────────────────────╯</span>
+<span class="termynal-success">───────────────────────── Succeeded in 0.07 seconds ──────────────────────────</span>
 ```
 
 </div>
