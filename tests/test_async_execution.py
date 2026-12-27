@@ -7,6 +7,7 @@ import pytest
 
 from _pytask.executors import resolve_route
 from pytask import ExitCode
+from pytask import TaskWithoutPath
 from pytask import build
 from pytask import invoke_task
 
@@ -101,3 +102,18 @@ async def task_generate():
     assert session.exit_code == ExitCode.OK
     assert {task.base_name for task in session.tasks} == {"task_generate", "task_child"}
     assert (tmp_path / "child").exists() is (not options)
+
+
+def test_reused_task_does_not_keep_experimental_route(tmp_path):
+    def compute():
+        pass
+
+    task = TaskWithoutPath(name="compute", function=compute)
+    for enabled in (True, False):
+        session = build(
+            tasks=[task],
+            paths=tmp_path,
+            experimental={"execution-engine": enabled},
+        )
+        assert session.exit_code == ExitCode.OK
+        assert ("_executor" in session.tasks[0].attributes) is enabled

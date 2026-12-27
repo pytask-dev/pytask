@@ -180,6 +180,8 @@ def resolve_route(task: PTask, config: dict[str, Any]) -> None:
     """Resolve explicit and default routes for collected and generated tasks."""
     explicit = task.attributes.get("executor")
     if not is_experimental_execution(config):
+        # A task object can be reused across builds with different engines.
+        task.attributes.pop("_executor", None)
         if explicit is not None:
             msg = "Task routing requires experimental.execution-engine = true."
             raise ValueError(msg)
