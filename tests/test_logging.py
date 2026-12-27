@@ -410,5 +410,13 @@ def test_file_only_records_do_not_wake_coordinator(tmp_path):
             )
             pool.submit(manager.emit, warning).result()
             assert notified.is_set()
+            notified.clear()
+            pool.submit(manager.emit, warning).result()
+            assert not notified.is_set()
+            manager.drain(limit=1)
+            assert notified.is_set()
+            notified.clear()
+            manager.drain(limit=1)
+            assert not notified.is_set()
     finally:
         file.close()

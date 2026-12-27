@@ -5,13 +5,9 @@ from __future__ import annotations
 import inspect
 import sys
 import time
-from concurrent.futures import FIRST_COMPLETED
-from concurrent.futures import Future
-from concurrent.futures import wait
 from contextlib import ExitStack
-from threading import Lock
+from threading import Condition
 from typing import TYPE_CHECKING
-from typing import Any
 
 from _pytask.exceptions import ExecutionStateUnknownError
 from _pytask.execute import decide_task
@@ -30,6 +26,7 @@ from _pytask.worker_logging import session_logs
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+    from concurrent.futures import Future
 
     from _pytask.executors import Executor
     from _pytask.logging import LoggingManager
@@ -50,31 +47,48 @@ def _accepts_capacity_notifications(factory: Callable[..., Executor]) -> bool:
     )
 
 
-class Wakeup:
-    """Coalesce log and capacity notifications for one scheduling pass."""
+class CoordinatorInbox:
+    """Collect completions and coalesce notifications for a single consumer."""
 
     def __init__(self) -> None:
-        self._lock = Lock()
-        self._signal: Future[None] | None = None
+        self._condition = Condition()
+        self._completed: list[Future[TaskResult]] = []
+        self._schedule = True
+        self._logs = False
 
-    def subscribe(self) -> Future[None]:
-        """Arm before draining logs or inspecting capacity."""
-        with self._lock:
-            if self._signal is None:
-                self._signal = Future()
-            return self._signal
+    def complete(self, future: Future[TaskResult]) -> None:
+        with self._condition:
+            self._completed.append(future)
+            self._condition.notify()
 
-    def notify(self) -> None:
-        """Wake at most once until the coordinator subscribes again."""
-        with self._lock:
-            signal, self._signal = self._signal, None
-        if signal is not None:
-            signal.set_result(None)
+    def capacity_changed(self) -> None:
+        with self._condition:
+            self._schedule = True
+            self._condition.notify()
 
-    def close(self) -> None:
-        """Ignore late notifications after the coordinator stops waiting."""
-        with self._lock:
-            self._signal = None
+    def logs_ready(self) -> None:
+        with self._condition:
+            self._logs = True
+            self._condition.notify()
+
+    def has_completions(self) -> bool:
+        with self._condition:
+            return bool(self._completed)
+
+    def _wait(self) -> None:
+        self._condition.wait_for(
+            lambda: self._completed or self._schedule or self._logs
+        )
+
+    def receive(self) -> tuple[list[Future[TaskResult]], bool, bool]:
+        """Take one snapshot. Producers can publish while the loop processes it."""
+        with self._condition:
+            if not (self._completed or self._schedule or self._logs):
+                self._wait()
+            completed, self._completed = self._completed, []
+            schedule, self._schedule = self._schedule, False
+            logs, self._logs = self._logs, False
+            return completed, schedule or bool(completed), logs
 
 
 class ExecutionLoop:
@@ -82,7 +96,7 @@ class ExecutionLoop:
 
     def __init__(self, session: Session) -> None:
         self.session = session
-        self.wakeup = Wakeup()
+        self.inbox = CoordinatorInbox()
         self.live_logs: LoggingManager | None = None
         self.pending: dict[Future[TaskResult], tuple[PTask, float]] = {}
         self.executors: dict[str, Executor] = {}
@@ -97,12 +111,11 @@ class ExecutionLoop:
         """Fill free slots, then wait for a completion without polling workers."""
         config = self.session.config
         with ExitStack() as stack:
-            stack.callback(self.wakeup.close)
             if "pm" in config and (logs := config["pm"].get_plugin("loggingmanager")):
                 stack.enter_context(session_logs(logs))
                 if logs.live_log_handler is not None:
                     self.live_logs = logs
-                    stack.enter_context(logs.wake_on_log(self.wakeup.notify))
+                    stack.enter_context(logs.wake_on_log(self.inbox.logs_ready))
             if config.get("_shared_capture") and not (
                 config["dry_run"] or config["explain"]
             ):
@@ -122,7 +135,7 @@ class ExecutionLoop:
                     self.executors[name] = SequentialExecutor(self.session)
                 elif _accepts_capacity_notifications(factory):
                     self.executors[name] = factory(
-                        self.session, notify_capacity_changed=self.wakeup.notify
+                        self.session, notify_capacity_changed=self.inbox.capacity_changed
                     )
                 else:
                     self.executors[name] = factory(self.session)
@@ -135,37 +148,45 @@ class ExecutionLoop:
 
     def _schedule(self) -> None:
         while self.queue.is_active() and not self.session.should_stop:
-            scheduler = self.queue
-            # A change between the snapshot and wait must also wake this pass.
-            signal = self.wakeup.subscribe()
-            if self.live_logs is not None:
-                self.live_logs.drain()
-            capacities = {
-                name: executor.capacity() for name, executor in self.executors.items()
-            }
-            # Generators finish inline, independently of executor availability.
-            capacities[COORDINATOR] = SINGLE_SLOT
-            for signature in scheduler.get_ready(capacities):
-                task = self.session.dag.nodes[signature]
-                assert isinstance(task, PTask)
-                self._dispatch(task)
-                if self.session.should_stop or self.queue is not scheduler:
-                    break
-
-            # Never advance an iterator tied to a replaced DAG. Generated
-            # work may be ready even when no future has completed.
-            if self.queue is not scheduler:
+            completed, schedule, logs = self.inbox.receive()
+            for future in completed:
+                self._finish(future)
+            if logs and self.live_logs is not None:
+                self.live_logs.drain(limit=100)
+            if not schedule or self.session.should_stop or not self.queue.is_active():
                 continue
-            if self.session.should_stop or not scheduler.is_active():
+            self._dispatch_ready()
+
+    def _dispatch_ready(self) -> None:
+        scheduler = self.queue
+        capacities = {
+            name: executor.capacity() for name, executor in self.executors.items()
+        }
+        # Generators finish inline, independently of executor availability.
+        capacities[COORDINATOR] = SINGLE_SLOT
+        if self.inbox.has_completions():
+            return
+        for signature in scheduler.get_ready(capacities):
+            task = self.session.dag.nodes[signature]
+            assert isinstance(task, PTask)
+            self._dispatch(task)
+            if (
+                self.session.should_stop
+                or self.queue is not scheduler
+                or self.inbox.has_completions()
+            ):
                 break
-            if not self.pending:
-                msg = "No worker can accept a ready task and no work is pending."
-                raise RuntimeError(msg)
-            sources: list[Future[Any]] = [*self.pending, signal]
-            done, _ = wait(sources, return_when=FIRST_COMPLETED)
-            for future in done:
-                if future is not signal:
-                    self._finish(future)
+
+        # Never advance an iterator tied to a replaced DAG. Generated
+        # work may be ready even when no future has completed.
+        if self.queue is not scheduler:
+            self.inbox.capacity_changed()
+            return
+        if self.session.should_stop or not scheduler.is_active():
+            return
+        if not self.pending:
+            msg = "No worker can accept a ready task and no work is pending."
+            raise RuntimeError(msg)
 
     def _shutdown(self, primary: BaseException | None = None) -> None:
         """Request cancellation everywhere before any adapter starts waiting."""
@@ -233,6 +254,8 @@ class ExecutionLoop:
             self.pending[future] = (task, start)
             if future.done():
                 self._finish(future)
+            else:
+                future.add_done_callback(self.inbox.complete)
 
     def _finish(self, future: Future[TaskResult]) -> None:
         """Apply transferred products and run teardown only on success."""
