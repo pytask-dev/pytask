@@ -42,10 +42,18 @@ def test_execution_engine_default(tmp_path, pytestconfig):
     assert "executors" not in session.config
 
 
-@pytest.mark.parametrize(("total", "available"), [(2, 3), (2, -1), (2, None)])
+@pytest.mark.parametrize(
+    ("total", "available"), [(2, 3), (2, -1), (2, None), (None, -1)]
+)
 def test_invalid_capacity(total, available):
     with pytest.raises(ValueError, match="Invalid worker capacity"):
         Capacity(Resources(total), Resources(available))
+
+
+@pytest.mark.parametrize("value", [1.5, float("nan"), float("inf"), True, "2"])
+def test_worker_count_must_be_an_integer_or_none(value):
+    with pytest.raises(TypeError, match="integer worker count or None"):
+        Resources(value)
 
 
 def test_engine_selection_uses_only_the_flag():
