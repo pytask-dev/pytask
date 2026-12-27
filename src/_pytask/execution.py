@@ -137,7 +137,7 @@ class ExecutionLoop:
             session.hook.pytask_execute_task_setup(session=session, task=task)
             future = executor.submit(task)
         except BaseException:  # noqa: BLE001
-            self._record(self._failure(task))
+            self._record(ExecutionReport.from_task_and_exception(task, sys.exc_info()))
         else:
             self.pending[future] = task
             if future.done():
@@ -162,20 +162,16 @@ class ExecutionLoop:
                 )
                 report = ExecutionReport.from_task(task)
         except BaseException:  # noqa: BLE001
-            report = self._failure(task)
+            report = ExecutionReport.from_task_and_exception(task, sys.exc_info())
         self._record(report)
-
-    def _failure(self, task: PTask) -> ExecutionReport:
-        """Keep interrupts distinct from ordinary task failures."""
-        info = sys.exc_info()
-        if isinstance(info[1], KeyboardInterrupt):
-            self.session.should_stop = True
-            info = remove_traceback_from_exc_info(info)
-        return ExecutionReport.from_task_and_exception(task, info)
 
     def _record(self, report: ExecutionReport) -> None:
         """Publish the processed outcome before releasing dependents."""
         session = self.session
+        # A future can raise an interrupt or deliver it in a worker result.
+        if report.exc_info and isinstance(report.exc_info[1], KeyboardInterrupt):
+            session.should_stop = True
+            report.exc_info = remove_traceback_from_exc_info(report.exc_info)
         session.hook.pytask_execute_task_process_report(session=session, report=report)
         session.hook.pytask_execute_task_log_end(
             session=session, task=report.task, report=report
