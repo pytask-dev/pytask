@@ -5,6 +5,7 @@ from __future__ import annotations
 import sys
 from concurrent.futures import FIRST_COMPLETED
 from concurrent.futures import wait
+from contextlib import ExitStack
 from typing import TYPE_CHECKING
 
 from _pytask.execute import decide_task
@@ -15,6 +16,8 @@ from _pytask.reports import ExecutionReport
 from _pytask.task_result import apply_task_products
 from _pytask.traceback import remove_traceback_from_exc_info
 from _pytask.typing import is_task_generator
+from _pytask.warnings_utils import catch_configured_warnings
+from _pytask.warnings_utils import context_aware_warnings
 
 if TYPE_CHECKING:
     from concurrent.futures import Future
@@ -41,6 +44,21 @@ class ExecutionLoop:
 
     def run(self) -> None:
         """Fill free slots, then wait for a completion without polling workers."""
+        config = self.session.config
+        if config.get("_shared_capture") and not (
+            config["dry_run"] or config["explain"]
+        ):
+            manager = config["pm"].get_plugin("capturemanager")
+            with ExitStack() as stack:
+                stack.enter_context(manager.shared_execution())
+                if not config["disable_warnings"] and not context_aware_warnings():
+                    # Install once before starting workers and restore after shutdown.
+                    stack.enter_context(catch_configured_warnings(config, record=False))
+                self._run()
+        else:
+            self._run()
+
+    def _run(self) -> None:
         try:
             config = self.session.config
             for name, factory in config["_executor_factories"].items():
