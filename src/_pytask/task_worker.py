@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from contextlib import contextmanager
+from contextvars import copy_context
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 from typing import TypeVar
@@ -25,9 +26,10 @@ if TYPE_CHECKING:
 T = TypeVar("T")
 
 
-async def _offload(function: Callable[[], T]) -> T:
+async def _offload(function: Callable[[], T], *, saving: bool = False) -> T:
     """Drain blocking node I/O before releasing a cancelled call's resources."""
-    io = asyncio.create_task(asyncio.to_thread(function))
+    # A child Task re-raises KeyboardInterrupt and SystemExit on the shared loop.
+    io = asyncio.get_running_loop().run_in_executor(None, copy_context().run, function)
     try:
         return await asyncio.shield(io)
     except asyncio.CancelledError:
@@ -36,6 +38,11 @@ async def _offload(function: Callable[[], T]) -> T:
                 await asyncio.shield(io)
             except asyncio.CancelledError:
                 continue
+        # A cancelled load must not start a task. A write that finished still
+        # needs teardown and reporting, including any error from the writer.
+        outcome = io.result()
+        if saving:
+            return outcome
         raise
 
 
@@ -87,6 +94,6 @@ class TaskWorker:
             kwargs = await _offload(lambda: load_task_arguments(task))
             out = await invoke_task_async(task, kwargs)
             result.carry_over_products = await _offload(
-                lambda: collect_task_products(task, out)
+                lambda: collect_task_products(task, out), saving=True
             )
         return result
