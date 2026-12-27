@@ -52,9 +52,12 @@ def load_task_arguments(
     return kwargs
 
 
-def execute_task(task: PTask) -> Any:
+def execute_task(task: PTask, *, resolve_awaitables: bool = False) -> Any:
     """Load task arguments and invoke its body once."""
-    return task.execute(**load_task_arguments(task))
+    kwargs = load_task_arguments(task)
+    if resolve_awaitables:
+        return invoke_task(task, kwargs)
+    return task.execute(**kwargs)
 
 
 def save_return_products(task: PTask, out: Any) -> None:

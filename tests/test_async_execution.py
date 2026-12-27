@@ -80,3 +80,24 @@ def test_nested_loop():
             invoke_task(task, {})
 
     asyncio.run(run())
+
+
+@pytest.mark.parametrize("options", [{}, {"dry_run": True}, {"explain": True}])
+def test_async_task_generator(tmp_path, options):
+    (tmp_path / "task_async.py").write_text("""
+import asyncio
+from pathlib import Path
+from pytask import task
+
+@task(is_generator=True)
+async def task_generate():
+    await asyncio.sleep(0)
+
+    @task
+    async def task_child(produces=Path("child")):
+        produces.write_text("done")
+""")
+    session = build(paths=tmp_path, experimental=OPT, **options)
+    assert session.exit_code == ExitCode.OK
+    assert {task.base_name for task in session.tasks} == {"task_generate", "task_child"}
+    assert (tmp_path / "child").exists() is (not options)
