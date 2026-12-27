@@ -19,6 +19,7 @@ from _pytask.tree_util import tree_map
 from _pytask.tree_util import tree_structure
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
     from types import TracebackType
 
     from rich.traceback import Trace
@@ -89,13 +90,16 @@ def apply_task_products(task: PTask, products: PyTree[_Product]) -> None:
     if products is None:
         return
 
-    def apply(node: TaskNode, product: _Product) -> None:
+    # Validate all transfers before changing any coordinator output.
+    writes: list[Callable[[], object]] = []
+
+    def prepare(node: TaskNode, product: _Product) -> None:
         if product is None:
             return
         if isinstance(product, CarryOverPath) and isinstance(node, PPathNode):
-            node.path.write_bytes(product.content)
+            writes.append(lambda: node.path.write_bytes(product.content))
         elif isinstance(product, PythonNode) and not isinstance(node, PProvisionalNode):
-            node.save(product.load())
+            writes.append(lambda: node.save(product.load()))
         else:
             msg = f"Unexpected worker product for {node.name!r}."
             raise TypeError(msg)
@@ -105,4 +109,6 @@ def apply_task_products(task: PTask, products: PyTree[_Product]) -> None:
     if structure != tree_structure(task.produces):
         msg = f"Worker products do not match the declared products of {task.name!r}."
         raise ValueError(msg)
-    tree_map(apply, task.produces, products)
+    tree_map(prepare, task.produces, products)
+    for write in writes:
+        write()

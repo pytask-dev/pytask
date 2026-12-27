@@ -74,3 +74,23 @@ def test_invalid_worker_tree_is_rejected_before_updating():
     with pytest.raises(ValueError, match="do not match"):
         apply_task_products(task, {"return": PythonNode(value=1), "unknown": None})
     assert node.load() == 0
+
+
+def test_invalid_worker_leaf_preserves_earlier_outputs(tmp_path):
+    path = tmp_path / "output"
+    path.write_bytes(b"original")
+    node = PythonNode(value=0)
+    task = TaskWithoutPath(
+        name="fit",
+        function=lambda: None,
+        produces={"output": [PathNode(path=path), node, PythonNode()]},
+    )
+    products = {
+        "output": [CarryOverPath(b"new"), PythonNode(value=1), CarryOverPath(b"bad")]
+    }
+
+    with pytest.raises(TypeError, match="Unexpected worker product"):
+        apply_task_products(task, products)
+
+    assert path.read_bytes() == b"original"
+    assert node.load() == 0
