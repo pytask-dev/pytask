@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from contextlib import contextmanager
 from dataclasses import dataclass
 from dataclasses import field
 from typing import TYPE_CHECKING
@@ -198,9 +199,15 @@ class LiveExecution:
     @hookimpl(wrapper=True)
     def pytask_execute_build(self) -> Generator[None, None, None]:
         """Wrap the execution with the live manager and yield a table at the end."""
+        with self.display():
+            return (yield)
+
+    @contextmanager
+    def display(self) -> Generator[None, None, None]:
+        """Display progress for either execution engine."""
         self.live_manager.start()
         try:
-            return (yield)
+            yield
         finally:
             self.live_manager.stop(transient=True)
             table = self._generate_table(
