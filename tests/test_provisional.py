@@ -777,7 +777,7 @@ def test_reject_ambiguous_resolved_provisional_nodes(tmp_path, monkeypatch, is_p
 
     class Plugin:
         @hookimpl(wrapper=True, tryfirst=True)
-        def pytask_execute_task_setup(self, session):
+        def pytask_execute_task_log_start(self, session):
             before.update(dag=session.dag, scheduler=session.scheduler)
             return (yield)
 
