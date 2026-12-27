@@ -16,10 +16,12 @@ from _pytask.shared import parse_paths
 from _pytask.shared import to_list
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
     from collections.abc import Sequence
 
 __all__ = [
     "find_project_root_and_config",
+    "is_experimental_execution",
     "normalize_programmatic_config",
     "read_config",
     "set_defaults_from_config",
@@ -246,3 +248,11 @@ def read_config(
         config["paths"] = [path.parent.joinpath(p).resolve() for p in config["paths"]]
 
     return config
+
+
+def is_experimental_execution(config: Mapping[str, Any]) -> bool:
+    """Check the opt-in flag independently of executor registration."""
+    experimental = config.get("experimental")
+    return (
+        isinstance(experimental, dict) and experimental.get("execution-engine") is True
+    )
