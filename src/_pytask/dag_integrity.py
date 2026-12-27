@@ -206,5 +206,5 @@ def invalidate_task_states(session: Session, tasks: list[PTask]) -> None:
     lock = session.config.get("lockfile_state")
     if lock is not None:
         lock.remove_task_entries(
-            {build_portable_task_id(task, lock.root) for task in tasks}
+            {build_portable_task_id(task, lock.root) for task in tasks}, journal=True
         )

@@ -53,7 +53,7 @@ class _Lockfile(msgspec.Struct, forbid_unknown_fields=False):
 class _JournalEntry(msgspec.Struct):
     lock_version: str = msgspec.field(name="lock-version")
     id: str
-    state: str
+    state: str | None  # None invalidates a previously saved result.
     depends_on: dict[str, str] = msgspec.field(default_factory=dict)
     produces: dict[str, str] = msgspec.field(default_factory=dict)
 
@@ -311,6 +311,9 @@ class LockfileState:
         index = {entry.id: entry for entry in existing.task} if existing else {}
         entries = _read_journal_entries(_journal(path))
         for entry in entries:
+            if entry.state is None:
+                index.pop(entry.id, None)
+                continue
             index[entry.id] = _TaskEntry(
                 id=entry.id,
                 state=entry.state,
@@ -383,10 +386,20 @@ class LockfileState:
             self._dirty = True
         return changed
 
-    def remove_task_entries(self, task_ids: set[str]) -> list[str]:
+    def remove_task_entries(
+        self, task_ids: set[str], *, journal: bool = False
+    ) -> list[str]:
         removed = []
         for task_id in task_ids:
             if task_id in self._task_index:
+                if journal:
+                    _journal(self.path).append(
+                        _JournalEntry(
+                            lock_version=CURRENT_LOCKFILE_VERSION,
+                            id=task_id,
+                            state=None,
+                        )
+                    )
                 del self._task_index[task_id]
                 removed.append(task_id)
         if removed:

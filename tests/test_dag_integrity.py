@@ -10,6 +10,8 @@ from typing import TYPE_CHECKING
 import pytest
 
 from _pytask.dag_integrity import DAGIntegrity
+from _pytask.dag_integrity import invalidate_task_states
+from _pytask.lockfile import LockfileState
 from pytask import ExitCode
 from pytask import PathNode
 from pytask import TaskOutcome
@@ -376,3 +378,27 @@ def task_read(data=Path("input"), produces=Path("out")):
     assert build(paths=tmp_path).exit_code == ExitCode.OK
     # Setup, teardown and final audit. Saving to the lockfile adds no reads.
     assert reads == 3
+
+
+def test_interrupted_build_does_not_restore_invalidated_results(tmp_path: Path) -> None:
+    (tmp_path / "task_example.py").write_text(
+        "def task_changed(): pass\ndef task_other(): pass\n"
+    )
+    session = build(paths=tmp_path)
+    assert session.exit_code == ExitCode.OK
+    lock = session.config["lockfile_state"]
+    changed = next(task for task in session.tasks if task.base_name == "task_changed")
+    task_id = "task_example.py::task_changed"
+    assert lock.get_task_entry(task_id) is not None
+
+    # Simulate interruption after the audit rejects a journaled result but before flush.
+    lock.remove_task_entries({task_id})
+    lock.update_task(session, changed)
+    assert lock.path.with_suffix(".lock.journal").exists()
+    invalidate_task_states(session, [changed])
+    recovered = LockfileState.from_path(lock.path, lock.root)
+    assert recovered.task_ids() == {"task_example.py::task_other"}
+    recovered.flush()
+    assert (
+        LockfileState.from_path(lock.path, lock.root).task_ids() == recovered.task_ids()
+    )
