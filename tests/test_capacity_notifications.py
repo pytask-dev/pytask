@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 from concurrent.futures import Future
 from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures import wait
@@ -8,7 +9,7 @@ from threading import Event
 import pytest
 
 from _pytask import execution
-from _pytask.executors import CapacityNotifier
+from _pytask.execution import Wakeup
 from pytask import Capacity
 from pytask import ExecutorRegistry
 from pytask import ExitCode
@@ -18,7 +19,7 @@ from pytask import build
 
 
 def test_coalesce_and_close():
-    notifier = CapacityNotifier()
+    notifier = Wakeup()
     notifier.notify()
     first = notifier.subscribe()
     assert not first.done()
@@ -44,11 +45,13 @@ def test_wake_before_first_completion(tmp_path, monkeypatch, live, during_snapsh
     (tmp_path / "task_example.py").write_text("def task_a(): pass\ndef task_b(): pass")
     ready = Event()
     waiting = Event()
+    waiting_again = Event()
     first = Future()
     submissions = []
 
     class Backend:
-        def __init__(self, _session, *, notify_capacity_changed):
+        def __init__(self, session, *, notify_capacity_changed):
+            self.logs = session.config["pm"].get_plugin("loggingmanager")
             self.notify = notify_capacity_changed
             self.pool = ThreadPoolExecutor(max_workers=1)
 
@@ -64,6 +67,14 @@ def test_wake_before_first_completion(tmp_path, monkeypatch, live, during_snapsh
 
         def run(self):
             assert waiting.wait(5)
+            if live:
+                self.logs.emit(
+                    logging.makeLogRecord(
+                        {"levelno": logging.WARNING, "msg": "progress"}
+                    )
+                )
+                assert waiting_again.wait(5)
+                assert not first.done()
             self.publish()
 
         def submit(self, task):
@@ -82,6 +93,8 @@ def test_wake_before_first_completion(tmp_path, monkeypatch, live, during_snapsh
             self.pool.shutdown()
 
     def bounded_wait(fs, **kwargs):
+        if waiting.is_set():
+            waiting_again.set()
         waiting.set()
         done, pending = wait(fs, timeout=5, **kwargs)
         assert done, "Lost capacity notification"
@@ -91,7 +104,7 @@ def test_wake_before_first_completion(tmp_path, monkeypatch, live, during_snapsh
 
     def register(registry):
         original(registry)
-        registry.register("dynamic", Backend, capacity_notifications=True)
+        registry.register("dynamic", Backend)
 
     monkeypatch.setattr(ExecutorRegistry, "__init__", register)
     monkeypatch.setattr(execution, "wait", bounded_wait)

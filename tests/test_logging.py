@@ -5,6 +5,7 @@ import sys
 import textwrap
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack as does_not_raise  # noqa: N813
+from threading import Event
 from typing import NamedTuple
 
 import pytest
@@ -394,16 +395,20 @@ def test_file_only_records_do_not_wake_coordinator(tmp_path):
             log_file_handler=file,
             log_file_level=logging.DEBUG,
         )
-        with ThreadPoolExecutor(max_workers=1) as pool:
+        notified = Event()
+        with (
+            manager.wake_on_log(notified.set),
+            ThreadPoolExecutor(max_workers=1) as pool,
+        ):
             debug = logging.makeLogRecord({"levelno": logging.DEBUG, "msg": "detail"})
             pool.submit(manager.emit, debug).result()
             assert path.read_text().strip() == "detail"
-            assert not manager.ready.done()
+            assert not notified.is_set()
 
             warning = logging.makeLogRecord(
                 {"levelno": logging.WARNING, "msg": "alert"}
             )
             pool.submit(manager.emit, warning).result()
-            assert manager.ready.done()
+            assert notified.is_set()
     finally:
         file.close()

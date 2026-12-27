@@ -23,7 +23,7 @@ def submitted(monkeypatch):
     pending = {}
 
     class Backend:
-        def __init__(self, _session):
+        def __init__(self, _session, *, notify_capacity_changed):
             pass
 
         def capacity(self):

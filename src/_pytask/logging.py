@@ -7,7 +7,6 @@ import io
 import logging
 import platform
 import sys
-from concurrent.futures import Future
 from pathlib import Path
 from threading import Lock
 from threading import get_ident
@@ -30,6 +29,7 @@ from _pytask.traceback import Traceback
 from _pytask.worker_logging import capture_logs
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
     from collections.abc import Generator
 
     from pluggy._manager import DistFacade
@@ -427,7 +427,7 @@ class LoggingManager:
         self._coordinator = get_ident()
         self._lock = Lock()
         self._pending: list[logging.LogRecord] = []
-        self.ready: Future[None] = Future()
+        self._notify: Callable[[], None] | None = None
         self.report_handler.setLevel(
             log_level if log_level is not None else logging.getLogger().level
         )
@@ -457,8 +457,21 @@ class LoggingManager:
             # Wake the coordinator without polling or touching Rich on a worker.
             with self._lock:
                 self._pending.append(record)
-                if not self.ready.done():
-                    self.ready.set_result(None)
+                notify = self._notify
+            if notify is not None:
+                notify()
+
+    @contextlib.contextmanager
+    def wake_on_log(self, notify: Callable[[], None]) -> Generator[None, None, None]:
+        """Wake the coordinator for queued records until worker shutdown."""
+        with self._lock:
+            self._notify = notify
+        try:
+            yield
+        finally:
+            with self._lock:
+                self._notify = None
+            self.drain()
 
     def drain(self) -> None:
         """Flush a batch outside the lock so workers can continue logging."""
@@ -466,7 +479,6 @@ class LoggingManager:
             if not self._pending:
                 return
             batch, self._pending = self._pending, []
-            self.ready = Future()
         assert self.live_log_handler is not None
         for record in batch:
             _deliver(self.live_log_handler, record)
