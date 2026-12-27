@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import io
 import os
 import sys
@@ -127,3 +128,42 @@ def test_capture_respects_replaced_stream(monkeypatch):
         sys.stdout = replacement
     assert sys.stdout is replacement
     assert sys.stderr is original
+
+
+def test_async_workers_isolate_node_io_and_task_output(capsys):
+    class Node(PythonNode):
+        def load(self, is_product=False):
+            sys.stdout.write(f"load {self.value}\n")
+            return super().load(is_product=is_product)
+
+        def save(self, value):
+            sys.stderr.write(f"save {value}\n")
+            super().save(value)
+
+    async def compute(x):
+        sys.stdout.write(f"call {x}\n")
+        await asyncio.sleep(0)
+        return x
+
+    worker = TaskWorker(
+        shared_memory=True, exclusive_process=False, capture=CaptureMethod.SYS
+    )
+
+    async def run():
+        tasks = [
+            TaskWithoutPath(
+                name=name,
+                function=compute,
+                depends_on={"x": Node(value=name)},
+                produces={"return": Node()},
+            )
+            for name in ("first", "second")
+        ]
+        return await asyncio.gather(*(worker.run_async(task) for task in tasks))
+
+    results = asyncio.run(run())
+    for name, result in zip(("first", "second"), results, strict=True):
+        assert result.exc_info is None
+        assert result.stdout == f"load {name}\ncall {name}\n"
+        assert result.stderr == f"save {name}\n"
+    assert capsys.readouterr() == ("", "")
