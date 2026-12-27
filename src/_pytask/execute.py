@@ -303,7 +303,9 @@ def pytask_execute_task(session: Session, task: PTask) -> bool:
     if session.config["dry_run"] or session.config["explain"]:
         raise WouldBeExecuted
 
-    out = execute_task(task)
+    out = execute_task(
+        task, resolve_awaitables=is_experimental_execution(session.config)
+    )
 
     save_return_products(task, out)
 

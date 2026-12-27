@@ -77,7 +77,7 @@ def pytask_execute_task(session: Session, task: PTask) -> bool | None:
         path: len(functions) for path, functions in COLLECTED_TASKS.items()
     }
     try:
-        execute_task(task)
+        execute_task(task, resolve_awaitables=is_experimental_execution(session.config))
     except BaseException:
         _discard_generator_registrations(registered_task_counts)
         raise
