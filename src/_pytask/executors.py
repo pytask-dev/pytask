@@ -4,9 +4,12 @@ from __future__ import annotations
 
 from concurrent.futures import Future
 from dataclasses import dataclass
+from functools import partial
 from typing import TYPE_CHECKING
+from typing import Any
 from typing import Protocol
 
+from _pytask.config_utils import is_experimental_execution
 from _pytask.task_result import TaskResult
 
 if TYPE_CHECKING:
@@ -94,19 +97,75 @@ class ExecutorRegistry:
     """Factories registered during configuration of one build."""
 
     def __init__(self) -> None:
-        self._factories: dict[str, Callable[[Session], Executor]] = {}
+        self._factories: dict[str, Callable[..., Executor]] = {}
 
-    def register(self, name: str, factory: Callable[[Session], Executor]) -> None:
+    def register(self, name: str, factory: Callable[..., Executor]) -> None:
         """Register a factory without constructing its executor."""
         if not name or name == "none" or name in self._factories:
             msg = f"Executor name {name!r} is reserved or already registered."
             raise ValueError(msg)
         self._factories[name] = factory
 
-    def resolve(self, name: str) -> Callable[[Session], Executor]:
+    def resolve(self, name: str) -> Callable[..., Executor]:
         """Resolve the selected name after all plugins have registered."""
         if name not in self._factories:
             names = ", ".join(sorted(self._factories))
             msg = f"Unknown executor {name!r}. Available executors: {names}."
             raise ValueError(msg)
         return self._factories[name]
+
+    def bind(self, config: dict[str, Any]) -> dict[str, Callable[[Session], Executor]]:
+        """Bind instance-specific options without starting workers."""
+        specs = config["_named_executors"]
+        if not isinstance(specs, dict):
+            msg = "executors must be a table of named configurations."
+            raise TypeError(msg)
+        if not specs:
+            specs = {"default": {"type": config.get("executor", "sequential")}}
+        elif "default_executor" not in config:
+            if "default" in specs:
+                msg = (
+                    "Set default_executor explicitly when naming an executor 'default'."
+                )
+                raise ValueError(msg)
+            specs = {**specs, "default": {"type": "threads", "n_workers": 1}}
+
+        default = config.setdefault("default_executor", "default")
+        if not isinstance(default, str) or default not in specs:
+            msg = (
+                f"Unknown default_executor {default!r}. Available names: {list(specs)}."
+            )
+            raise ValueError(msg)
+
+        factories = {}
+        for name, spec in specs.items():
+            if not isinstance(name, str) or not name or not isinstance(spec, dict):
+                msg = f"Invalid executor configuration for {name!r}."
+                raise ValueError(msg)
+            options = spec.copy()
+            kind = options.pop("type", None)
+            if not isinstance(kind, str):
+                msg = f"Executor {name!r} requires a string type."
+                raise TypeError(msg)
+            if kind == "sequential" and config["_named_executors"]:
+                msg = (
+                    "Sequential execution is standalone. Use threads with n_workers=1."
+                )
+                raise ValueError(msg)
+            factories[name] = partial(self.resolve(kind), **options)
+        return factories
+
+
+def resolve_route(task: PTask, config: dict[str, Any]) -> None:
+    """Resolve explicit and default routes for collected and generated tasks."""
+    explicit = task.attributes.get("executor")
+    if not is_experimental_execution(config):
+        if explicit is not None:
+            msg = "Task routing requires experimental.execution-engine = true."
+            raise ValueError(msg)
+        return
+    name = config["default_executor"] if explicit is None else explicit
+    if not isinstance(name, str) or name != config["default_executor"]:
+        msg = f"Unknown executor {name!r} for task {task.name!r}."
+        raise ValueError(msg)
+    task.attributes["_executor"] = name
