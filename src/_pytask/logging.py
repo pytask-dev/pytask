@@ -446,7 +446,10 @@ class LoggingManager:
         """Publish session logs without attaching them to a task report."""
         if self.log_file_handler is not None:
             _deliver(self.log_file_handler, record)
-        if self.live_log_handler is None:
+        if (
+            self.live_log_handler is None
+            or record.levelno < self.live_log_handler.level
+        ):
             return
         if get_ident() == self._coordinator:
             _deliver(self.live_log_handler, record)
