@@ -34,6 +34,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass
 from io import UnsupportedOperation
 from tempfile import TemporaryFile
+from threading import Lock
 from typing import TYPE_CHECKING
 from typing import Any
 from typing import AnyStr
@@ -735,18 +736,20 @@ def _get_multicapture(method: CaptureMethod) -> MultiCapture[str]:
     raise ValueError(msg)
 
 
-_buffers: ContextVar[tuple[io.StringIO, io.StringIO] | None] = ContextVar(
-    "pytask_output", default=None
-)
+class _CaptureTarget(NamedTuple):
+    streams: tuple[io.StringIO, io.StringIO]
+    tee: bool
+
+
+_buffers: ContextVar[_CaptureTarget | None] = ContextVar("pytask_output", default=None)
 
 
 class _StreamRouter:
     """Route Python writes while leaving coordinator output visible."""
 
-    def __init__(self, stream: TextIO, index: int, *, tee: bool) -> None:
+    def __init__(self, stream: TextIO, index: int) -> None:
         self.stream = stream
         self.index = index
-        self.tee = tee
 
     def __getattr__(self, name: str) -> Any:
         return getattr(self.stream, name)
@@ -756,15 +759,48 @@ class _StreamRouter:
 
     def write(self, text: str, /) -> int:
         buffers = _buffers.get()
-        if buffers is not None and not buffers[self.index].closed:
-            written = buffers[self.index].write(text)
-            if not self.tee:
+        if buffers is not None and not buffers.streams[self.index].closed:
+            written = buffers.streams[self.index].write(text)
+            if not buffers.tee:
                 return written
         return self.stream.write(text)
 
     def writelines(self, lines: Iterable[str]) -> None:
         for line in lines:
             self.write(line)
+
+
+class _SharedStreams:
+    """Share one pair of routers across overlapping calls in this process."""
+
+    def __init__(self) -> None:
+        self._lock = Lock()
+        self._users = 0
+
+    @contextlib.contextmanager
+    def acquire(self) -> Generator[None]:
+        with self._lock:
+            if not self._users:
+                self._stdout = _StreamRouter(sys.stdout, 0)
+                self._stderr = _StreamRouter(sys.stderr, 1)
+                sys.stdout = cast("TextIO", self._stdout)
+                sys.stderr = cast("TextIO", self._stderr)
+            self._users += 1
+        try:
+            yield
+        finally:
+            with self._lock:
+                self._users -= 1
+                if not self._users:
+                    # A third party may have replaced either stream mid-call.
+                    if sys.stdout is self._stdout:
+                        sys.stdout = self._stdout.stream
+                    if sys.stderr is self._stderr:
+                        sys.stderr = self._stderr.stream
+                    del self._stdout, self._stderr
+
+
+_shared_streams = _SharedStreams()
 
 
 @dataclass
@@ -780,8 +816,10 @@ def capture_output(method: CaptureMethod, *, shared: bool) -> Generator[_Output]
     if method == CaptureMethod.NO:
         yield output
     elif shared:
-        with io.StringIO() as out, io.StringIO() as err:
-            token = _buffers.set((out, err))
+        with _shared_streams.acquire(), io.StringIO() as out, io.StringIO() as err:
+            token = _buffers.set(
+                _CaptureTarget((out, err), method == CaptureMethod.TEE_SYS)
+            )
             try:
                 yield output
             finally:
@@ -875,10 +913,7 @@ class CaptureManager:
                 "Shared-process execution captures Python streams only. "
                 "Native and subprocess output passes through.\n"
             )
-        tee = self._method == CaptureMethod.TEE_SYS
-        stdout = _StreamRouter(sys.stdout, 0, tee=tee)
-        stderr = _StreamRouter(sys.stderr, 1, tee=tee)
-        with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+        with _shared_streams.acquire():
             self._shared = True
             try:
                 yield
