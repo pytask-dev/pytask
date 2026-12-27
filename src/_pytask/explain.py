@@ -30,7 +30,7 @@ if TYPE_CHECKING:
 
 NodeType = Literal["source", "dependency", "product", "task"]
 ReasonType = Literal[
-    "changed", "missing", "not_in_db", "first_run", "forced", "cascade"
+    "changed", "missing", "unrecorded", "first_run", "forced", "cascade"
 ]
 
 
@@ -50,10 +50,8 @@ class ChangeReason:
         """Render the change reason using Rich protocol."""
         if self.reason == "missing":
             yield Text(f"  • {self.node_name}: Missing")
-        elif self.reason == "not_in_db":
-            yield Text(
-                f"  • {self.node_name}: Not in database (first run or database cleared)"
-            )
+        elif self.reason == "unrecorded":
+            yield Text(f"  • {self.node_name}: Not recorded in pytask.lock")
         elif self.reason == "changed":
             if self.verbose >= 2 and "old_hash" in self.details:  # noqa: PLR2004
                 yield Text(f"  • {self.node_name}: Changed")
@@ -109,16 +107,19 @@ class TaskExplanation:
 def create_change_reason(
     node: PNode | PTask,
     node_type: NodeType,
-    reason: ReasonType,
-    old_hash: str | None = None,
-    new_hash: str | None = None,
+    old_hash: str | None,
+    new_hash: str | None,
 ) -> ChangeReason:
-    """Create a ChangeReason object."""
+    """Explain a difference between the current and recorded state."""
     details = {}
-    if old_hash is not None:
-        details["old_hash"] = old_hash
-    if new_hash is not None:
-        details["new_hash"] = new_hash
+    reason: ReasonType
+    if new_hash is None:
+        reason = "missing"
+    elif old_hash is None:
+        reason = "unrecorded"
+    else:
+        reason = "changed"
+        details = {"old_hash": old_hash, "new_hash": new_hash}
 
     return ChangeReason(
         node_name=node.name,

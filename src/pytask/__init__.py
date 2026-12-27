@@ -20,10 +20,6 @@ from _pytask.compat import import_optional_dependency
 from _pytask.console import console
 from _pytask.dag_command import build_dag
 from _pytask.data_catalog import DataCatalog
-from _pytask.database_utils import BaseTable
-from _pytask.database_utils import DatabaseSession
-from _pytask.database_utils import State
-from _pytask.database_utils import create_database
 from _pytask.exceptions import CollectionError
 from _pytask.exceptions import ConfigurationError
 from _pytask.exceptions import ExecutionError
@@ -86,7 +82,6 @@ from _pytask.warnings_utils import warning_record_to_str
 from _pytask.cli import cli
 
 __all__ = [
-    "BaseTable",
     "CaptureMethod",
     "CollectionError",
     "CollectionMetadata",
@@ -97,7 +92,6 @@ __all__ = [
     "ConfigurationError",
     "DagReport",
     "DataCatalog",
-    "DatabaseSession",
     "DirectoryNode",
     "EnumChoice",
     "ExecutionError",
@@ -129,7 +123,6 @@ __all__ = [
     "Skipped",
     "SkippedAncestorFailed",
     "SkippedUnchanged",
-    "State",
     "Task",
     "TaskExecutionStatus",
     "TaskFunction",
@@ -144,7 +137,6 @@ __all__ = [
     "cli",
     "console",
     "count_outcomes",
-    "create_database",
     "get_all_marks",
     "get_marks",
     "get_plugin_manager",

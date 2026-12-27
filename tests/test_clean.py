@@ -56,7 +56,9 @@ def git_project(tmp_path):
     return tmp_path
 
 
-def test_clean_database_ignored(project, runner):
+def test_clean_ignores_legacy_database(project, runner):
+    (project / ".pytask").mkdir(exist_ok=True)
+    (project / ".pytask" / "pytask.sqlite3").touch()
     with enter_directory(project):
         result = runner.invoke(cli, ["build"])
         assert result.exit_code == ExitCode.OK

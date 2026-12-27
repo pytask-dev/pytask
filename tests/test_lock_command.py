@@ -1057,12 +1057,12 @@ def test_lock_commands_fail_for_invalid_lockfiles(runner, tmp_path, content, mes
     assert message in result.output
 
 
-def test_lock_accept_on_database_only_project_creates_lockfile(runner, tmp_path):
+def test_lock_accept_recreates_deleted_lockfile(runner, tmp_path):
     _write_chain_project(tmp_path)
 
     result = runner.invoke(cli, [tmp_path.as_posix()])
     assert result.exit_code == ExitCode.OK
-    assert (tmp_path / ".pytask" / "pytask.sqlite3").exists()
+    assert not (tmp_path / ".pytask" / "pytask.sqlite3").exists()
 
     (tmp_path / "pytask.lock").unlink()
 

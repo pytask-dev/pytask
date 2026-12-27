@@ -1,14 +1,20 @@
 # The Lockfile
 
-`pytask.lock` is the default state backend. It stores task state in a portable,
+`pytask.lock` is the only task state backend. It stores task state in a portable,
 git-friendly format so runs can be resumed or shared across machines.
 
-!!! note
+## Upgrading to pytask 0.8
 
-    SQLite is the legacy format. When no lockfile exists, pytask reads the legacy database
-    state and writes `pytask.lock`. The lockfile remains the primary backend for skip
-    decisions, and `pytask build` also keeps the legacy database updated for downgrade
-    compatibility.
+Projects with a current `pytask.lock` can continue using it. pytask no longer reads or
+writes the legacy database. Existing SQLite files are left untouched.
+
+If your project has only a database, the first build with 0.8 treats tasks as
+unrecorded. To avoid a full rebuild, run `pytask build` with pytask 0.7 in the original
+project before upgrading. Keep `pytask.lock` and remove `database_url` from your
+configuration or Python calls. Remove `--database-url` from CLI invocations.
+
+If you downgrade to a version older than 0.6, its database may be stale. Use
+`pytask build --force` to rebuild your project.
 
 ## Example
 
@@ -36,10 +42,10 @@ On each run, pytask:
 1. Reads `pytask.lock` (if present).
 1. Compares current dependency/product/task `state()` to stored `state`.
 1. Skips tasks whose states match; runs the rest.
-1. Updates `pytask.lock` after each completed task (atomic write).
-1. Updates `pytask.lock` after skipping unchanged tasks (unless
-    [`--dry-run`](commands.md#pytask-build--dry-run) or
-    [`--explain`](commands.md#pytask-build--explain) are active).
+1. Appends changed task entries to `pytask.lock.journal` as tasks finish.
+1. Atomically replaces `pytask.lock` at the end of the build if entries changed, even if
+    another task failed. After an interruption, the next build replays the journal
+    before checking task state.
 
 ## Portability
 

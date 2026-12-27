@@ -39,24 +39,6 @@ check_casing_of_paths = false
     An error is only raised on Windows when a case-insensitive path is used. Contributions
     are welcome to also support macOS.
 
-### `database_url`
-
-SQLite is the legacy state format. pytask uses `pytask.lock` as the primary state
-backend for change detection. When no lockfile exists, pytask reads the configured
-database and writes `pytask.lock`. For downgrade compatibility,
-[`pytask build`](commands.md#pytask-build) also keeps the legacy database state updated.
-
-The `database_url` option remains for backward compatibility and controls the legacy
-database location and dialect
-([supported by sqlalchemy](https://docs.sqlalchemy.org/en/latest/core/engines.html#backend-specific-urls)).
-
-```toml
-database_url = "sqlite:///.pytask/pytask.sqlite3"
-```
-
-Relative paths for SQLite databases are interpreted as either relative to the
-configuration file or the root directory.
-
 ### `editor_url_scheme`
 
 Depending on your terminal, pytask is able to turn task ids into clickable links to the
