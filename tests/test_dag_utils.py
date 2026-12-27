@@ -11,8 +11,10 @@ from _pytask.dag_utils import node_and_neighbors
 from _pytask.dag_utils import task_and_descending_tasks
 from _pytask.provisional_utils import _validate_transition
 from _pytask.scheduler import SimpleScheduler
+from pytask import Capacity
 from pytask import Mark
 from pytask import ResolvingDependenciesError
+from pytask import Resources
 from pytask import Session
 from pytask import Task
 from tests.conftest import noop
@@ -182,3 +184,19 @@ def test_late_producer_of_in_flight_reader(dag):
     with pytest.raises(ResolvingDependenciesError, match=r"dispatched.*late"):
         _validate_transition(session, dag, producer, generated=False)
     assert scheduler.is_running(reader)
+
+
+def test_iterator_reuses_slot_after_inline_completion(dag):
+    scheduler = SimpleScheduler.from_dag(dag)
+    first, second, third, *_ = dag.nodes
+    full = {"default": Capacity(Resources(1), Resources(0))}
+    free = {"default": Capacity(Resources(1), Resources(1))}
+    assert list(scheduler.get_ready(full)) == []
+    ready = scheduler.get_ready(free)
+    assert next(ready) == first
+    scheduler.done(first)
+    assert next(ready) == second
+    assert list(ready) == []
+    scheduler.done(second)
+    assert next(scheduler.get_ready(free)) == third
+    assert free["default"].available.n_workers == 1
