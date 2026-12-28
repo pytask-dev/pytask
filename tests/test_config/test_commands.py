@@ -382,7 +382,7 @@ def test_migrate_alias_key_moves_into_plugins_table(runner, tmp_path, monkeypatc
     assert pytask["plugins"]["existing"]["foo"] == "bar"
 
 
-def test_migrate_dry_run_check_and_no_write(runner, tmp_path):
+def test_migrate_dry_run_check_and_backup(runner, tmp_path):
     path = tmp_path / "pyproject.toml"
     original = textwrap.dedent(
         """
@@ -405,16 +405,13 @@ def test_migrate_dry_run_check_and_no_write(runner, tmp_path):
     assert check.exit_code == 1
     assert path.read_text(encoding="utf-8") == original
 
-    no_write = runner.invoke(
-        config_cli, ["config", "migrate", "-c", str(path), "--no-write"]
-    )
-    assert no_write.exit_code == 0, no_write.output
-    assert path.read_text(encoding="utf-8") == original
-
     write = runner.invoke(config_cli, ["config", "migrate", "-c", str(path)])
     assert write.exit_code == 0, write.output
     migrated = path.read_text(encoding="utf-8")
     assert "[tool.pytask]" in migrated
+    backup = path.with_name(path.name + ".bak")
+    assert backup.exists()
+    assert backup.read_text(encoding="utf-8") == original
 
     clean_check = runner.invoke(
         config_cli, ["config", "migrate", "-c", str(path), "--check"]
@@ -551,3 +548,81 @@ def test_migrate_preserves_unrelated_tool_tables_and_section_order(runner, tmp_p
     assert data["tool"]["ruff"]["line-length"] == 100
     assert data["tool"]["mypy"]["strict"] is True
     assert data["tool"]["pytask"]["force"] is True
+
+
+def test_migrate_preserves_original_as_backup(runner, tmp_path):
+    path = tmp_path / "pyproject.toml"
+    original = textwrap.dedent(
+        """
+        [tool.pytask.ini_options]
+        check_casing_of_paths = false
+        """
+    )
+    path.write_text(original, encoding="utf-8")
+
+    result = runner.invoke(config_cli, ["config", "migrate", "-c", str(path)])
+    assert result.exit_code == 0, result.output
+
+    backup = path.with_name("pyproject.toml.bak")
+    assert backup.read_text(encoding="utf-8") == original
+    assert "Original configuration preserved as" in result.output
+
+    # A second migration must not overwrite the existing backup.
+    path.write_text(
+        "[tool.pytask.ini_options]\ncheck_casing_of_paths = true\n",
+        encoding="utf-8",
+    )
+    conflict = runner.invoke(config_cli, ["config", "migrate", "-c", str(path)])
+    assert conflict.exit_code == 2
+    assert "Backup file" in conflict.output
+    assert backup.read_text(encoding="utf-8") == original
+
+
+def test_migrate_preserves_comments_formatting_and_quote_styles(runner, tmp_path):
+    path = tmp_path / "pyproject.toml"
+    original = textwrap.dedent(
+        """\
+        # top-level comment before project
+        [project]
+        name = "demo"  # inline project comment
+
+        # comment before legacy table
+        [tool.pytask.ini_options]
+        # comment before check_casing
+        check_casing_of_paths = false  # inline check comment
+        force = true
+
+        # comment before multiline array
+        ignore = [
+          'build/*',  # inline array item comment
+          "dist/*",
+        ]
+
+        # comment before another option
+        editor_url_scheme = 'vscode'
+
+        # trailing comment at end
+        """
+    )
+    path.write_text(original, encoding="utf-8")
+
+    result = runner.invoke(config_cli, ["config", "migrate", "-c", str(path)])
+    assert result.exit_code == 0, result.output
+    content = path.read_text(encoding="utf-8")
+
+    assert "# top-level comment before project" in content
+    assert 'name = "demo"  # inline project comment' in content
+    assert "# comment before legacy table" in content
+    assert "[tool.pytask]\n# comment before check_casing" in content
+    assert "check_casing_of_paths = false  # inline check comment" in content
+    assert "# comment before multiline array" in content
+    assert (
+        "ignore = [\n  'build/*',  # inline array item comment\n  \"dist/*\",\n]"
+    ) in content
+    assert "editor_url_scheme = 'vscode'" in content
+    assert "# trailing comment at end" in content
+    data = tomllib.loads(content)
+    assert data["project"]["name"] == "demo"
+    assert data["tool"]["pytask"]["check_casing_of_paths"] is False
+    assert data["tool"]["pytask"]["ignore"] == ["build/*", "dist/*"]
+    assert path.with_name("pyproject.toml.bak").read_text(encoding="utf-8") == original

@@ -5,6 +5,7 @@ from __future__ import annotations
 import copy
 import difflib
 import os
+import shutil
 import tempfile
 import tomllib
 from pathlib import Path
@@ -253,7 +254,14 @@ def _validate_migrated_text(path: Path, original: str, new_text: str) -> None:
 
 
 def _atomic_write_text(path: Path, text: str, *, original: str) -> None:
-    """Write text atomically while preserving existing permissions."""
+    """Write text atomically and keep the original as ``<file>.bak``."""
+    backup_path = path.with_name(f"{path.name}.bak")
+    if backup_path.exists():
+        msg = (
+            f"Backup file {backup_path} already exists. Move or remove it before "
+            "running the migration again."
+        )
+        raise ConfigurationError(msg)
     newline = "\r\n" if "\r\n" in original else "\n"
     output = text.replace("\r\n", "\n").replace("\n", newline)
     mode = path.stat().st_mode
@@ -267,10 +275,13 @@ def _atomic_write_text(path: Path, text: str, *, original: str) -> None:
             handle.flush()
             os.fsync(handle.fileno())
         tmp_path.chmod(mode)
+        shutil.copy2(path, backup_path)
         tmp_path.replace(path)
     except BaseException:
         if tmp_path.exists():
             tmp_path.unlink(missing_ok=True)
+        if backup_path.exists():
+            backup_path.unlink(missing_ok=True)
         raise
 
 

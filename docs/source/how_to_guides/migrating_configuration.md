@@ -17,18 +17,27 @@ $ pytask config migrate
 - **pytask 0.8**: legacy `[tool.pytask.ini_options]` tables and flat plugin aliases are
     supported with deprecation warnings.
 - **pytask 0.9**: runtime support for legacy `[tool.pytask.ini_options]` tables and flat
-    plugin aliases is removed.
-- **pytask 0.10**: `pytask config migrate` remains available through this release (or
-    longer if still needed), so projects can migrate old files even after upgrading to
-    pytask 0.9+.
+    plugin aliases is removed. `pytask config migrate` remains available in this release
+    so projects can still migrate old files after upgrading to pytask 0.9.
+- **pytask 0.10**: `pytask config migrate` is planned to be removed in pytask 0.10
+    unless it is still needed for another reason.
 
-Run `pytask config migrate --check` in CI before upgrading to pytask 0.9.
+Migrate before upgrading to pytask 0.10 and run `pytask config migrate --check` in CI
+before upgrading to pytask 0.9.
 
-`pytask config migrate` preserves comments and formatting where possible, converts
-`[tool.pytask.ini_options]` into `[tool.pytask]`, and moves recognized flat plugin keys
-into `[tool.pytask.plugins.<namespace>]`. Unrecognized keys are left untouched and
-reported. The migration is idempotent; use `--check` in CI to verify a repository is
-migrated.
+`pytask config migrate` converts `[tool.pytask.ini_options]` into `[tool.pytask]` and
+moves recognized flat plugin keys into `[tool.pytask.plugins.<namespace>]`. It preserves
+comments, inline comments, blank lines, quote style, multiline arrays, and existing
+section order. A standalone comment directly above a moved flat plugin key stays in
+`[tool.pytask]` rather than moving with the key, and newly created plugin tables are
+appended at the end of the file. Unrecognized keys are left untouched and reported.
+
+Before rewriting a file, migration validates that the result is valid TOML and that
+nothing outside `[tool.pytask]` changed. It then writes atomically and keeps the
+original file as `<name>.bak` (for example `pyproject.toml.bak`) so you can restore it
+easily. Migration refuses to overwrite an existing backup. Use `--dry-run` to preview
+the diff or `--check` in CI to verify a repository is migrated. The migration is
+idempotent.
 
 ## Precedence
 

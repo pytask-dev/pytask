@@ -585,17 +585,10 @@ def validate_command(
     default=False,
     help="Exit with status 1 if migration changes are needed.",
 )
-@click.option(
-    "--write/--no-write",
-    default=True,
-    show_default=True,
-    help="Write migrated configuration back to the file.",
-)
-def migrate_command(
+def migrate_command(  # noqa: C901
     config_path: Path | None,
     dry_run: bool,
     check: bool,
-    write: bool,
 ) -> None:
     """Migrate legacy configuration tables and flat plugin keys."""
     try:
@@ -631,19 +624,24 @@ def migrate_command(
         click.echo("Configuration requires migration.")
         raise SystemExit(1)
 
-    if dry_run or not write:
+    if dry_run:
         click.echo(diff_text, nl=False)
         click.echo("Dry run: no changes were written.")
         return
 
     try:
         _atomic_write_text(path, new_text, original=original)
+    except ConfigurationError as exc:
+        _fail_from_exception(exc)
+        return
     except OSError as exc:
         _fail(f"Could not write configuration file {path}: {exc}")
         return
 
+    backup_path = path.with_name(f"{path.name}.bak")
     click.echo(diff_text, nl=False)
     click.echo(f"Updated {path}.")
+    click.echo(f"Original configuration preserved as {backup_path}.")
 
 
 @hookimpl

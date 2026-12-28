@@ -12,9 +12,10 @@ releases are available on [PyPI](https://pypi.org/project/pytask) and
   `[tool.pytask]` configuration, `-O/--override`, `--strict-config` and `--no-config`. Deprecate `[tool.pytask.ini_options]` and flat plugin aliases while
   keeping them readable in 0.8; runtime support will be removed in pytask 0.9.
 - Add `pytask config show`, `describe`, `validate` and `migrate` commands. `migrate`
-  converts legacy tables and known flat plugin keys while preserving comments, remains
-  available in pytask 0.9, and is planned to be removed in pytask 0.10 unless still
-  needed for another reason.
+  converts legacy tables and known flat plugin keys while preserving comments and
+  formatting, validates the result before writing, and keeps the original file as
+  `<name>.bak`. It remains available in pytask 0.9 and is planned to be removed in
+  pytask 0.10 unless still needed for another reason.
 - Fix configuration precedence so explicit programmatic arguments, CLI flags and paths
   always override configuration files, validate configuration consistently across
   commands, and stop masking configuration errors during cleanup.
