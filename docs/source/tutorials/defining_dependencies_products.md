@@ -194,6 +194,9 @@ def task_plot_data(): ...
 ```
 
 You will learn more about expressions in [selecting tasks](selecting_tasks.md).
+When the task enters setup, pytask warns with `PytaskWarning` if the expression
+matches no other task. Tasks generated before setup can also be matched. The task
+itself does not count as a match.
 
 ## Further reading
 
