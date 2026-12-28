@@ -10,6 +10,7 @@ import pytest
 from _pytask.logging import _format_plugin_names_and_versions
 from _pytask.logging import _humanize_time
 from _pytask.logging import pytask_log_session_footer
+from _pytask.session import Session
 from pytask import ExitCode
 from pytask import TaskOutcome
 from pytask import cli
@@ -58,7 +59,7 @@ def test_format_plugin_names_and_versions(plugins, expected):
     ],
 )
 def test_pytask_log_session_footer(capsys, duration, outcome, expected):
-    pytask_log_session_footer(duration, outcome)
+    pytask_log_session_footer(Session(), duration, outcome)
     captured = capsys.readouterr()
     assert expected in captured.out
 
