@@ -13,6 +13,7 @@ from _pytask.console import console
 from _pytask.dag_integrity import DAGIntegrity
 from _pytask.dag_integrity import invalidate_task_states
 from _pytask.lockfile import LockfileState
+from pytask import DirectoryNode
 from pytask import ExitCode
 from pytask import PathNode
 from pytask import TaskOutcome
@@ -115,7 +116,7 @@ def task_remove():
     output = capsys.readouterr().out
     if compact:
         assert "Product disappeared during the build" in output
-        assert "task_remove.py\n  task_write\n    out" in output
+        assert "task_remove.py::task_write\n  out" in output
         assert (
             output.strip()
             .splitlines()[-1]
@@ -150,7 +151,8 @@ def task_write(produces=Path("data.csv")):
     output = capsys.readouterr().out
     assert "Directory dependency changed" in output
     assert "files · *.csv" in output
-    assert "+ data.csv\n    Produced by task_write" in output
+    assert "+ data.csv\n    Produced by task_late.py::task_write" in output
+    assert "• If the new" in output
     assert "@task(after=task_write)" in output
 
 
@@ -217,13 +219,14 @@ def task_other(produces=Path("other.csv")):
 """)
     session = build(paths=tmp_path)
     assert session.exit_code == ExitCode.FAILED
-    assert len(session.dag_integrity_errors) == 3
+    assert len(session.dag_integrity_errors) == 2
     batch = next(m for m in session.dag_integrity_errors if "00.csv" in m)
     assert "gained 12 files" in batch
     assert "09.csv" in batch
     assert "10.csv" not in batch
     assert "and 2 more" in batch
-    assert "other.csv" not in batch
+    assert "other.csv" in batch
+    assert "@task(after=task_other)" in batch
     assert "a.txt" not in batch
     assert batch.count("@task(after=task_batch)") == 1
     assert "separate input and output directories" in batch
@@ -256,22 +259,20 @@ def task_replace():
 """)
     session = build(paths=tmp_path)
     assert session.exit_code == ExitCode.FAILED
-    assert len(session.dag_integrity_errors) == 2
-    lost = next(m for m in session.dag_integrity_errors if "lost 2 files" in m)
-    assert "a.csv" in lost
-    assert "b.csv" in lost
-    added = next(m for m in session.dag_integrity_errors if "gained 2 files" in m)
-    assert "c.csv" in added
-    assert "d.csv" in added
-    assert "declare them as its products" in added
-    assert "after=" not in added
+    (message,) = session.dag_integrity_errors
+    assert "lost 2 files" in message
+    assert "gained 2 files" in message
+    for path in ("a.csv", "b.csv", "c.csv", "d.csv"):
+        assert path in message
+    assert "declare them as products" in message
+    assert "after=" not in message
     output = capsys.readouterr().out
     assert "\u2212 a.csv" in output
     assert "+ c.csv" in output
     assert (
         output.strip()
         .splitlines()[-1]
-        .startswith("2 DAG integrity errors · 2 succeeded")
+        .startswith("1 DAG integrity error · 2 succeeded")
     )
 
 
@@ -326,6 +327,99 @@ def task_sub(files=DirectoryNode(pattern="*.txt"),produces=Path("sub/result.txt"
     produces.write_text("ok")
 """)
     assert build(paths=tmp_path).exit_code == ExitCode.OK
+
+
+@pytest.mark.parametrize("experimental", [False, True])
+def test_generator_changes_after_match(tmp_path: Path, *, experimental: bool) -> None:
+    """A name collision can make a directory keyword match a finished producer."""
+    for folder in ("left", "right"):
+        (tmp_path / folder).mkdir()
+    (tmp_path / "left/task_data.py").write_text("""
+from pathlib import Path
+def task_write(produces=Path("data")):
+    produces.touch()
+""")
+    (tmp_path / "right/task_data.py").write_text("""
+from pytask import task, mark
+@mark.try_last
+@task(is_generator=True)
+def task_generate():
+    @task
+    def task_write(): pass
+""")
+    (tmp_path / "task_read.py").write_text("""
+from pytask import mark, task
+@mark.try_first
+@task(after="left")
+def task_read(): pass
+""")
+    session = build(paths=tmp_path, experimental={"execution-engine": experimental})
+    assert session.exit_code == ExitCode.FAILED
+    assert all(r.outcome == TaskOutcome.SUCCESS for r in session.execution_reports)
+    (message,) = session.dag_integrity_errors
+    assert "Setup began before producer 'left/task_data.py::task_write'" in message
+    assert "task_read" in message
+
+
+@pytest.mark.parametrize("mode", ["auto", "short", "long", "line", "native", "no"])
+def test_verification_exception(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    mode: str,
+) -> None:
+    monkeypatch.setattr(console, "is_interactive", True)
+    (tmp_path / "task_data.py").write_text("""
+from pathlib import Path
+def task_write(produces=Path("data")):
+    produces.touch()
+""")
+    check = DAGIntegrity.check_states
+
+    def denied(_self: PathNode) -> str:
+        raise PermissionError
+
+    def verify(audit: DAGIntegrity, removed: set[tuple[str, str]]) -> None:
+        with monkeypatch.context() as patch:
+            patch.setattr(PathNode, "state", denied)
+            check(audit, removed)
+
+    monkeypatch.setattr(DAGIntegrity, "check_states", verify)
+    session = build(paths=tmp_path, tb=mode)
+    assert session.exit_code == ExitCode.FAILED
+    output = capsys.readouterr().out
+    assert "Cannot verify product" in output
+    assert "PermissionError" in output
+    assert ("in denied" in output) == (mode not in {"line", "no"})
+
+
+def test_directory_verification_traceback(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(console, "is_interactive", True)
+    (tmp_path / "task_read.py").write_text("""
+from pytask import DirectoryNode
+def task_read(files=DirectoryNode(pattern="*.csv")): pass
+""")
+    check = DAGIntegrity.check_directories
+
+    def denied(_node: object) -> None:
+        msg = "Cannot list directory"
+        raise PermissionError(msg)
+
+    def verify(audit: DAGIntegrity, session: Session) -> set[tuple[str, str]]:
+        with monkeypatch.context() as patch:
+            patch.setattr(DirectoryNode, "collect", denied)
+            return check(audit, session)
+
+    monkeypatch.setattr(DAGIntegrity, "check_directories", verify)
+    session = build(paths=tmp_path)
+    assert session.exit_code == ExitCode.FAILED
+    output = capsys.readouterr().out
+    assert "Cannot verify directory dependency" in output
+    assert "task_read.py::task_read\n  files · *.csv" in output
+    assert "PermissionError: Cannot list directory" in output
+    assert "in denied" in output
 
 
 def test_order_checks_overlapping_intervals(

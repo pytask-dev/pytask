@@ -18,6 +18,7 @@ import _pytask
 from _pytask.console import console
 from _pytask.console import format_task_name
 from _pytask.outcomes import TaskOutcome
+from _pytask.traceback import Traceback
 from _pytask.traceback import exception_summary
 
 if TYPE_CHECKING:
@@ -26,6 +27,7 @@ if TYPE_CHECKING:
     from pluggy._manager import DistFacade
 
     from _pytask.dag_integrity import IntegrityIssue
+    from _pytask.node_protocols import PTask
     from _pytask.reports import ExecutionReport
     from _pytask.session import Session
 
@@ -290,46 +292,66 @@ def task_row(
 
 
 def print_integrity_errors(session: Session) -> None:
-    """Render task and file context without parsing public error strings."""
+    """Render the session diagnostics while the audit is still available."""
     audit = session._dag_integrity
+    scheme = session.config["editor_url_scheme"]
     for message in session.dag_integrity_errors:
         diagnostic = audit.diagnostics.get(message) if audit else None
         if diagnostic is None:
             console.print(Text(message, style=ERROR))
-            console.print()
             continue
         task, issue = diagnostic
-        module, _, name = task.partition("::")
-        console.print(Text(issue.title, style=f"bold {ERROR}"))
-        console.print()
-        if name:
-            console.print(Text(module, style=CONTEXT))
-        console.print(Text(f"  {name or task}"))
-        subject = issue.subject.removeprefix(f"{session.config['root'].name}/")
-        console.print(Text(f"    {subject}", style=CONTEXT))
-        if issue.files:
-            _print_directory_changes(issue)
-        if issue.producer:
-            producer_module, _, short = issue.producer.partition("::")
-            producer = short if short and producer_module == module else issue.producer
-            console.print(Text(f"    Produced by {producer}", style=CONTEXT))
-        console.print()
-        if issue.explanation:
-            console.print(Text(issue.explanation))
+        if compact(session):
+            console.print(Text(issue.title, style=f"bold {ERROR}"))
             console.print()
+            console.print(format_task_name(task, scheme))
+            subject = issue.subject.removeprefix(f"{session.config['root'].name}/")
+            console.print(Text(f"  {subject}", style=CONTEXT))
+            _print_directory_changes(issue, scheme)
+            console.print()
+        elif issue.error is None:
+            console.print(Text(message))
+        else:
+            console.print(Text(f"{task.name}: {issue.title} {issue.subject!r}"))
+        if issue.error is not None:
+            error = issue.error
+            info = (type(error), error, error.__traceback__)
+            mode = session.config["tb"]
+            if mode == "no":
+                console.print(Text(exception_summary(info)))
+            else:
+                console.print(Traceback(info, mode=mode))
+            console.print()
+
+
+def _print_directory_changes(issue: IntegrityIssue, scheme: str) -> None:
+    for change in issue.changes:
+        console.print()
+        marker = "+" if change.gained else "\u2212"
+        for path in change.files:
+            console.print(Text.assemble((f"  {marker} ", CAUTION), path))
+        if change.omitted:
+            console.print(Text(f"    … and {change.omitted} more", style=CONTEXT))
+        if change.producer:
+            _print_producer(change.producer, scheme)
+    if issue.producer:
+        _print_producer(issue.producer, scheme)
+    if issue.advice:
+        console.print()
+        bullets = Table.grid()
+        bullets.add_column(no_wrap=True)
+        bullets.add_column(overflow="fold")
         for hint in issue.advice:
-            console.print(Text(hint, style=INFO))
-        if issue.advice:
-            console.print()
+            text = Text(hint)
+            text.highlight_regex(r"@task\(after=.*\)", style=INFO)
+            bullets.add_row("  • ", text)
+        console.print(bullets)
 
 
-def _print_directory_changes(issue: IntegrityIssue) -> None:
-    console.print()
-    marker = "+" if issue.gained else "\u2212"
-    for path in issue.files:
-        console.print(Text.assemble((f"  {marker} ", CAUTION), path))
-    if issue.omitted:
-        console.print(Text(f"    … and {issue.omitted} more", style=CONTEXT))
+def _print_producer(task: PTask, scheme: str) -> None:
+    console.print(
+        Text.assemble(("    Produced by ", CONTEXT), format_task_name(task, scheme))
+    )
 
 
 def print_failures(failures: list[ExecutionReport], *, show_traceback: bool) -> None:

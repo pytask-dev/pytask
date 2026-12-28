@@ -75,6 +75,10 @@ def _track_dag_integrity(session: Session) -> Generator[None, Any, Any]:
     try:
         return (yield)
     finally:
+        if session._dag_integrity:
+            # Verification exceptions can reference audit frames and task inputs.
+            session._dag_integrity.errors.clear()
+            session._dag_integrity.diagnostics.clear()
         session._dag_integrity = None
 
 
@@ -490,12 +494,11 @@ def _log_task_failures(
 
 
 def _log_dag_integrity_errors(session: Session) -> None:
-    if terminal.compact(session):
-        terminal.print_integrity_errors(session)
-    elif session.dag_integrity_errors:
+    if not session.dag_integrity_errors:
+        return
+    if not terminal.compact(session):
         console.rule(Text("DAG Integrity Errors", style=TaskOutcome.FAIL.style))
-        for message in session.dag_integrity_errors:
-            console.print(Text(message))
+    terminal.print_integrity_errors(session)
 
 
 def _report_missing_inputs(
