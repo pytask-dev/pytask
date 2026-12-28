@@ -60,10 +60,12 @@ _MARKER_SIGNATURES = {
 }
 
 
-def _format_marker_name(name: str, *, prefix: str = "") -> str:
+def _format_marker_name(name: str, *, prefix: str = "", name_style: str = "") -> Text:
+    label = f"{prefix}{name}"
     arguments = _MARKER_SIGNATURES.get(name)
-    suffix = f"({arguments})" if arguments else ""
-    return f"{prefix}{name}{suffix}"
+    if not arguments:
+        return Text(label, style=name_style)
+    return Text.assemble((label, name_style), (f"({arguments})", terminal.CONTEXT))
 
 
 @click.command(cls=ColoredCommand)
@@ -84,7 +86,7 @@ def markers(**raw_config: Any) -> NoReturn:
         if terminal.compact(session):
             console.print()
             for name, description in config["markers"].items():
-                console.print(Text(_format_marker_name(name), style=terminal.INFO))
+                console.print(_format_marker_name(name, name_style=terminal.INFO))
                 if description:
                     console.print(Padding.indent(Text.from_markup(description), 2))
                 console.print()
