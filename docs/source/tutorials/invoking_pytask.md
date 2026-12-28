@@ -103,18 +103,17 @@ share a producer, pytask expands it once and marks later references as `(shown a
 
 --8<-- "docs/source/_static/md/explain.md"
 
-Use `pytask --explain -vv` (equivalent to `pytask --explain --verbose 2`) to show
-every intermediate task, details for persisted and unchanged tasks, and hashes where
+Use `pytask --explain -vv` (equivalent to `pytask --explain --verbose 2`) to show every
+intermediate task, details for persisted and unchanged tasks, and hashes where
 available. In deep chains, a number in brackets shows the depth once indentation stops
 increasing.
 
 !!! note
 
-    Once an upstream task would run, pytask can explain why a downstream task would
-    run without checking its own files. This avoids potentially expensive state
-    lookups. For example, if both an upstream dataset and a report's configuration
-    changed, the explanation can show only the dataset change. This applies at all
-    verbosity levels.
+    Once an upstream task would run, pytask can explain why a downstream task would run
+    without checking its own files. This avoids potentially expensive state lookups. For
+    example, if both an upstream dataset and a report's configuration changed, the
+    explanation can show only the dataset change. This applies at all verbosity levels.
 
 !!! seealso
 
