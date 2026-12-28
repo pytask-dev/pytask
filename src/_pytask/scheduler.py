@@ -52,6 +52,17 @@ _Group = tuple[str, int]  # Name and resolved limit on this executor.
 
 
 @dataclass
+class ResourceTracker:
+    """Reservations on one route, including tasks awaiting finalization."""
+
+    running: int = 0
+
+    def fits(self, capacity: Capacity) -> bool:
+        limit = capacity.limit.n_workers
+        return limit is None or self.running < limit
+
+
+@dataclass
 class _RouteQueue:
     """Each ready task belongs to one priority bucket and one group queue."""
 
@@ -59,7 +70,7 @@ class _RouteQueue:
         default_factory=lambda: defaultdict(OrderedDict)
     )
     active: _Group | None = None
-    running: int = 0
+    tracker: ResourceTracker = field(default_factory=ResourceTracker)
 
     def push(self, priority: int, group: _Group | None, node: str) -> None:
         bucket = self.ready[priority]
@@ -72,15 +83,15 @@ class _RouteQueue:
         if not self.ready:
             return None
         priority = max(self.ready)
-        if self.running and self.active not in self.ready[priority]:
+        if self.tracker.running and self.active not in self.ready[priority]:
             return None
-        if self.active is not None and self.running >= self.active[1]:
+        if self.active is not None and self.tracker.running >= self.active[1]:
             return None
         return priority
 
     def pop(self, priority: int) -> str:
         bucket = self.ready[priority]
-        group = self.active if self.running else next(iter(bucket))
+        group = self.active if self.tracker.running else next(iter(bucket))
         node = bucket[group].popleft()
         if not bucket[group]:
             del bucket[group]
@@ -91,11 +102,11 @@ class _RouteQueue:
 
     def start(self, group: _Group | None) -> None:
         self.active = group
-        self.running += 1
+        self.tracker.running += 1
 
     def finish(self) -> None:
-        self.running -= 1
-        if not self.running:
+        self.tracker.running -= 1
+        if not self.tracker.running:
             self.active = None
 
 
@@ -188,20 +199,12 @@ class SimpleScheduler:
 
     def _iter_ready(self, capacities: Mapping[str, Capacity] | None) -> Iterator[str]:
         """Claim eligible work in priority order for one capacity snapshot."""
-        remaining = (
-            None
-            if capacities is None
-            else {
-                name: capacity.available.n_workers
-                for name, capacity in capacities.items()
-            }
-        )
         while True:
             candidate = max(
                 (
                     (priority, name)
                     for name, queue in self._routes.items()
-                    if (remaining is None or remaining[name] != 0)
+                    if (capacities is None or queue.tracker.fits(capacities[name]))
                     and (priority := queue.priority()) is not None
                 ),
                 key=lambda item: item[0],
@@ -213,13 +216,6 @@ class SimpleScheduler:
             node = self._routes[route].pop(priority)
             self._nodes_processing.add(node)
             yield node
-
-            # Inline completion, skipping and submission failures call done()
-            # before resumption. Only outstanding work consumes a slot.
-            if remaining is not None and node in self._nodes_processing:
-                count = remaining[route]
-                if count is not None:
-                    remaining[route] = count - 1
 
     def is_active(self) -> bool:
         """Indicate whether there are still tasks left."""

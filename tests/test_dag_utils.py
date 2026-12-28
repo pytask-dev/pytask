@@ -199,7 +199,7 @@ def test_iterator_reuses_slot_after_inline_completion(dag):
     assert list(ready) == []
     scheduler.done(second)
     assert next(scheduler.get_ready(free)) == third
-    assert free["default"].available.n_workers == 1
+    assert free["default"].limit.n_workers == 1
 
 
 def test_unlimited_admission_across_routes_and_rebuild():
@@ -210,13 +210,14 @@ def test_unlimited_admission_across_routes_and_rebuild():
         graph.add_node(task.signature, task)
     scheduler = SimpleScheduler.from_dag(graph)
     capacities = {
-        "cloud": Capacity(Resources(None), Resources(None)),
-        "local": Capacity(Resources(1), Resources(1)),
+        "cloud": Capacity.unlimited(),
+        "local": Capacity.fixed(n_workers=1),
         "busy": Capacity(Resources(None), Resources(0)),
     }
     ready = list(scheduler.get_ready(capacities))
     assert len(ready) == 3
     rebuilt = scheduler.rebuild(graph)
+    assert not list(rebuilt.get_ready(capacities))
     capacities["local"] = Capacity(Resources(1), Resources(0))
     assert not list(rebuilt.get_ready(capacities))
     capacities["busy"] = Capacity(Resources(None), Resources(1))

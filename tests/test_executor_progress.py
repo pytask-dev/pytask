@@ -81,7 +81,7 @@ def test_executor_progress(tmp_path, monkeypatch, verbose, wrapped):
 
             return self.pool.submit(work)
 
-        def shutdown(self):
+        def shutdown(self, _pending):
             self.pool.shutdown()
 
     init = ExecutorRegistry.__init__
