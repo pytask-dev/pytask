@@ -85,6 +85,7 @@ from _pytask.typing import Product
 from _pytask.typing import TaskFunction
 from _pytask.typing import is_task_function
 from _pytask.warnings_utils import WarningReport
+from _pytask.warnings_utils import PytaskWarning
 from _pytask.warnings_utils import parse_warning_filter
 from _pytask.warnings_utils import warning_record_to_str
 
@@ -133,6 +134,7 @@ __all__ = [
     "PickleNode",
     "Product",
     "PytaskError",
+    "PytaskWarning",
     "PythonNode",
     "ResolvingDependenciesError",
     "Resources",

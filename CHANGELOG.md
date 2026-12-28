@@ -7,6 +7,8 @@ releases are available on [PyPI](https://pypi.org/project/pytask) and
 
 ## 0.8.0 - Unreleased
 
+- Warn when a string passed to `@task(after=...)` matches no other task at setup.
+
 - [#1112](https://github.com/pytask-dev/pytask/pull/1112) **Breaking change.**
   pytask now stores task state exclusively in `pytask.lock`.
   It no longer reads or updates legacy databases. For database-only projects, run
