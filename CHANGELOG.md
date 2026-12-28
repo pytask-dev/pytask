@@ -7,6 +7,11 @@ releases are available on [PyPI](https://pypi.org/project/pytask) and
 
 ## 0.8.0 - Unreleased
 
+- [#1090](https://github.com/pytask-dev/pytask/pull/1090) and
+  [#1091](https://github.com/pytask-dev/pytask/pull/1091) make `pytask --explain`
+  trace affected tasks back through all their upstream producers that would run.
+  Shared causes are expanded only once.
+
 - `-k` and string expressions in `@task(after=...)` now match the full task name,
   even when pytask shortens it for display. Expressions can now match directory
   names anywhere in the path relative to the project root.

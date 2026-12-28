@@ -96,6 +96,10 @@ understand why tasks need to be executed. This shows what changed (source files,
 dependencies, products, previous tasks) and helps you understand pytask's execution
 decisions.
 
+For a chain of tasks, start at the affected output and follow the indented producers
+back to the change that triggered the run. If two branches share a producer, pytask
+shows its reasons once and marks later references as `(shown above)`.
+
 --8<-- "docs/source/_static/md/explain.md"
 
 The explanation output respects the

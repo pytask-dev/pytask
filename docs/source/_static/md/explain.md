@@ -21,18 +21,14 @@ Collected 3 tasks.
 
 <span class="termynal-success">─── Tasks that would be executed ────────────────────────────────────────</span>
 
-<span style="font-weight: bold;">task_data.py::task_create_data</span>
-  • task_data.py::task_create_data: Changed
-
 <span style="font-weight: bold;">task_analysis.py::task_analyze</span>
-  • Preceding task_data.py::task_create_data would be executed
+  ↳ Preceding task <span style="font-weight: bold;">task_data.py::task_create_data</span>
+    • task_data.py::task_create_data: Changed
 
 <span class="termynal-skipped">─── Skipped tasks ───────────────────────────────────────────────────────</span>
 
 <span style="font-weight: bold;">task_plot.py::task_plot</span>
   • Skipped by marker
-
-1 persisted task(s) (use -vv to show details)
 
 <span class="termynal-dim">─────────────────────────────────────────────────────────────────────────</span>
 <span class="termynal-success">╭───────────</span> <span style="font-weight: bold;">Summary</span> <span class="termynal-success">──────────────╮</span>
