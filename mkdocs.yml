@@ -87,7 +87,7 @@ nav:
 
 theme:
   logo: _static/images/pytask.svg
-  favicon: _static/images/pytask.ico
+  favicon: _static/images/pytask.svg
   features:
     - content.code.copy
     - content.code.annotate
