@@ -186,8 +186,9 @@ def resolve_config(  # noqa: C901, PLR0913
 
     if file_path is not None and file_table == "tool.pytask.ini_options":
         resolved.deprecated.append(
-            f"The [tool.pytask.ini_options] table in {file_path} is deprecated. "
-            "Use [tool.pytask] or run 'pytask config migrate'."
+            f"The [tool.pytask.ini_options] table in {file_path} is deprecated "
+            "and will be removed in pytask 0.9. Use [tool.pytask] or run "
+            "'pytask config migrate'."
         )
 
     file_entries: list[RawEntry] = []
@@ -342,7 +343,8 @@ def _apply_entry(  # noqa: C901, PLR0912, PLR0915
         and not (entry.origin.layer == "cli" and spec.cli_option == original_key)
     ):
         message = deprecation or (
-            f"Configuration option {original_key!r} is deprecated; use {canonical!r}."
+            f"Configuration option {original_key!r} is deprecated and will be "
+            f"removed in pytask 0.9; use {canonical!r}."
         )
         resolved.deprecated.append(f"{message} (from {entry.origin})")
 

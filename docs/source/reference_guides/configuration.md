@@ -19,9 +19,11 @@ editor_url_scheme = "vscode"
 Plugin configuration options live in plugin namespaces under
 `[tool.pytask.plugins.<namespace>]` (for example `[tool.pytask.plugins.parallel]`).
 
-The legacy `[tool.pytask.ini_options]` table is still supported for backward
-compatibility, but emits a deprecation warning. Run `pytask config migrate` to move it
-to `[tool.pytask]` and to move known flat plugin options into their plugin namespaces.
+The legacy `[tool.pytask.ini_options]` table is still supported in pytask 0.8 for
+backward compatibility, but emits a deprecation warning and will be removed in pytask
+0.9. Run `pytask config migrate` to move it to `[tool.pytask]` and to move known flat
+plugin options into their plugin namespaces. The migration command remains available
+through pytask 0.10 (or longer if needed).
 
 ## Precedence and overrides
 
@@ -161,7 +163,8 @@ parallel_backend = "loky"
 ```
 
 Legacy flat plugin keys (such as `n_workers = 4` under `[tool.pytask]`) continue to work
-with a deprecation warning until plugins migrate.
+with a deprecation warning in pytask 0.8 and will be removed in pytask 0.9. Use
+`pytask config migrate` to move them into plugin namespaces.
 
 ### `filterwarnings`
 

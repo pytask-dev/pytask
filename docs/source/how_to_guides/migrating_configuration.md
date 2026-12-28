@@ -4,13 +4,25 @@ pytask 0.8 introduces a typed configuration schema, the canonical `[tool.pytask]
 plugin configuration namespaces, `-O/--override` runtime overrides and configuration
 introspection.
 
-Existing `[tool.pytask.ini_options]` configuration files keep working and emit a
-deprecation warning. To migrate them:
+Existing `[tool.pytask.ini_options]` configuration files and flat plugin aliases keep
+working in pytask 0.8 and emit a deprecation warning. To migrate them:
 
 ```console
 $ pytask config migrate --dry-run
 $ pytask config migrate
 ```
+
+## Timeline
+
+- **pytask 0.8**: legacy `[tool.pytask.ini_options]` tables and flat plugin aliases are
+    supported with deprecation warnings.
+- **pytask 0.9**: runtime support for legacy `[tool.pytask.ini_options]` tables and flat
+    plugin aliases is removed.
+- **pytask 0.10**: `pytask config migrate` remains available through this release (or
+    longer if still needed), so projects can migrate old files even after upgrading to
+    pytask 0.9+.
+
+Run `pytask config migrate --check` in CI before upgrading to pytask 0.9.
 
 `pytask config migrate` preserves comments and formatting where possible, converts
 `[tool.pytask.ini_options]` into `[tool.pytask]`, and moves recognized flat plugin keys
@@ -66,4 +78,8 @@ def pytask_config_schema(schema):
 Existing `pytask_extend_command_line_interface`, `pytask_parse_config` and
 `pytask_post_parse` hooks continue to work for backward compatibility. Plugins can adopt
 the schema hook in a separate release; until then their flat config keys continue to be
-accepted.
+accepted in 0.8 and removed from runtime resolution in 0.9.
+
+Plugins that define flat aliases should keep the alias metadata available through the
+migration window so `pytask config migrate` can still map old keys while the migration
+command remains supported.
