@@ -19,14 +19,11 @@ from click import Context
 from click import Parameter
 from click_default_group import DefaultGroup
 from rich.highlighter import RegexHighlighter
-from rich.padding import Padding
-from rich.panel import Panel
 from rich.table import Table
 from rich.text import Text
 
 from _pytask import __version__ as version
 from _pytask.console import console
-from _pytask.console import create_panel_title
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -107,9 +104,7 @@ class ColoredGroup(DefaultGroup):
         """Format the help text."""
         highlighter = _OptionHighlighter()
 
-        console.print(
-            f"[b]pytask[/b] [dim]v{version}[/]\n", justify="center", highlight=False
-        )
+        console.print(f"[bold cyan]pytask[/] [dim]v{version}[/]\n", highlight=False)
 
         console.print(
             "Usage: [b]pytask[/b] [b][OPTIONS][/b] [b][COMMAND][/b] [b][PATHS][/b]\n"
@@ -123,31 +118,21 @@ class ColoredGroup(DefaultGroup):
         for command_name in sorted(self.commands):
             command = self.commands[command_name]
 
+            formatted_name = Text(command_name, style="command")
+            description = highlighter(command.help or "")
             if command_name == self.default_cmd_name:
-                formatted_name = Text(command_name + " *", style="command")
-            else:
-                formatted_name = Text(command_name, style="command")
+                formatted_name.stylize("bold cyan")
+                description.append("  (default)", style="dim")
+            commands_table.add_row(formatted_name, description)
 
-            commands_table.add_row(formatted_name, highlighter(command.help or ""))
-
-        console.print(
-            Panel(
-                commands_table,
-                title=create_panel_title("Commands"),
-                title_align="left",
-                border_style="grey37",
-            )
-        )
+        console.print("Commands", style="bold cyan")
+        console.print(commands_table)
+        console.print()
 
         _print_options(self, ctx)
 
-        console.print(
-            Padding(
-                "[bold #FF0000]♥[/] [#f2f2f2]https://pytask-dev.readthedocs.io[/]",
-                (0, 3, 0, 0),
-            ),
-            justify="right",
-        )
+        console.print()
+        console.print("https://pytask-dev.readthedocs.io", style="dim")
 
 
 def _iter_params_for_processing(
@@ -210,9 +195,7 @@ class ColoredCommand(Command):
         formatter: Any,  # noqa: ARG002
     ) -> None:
         """Format the help text."""
-        console.print(
-            f"[b]pytask[/b] [dim]v{version}[/]\n", justify="center", highlight=False
-        )
+        console.print(f"[bold cyan]pytask[/] [dim]v{version}[/]\n", highlight=False)
 
         console.print(
             f"Usage: [b]pytask[/b] [b]{self.name}[/b] [b][OPTIONS][/b] [b][PATHS][/b]\n"
@@ -223,17 +206,12 @@ class ColoredCommand(Command):
 
         _print_options(self, ctx)
 
-        console.print(
-            Padding(
-                "[bold #FF0000]♥[/] [#f2f2f2]https://pytask-dev.readthedocs.io[/]",
-                (0, 3, 0, 0),
-            ),
-            justify="right",
-        )
+        console.print()
+        console.print("https://pytask-dev.readthedocs.io", style="dim")
 
 
 def _print_options(group_or_command: Command | DefaultGroup, ctx: Context) -> None:
-    """Print options formatted with a table in a panel."""
+    """Print the available options and their descriptions."""
     highlighter = _OptionHighlighter()
 
     options_table = Table(highlight=True, box=None, show_header=False)
@@ -273,14 +251,8 @@ def _print_options(group_or_command: Command | DefaultGroup, ctx: Context) -> No
 
         options_table.add_row(opt1, opt2, highlighter(help_text))
 
-    console.print(
-        Panel(
-            options_table,
-            title=create_panel_title("Options"),
-            title_align="left",
-            border_style="grey37",
-        )
-    )
+    console.print("Options", style="bold cyan")
+    console.print(options_table)
 
 
 def _format_help_text(  # noqa: C901, PLR0912, PLR0915
@@ -320,6 +292,8 @@ def _format_help_text(  # noqa: C901, PLR0912, PLR0915
 
     try:
         default_value = param.get_default(ctx, call=False)
+        if default_value is getattr(click.core, "UNSET", None):
+            default_value = None
     finally:
         ctx.resilient_parsing = resilient
 
@@ -380,7 +354,7 @@ def _format_help_text(  # noqa: C901, PLR0912, PLR0915
 
     if extra:
         extra_str = "; ".join(extra)
-        full_help_text = help_text + Text.from_markup(rf" [dim]\[{extra_str}][/]")
+        full_help_text = help_text + Text(f"\n[{extra_str}]", style="dim")
     else:
         full_help_text = help_text
 

@@ -18,6 +18,7 @@ def test_choices_are_displayed_in_help_page(runner):
 def test_defaults_are_displayed(runner):
     result = runner.invoke(cli, ["build", "--help"])
     assert "[default: all]" in result.output
+    assert "<object object at" not in result.output
 
 
 @pytest.mark.parametrize("method", ["first", "second"])
@@ -51,3 +52,12 @@ def test_enum_choice_error(runner):
     assert result.exit_code == 2
     assert "Invalid value for '--method': " in result.output
     assert "'third' is not one of 'first', 'second'." in result.output
+
+
+def test_help_identifies_default_command(runner):
+    result = runner.invoke(cli, ["--help"])
+    assert result.exit_code == 0
+    assert "build" in result.output
+    assert "(default)" in result.output
+    assert "Commands" in result.output
+    assert "Options" in result.output
