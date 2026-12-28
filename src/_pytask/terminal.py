@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import platform
 import sys
-from collections import Counter
 from dataclasses import dataclass
 from time import perf_counter
 from typing import TYPE_CHECKING
@@ -22,6 +21,7 @@ from _pytask.traceback import Traceback
 from _pytask.traceback import exception_summary
 
 if TYPE_CHECKING:
+    from collections import Counter
     from collections.abc import Mapping
 
     from pluggy._manager import DistFacade
@@ -379,32 +379,11 @@ def _print_producer(task: PTask, scheme: str) -> None:
 
 
 def print_failures(failures: list[ExecutionReport], *, show_traceback: bool) -> None:
-    """Keep the compact index in the same order as the detailed reports."""
-    show_reports = show_traceback and bool(failures)
-    show_index = len(failures) > 1
-    if not show_reports and not show_index:
+    """Print compact failure reports when tracebacks are enabled."""
+    if not show_traceback or not failures:
         return
     print_section_heading("Task failures")
-    if show_reports:
-        for index, report in enumerate(failures):
-            if index:
-                print_item_divider()
-            console.print(report, markup=False, highlight=False)
-
-    if not show_index:
-        return
-    names = [format_task_name(r.task, r.editor_url_scheme) for r in failures]
-    short = [name.plain.partition("::")[2] or name.plain for name in names]
-    occurrences = Counter(short)
-    table = Table.grid(padding=(0, 2))
-    table.add_column(overflow="fold")
-    table.add_column(overflow="fold")
-    for report, name, label in zip(failures, names, short, strict=True):
-        display_name = name[-len(label) :] if occurrences[label] == 1 else name
-        error = exception_summary(report.exc_info, message=False)
-        table.add_row(
-            Text.assemble(("✗  ", "bold red"), display_name),
-            Text(error, style="dim"),
-        )
-    console.print(table)
-    console.print()
+    for index, report in enumerate(failures):
+        if index:
+            print_item_divider()
+        console.print(report, markup=False, highlight=False)

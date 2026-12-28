@@ -67,9 +67,7 @@ def _leaf_count(error: BaseException) -> int:
     return 1
 
 
-def exception_summary(
-    info: OptionalExceptionInfo | None, *, message: bool = True
-) -> str:
+def exception_summary(info: OptionalExceptionInfo | None) -> str:
     """Summarize a failure without formatting or expanding its traceback."""
     if not info or info[0] is None:
         return "Failed"
@@ -78,7 +76,7 @@ def exception_summary(
     if isinstance(error, BaseExceptionGroup):
         count = _leaf_count(error)
         label += f" · {count} error" if count == 1 else f" · {count} errors"
-    if message and error is not None:
+    if error is not None:
         try:
             value = (
                 error.message if isinstance(error, BaseExceptionGroup) else str(error)

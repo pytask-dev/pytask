@@ -235,7 +235,7 @@ def task_slow():
 
 
 @pytest.mark.parametrize("show_traceback", [True, False])
-def test_failure_index(tmp_path, runner, monkeypatch, show_traceback):
+def test_multiple_failures_without_index(tmp_path, runner, monkeypatch, show_traceback):
     monkeypatch.setattr(console, "is_interactive", True)
     (tmp_path / "task_a.py").write_text(
         "def task_fit(): raise ValueError('bad input')\n"
@@ -248,29 +248,16 @@ def test_failure_index(tmp_path, runner, monkeypatch, show_traceback):
     result = runner.invoke(cli, args)
     assert result.exit_code == 1, result.output
     assert "3 failed" in result.output
-    assert "Task failures ─" in result.output
-    if show_traceback:
-        assert result.output.count("·" * console.width + "\n\n") == 2
-    else:
-        assert "·" * console.width + "\n\n" not in result.output
-    lines = [
-        " ".join(line.split()) for line in result.output.splitlines() if line.strip()
-    ]
-    index = lines[-4:-1]
-    assert set(index) == {
-        "✗ task_a.py::task_fit ValueError",
-        "✗ task_b.py::task_fit KeyError",
-        "✗ task_check TypeError",
-    }
-    headings = [line for line in lines[:-4] if line.startswith("✗ ") and "::" in line]
-    if show_traceback:
-        assert len(headings) == len(index)
-        for heading, row in zip(headings, index, strict=True):
-            assert heading.startswith("✗ task_")
-            assert heading.endswith(row.split()[1])
-    else:
+    assert ("Task failures ─" in result.output) is show_traceback
+    assert result.output.count("·" * console.width + "\n\n") == (
+        2 if show_traceback else 0
+    )
+    # One row per task, plus one heading per visible traceback.
+    failed_rows = [line for line in result.output.splitlines() if line.startswith("✗")]
+    assert len(failed_rows) == (6 if show_traceback else 3)
+    if not show_traceback:
         assert "Traceback" not in result.output
-        assert not headings
+        assert "ValueError" not in result.output
 
 
 @pytest.mark.parametrize("compact", [True, False])
