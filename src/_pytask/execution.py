@@ -135,7 +135,8 @@ class ExecutionLoop:
                     self.executors[name] = SequentialExecutor(self.session)
                 elif _accepts_capacity_notifications(factory):
                     self.executors[name] = factory(
-                        self.session, notify_capacity_changed=self.inbox.capacity_changed
+                        self.session,
+                        notify_capacity_changed=self.inbox.capacity_changed,
                     )
                 else:
                     self.executors[name] = factory(self.session)
