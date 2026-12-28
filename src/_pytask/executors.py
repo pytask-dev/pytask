@@ -153,8 +153,8 @@ class ExecutorRegistry:
         Shared memory lets a call update the coordinator's Python nodes directly.
         Exclusive process access allows redirecting process-wide descriptors.
 
-        Every factory receives a thread-safe, zero-argument
-        notify_capacity_changed callback. Call it after publishing additional
+        Declare a notify_capacity_changed parameter to receive a thread-safe,
+        zero-argument callback. Call it after publishing additional
         capacity while work is pending. Repeated notifications may coalesce.
         Task completions already wake the coordinator.
         """

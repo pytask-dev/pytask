@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import inspect
 import sys
 import time
 from concurrent.futures import FIRST_COMPLETED
@@ -27,11 +28,25 @@ from _pytask.warnings_utils import context_aware_warnings
 from _pytask.worker_logging import session_logs
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from _pytask.executors import Executor
     from _pytask.logging import LoggingManager
     from _pytask.scheduler import PScheduler
     from _pytask.session import Session
     from _pytask.task_result import TaskResult
+
+
+def _accepts_capacity_notifications(factory: Callable[..., Executor]) -> bool:
+    """Keep factories without an explicit callback parameter compatible."""
+    try:
+        parameter = inspect.signature(factory).parameters.get("notify_capacity_changed")
+    except (TypeError, ValueError):
+        return False
+    return parameter is not None and parameter.kind in (
+        inspect.Parameter.POSITIONAL_OR_KEYWORD,
+        inspect.Parameter.KEYWORD_ONLY,
+    )
 
 
 class Wakeup:
@@ -102,13 +117,14 @@ class ExecutionLoop:
             config = self.session.config
             for name, factory in config["_executor_factories"].items():
                 # Adapters are cheap. Only submit may provision a worker pool.
-                self.executors[name] = (
-                    SequentialExecutor(self.session)
-                    if config["dry_run"] or config["explain"]
-                    else factory(
+                if config["dry_run"] or config["explain"]:
+                    self.executors[name] = SequentialExecutor(self.session)
+                elif _accepts_capacity_notifications(factory):
+                    self.executors[name] = factory(
                         self.session, notify_capacity_changed=self.wakeup.notify
                     )
-                )
+                else:
+                    self.executors[name] = factory(self.session)
             self._schedule()
         except BaseException as error:
             self._shutdown(error)
