@@ -6,6 +6,7 @@ import textwrap
 
 import pytest
 
+from _pytask.console import console
 from _pytask.profile import _to_human_readable_size
 from _pytask.runtime_store import RuntimeState
 from pytask import ExitCode
@@ -103,3 +104,15 @@ def test_export_of_profile(tmp_path, runner, export):
 def test_to_human_readable_size(bytes_, units, expected):
     result = _to_human_readable_size(bytes_, units)
     assert result == expected
+
+
+def test_group_profile_by_module(tmp_path, runner, monkeypatch):
+    (tmp_path / "task_group.py").write_text("def task_a(): ...\ndef task_b(): ...")
+    assert runner.invoke(cli, [str(tmp_path)]).exit_code == 0
+    monkeypatch.setattr(console, "is_interactive", True)
+    result = runner.invoke(cli, ["profile", str(tmp_path)])
+    assert result.exit_code == 0, result.output
+    assert result.output.count("task_group.py") == 1
+    assert "task_a" in result.output
+    assert "task_b" in result.output
+    assert "tasks profiled" not in result.output

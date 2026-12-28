@@ -4,6 +4,7 @@ import textwrap
 
 import pytest
 
+from _pytask.console import console
 from _pytask.lockfile import read_lockfile
 from pytask import ExitCode
 from pytask import build
@@ -324,7 +325,11 @@ def test_lock_accept_no_matching_selection_is_a_no_op(runner, tmp_path):
     assert _lockfile_text(tmp_path) == before
 
 
-def test_lock_accept_interactive_only_applies_confirmed_changes(runner, tmp_path):
+@pytest.mark.parametrize("compact", [True, False])
+def test_lock_accept_interactive_only_applies_confirmed_changes(
+    runner, tmp_path, monkeypatch, compact
+):
+    monkeypatch.setattr(console, "is_interactive", compact)
     _write_chain_project(tmp_path)
 
     result = runner.invoke(cli, [tmp_path.as_posix()])
@@ -362,6 +367,10 @@ def test_lock_accept_interactive_only_applies_confirmed_changes(runner, tmp_path
         != before_downstream
     )
     assert upstream_changed ^ downstream_changed
+    if compact:
+        assert result.output.count("Accept recorded state?") == 1
+        assert "1 accepted · 1 skipped" in result.output
+        assert "::task_" not in result.output
 
 
 def test_lock_accept_current_task_is_a_no_op_without_rewrite(runner, tmp_path):

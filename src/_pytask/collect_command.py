@@ -12,6 +12,7 @@ import click
 from rich.text import Text
 from rich.tree import Tree
 
+from _pytask import terminal
 from _pytask.click import ColoredCommand
 from _pytask.console import FILE_ICON
 from _pytask.console import PYTHON_ICON
@@ -93,7 +94,17 @@ def collect(**raw_config: Any | None) -> NoReturn:
                 task_with_path, session.config["paths"], session.config["nodes"]
             )
             dictionary = _organize_tasks(task_with_path)
-            if dictionary:
+            if terminal.compact(session):
+                shown = len(task_with_path)
+                if shown != len(session.tasks):
+                    console.print(
+                        Text(
+                            f"Showing {shown} of {len(session.tasks)} tasks",
+                            style="dim",
+                        )
+                    )
+                _print_groups(dictionary, session)
+            elif dictionary:
                 _print_collected_tasks(
                     dictionary,
                     session.config["nodes"],
@@ -101,8 +112,9 @@ def collect(**raw_config: Any | None) -> NoReturn:
                     common_ancestor,
                 )
 
-            console.print()
-            console.rule(style="neutral")
+            if not terminal.compact(session):
+                console.print()
+                console.rule(style="neutral")
 
         except CollectionError:  # pragma: no cover
             session.exit_code = ExitCode.COLLECTION_FAILED
@@ -113,7 +125,7 @@ def collect(**raw_config: Any | None) -> NoReturn:
         except Exception:  # noqa: BLE001  # pragma: no cover
             session.exit_code = ExitCode.FAILED
             console.print_exception()
-            console.rule(style="failed")
+            console.print("Command failed", style="bold red")
 
     session.hook.pytask_unconfigure(session=session)
     sys.exit(session.exit_code)
@@ -236,3 +248,31 @@ def _print_collected_tasks(
                     task_branch.add(Text.assemble(FILE_ICON, "<Product ", text, ">"))
 
     console.print(tree)
+
+
+def _print_groups(groups: dict[Path, list[PTaskWithPath]], session: Session) -> None:
+    """List each module once and align its inputs and outputs."""
+    root = session.config["root"]
+    scheme = session.config["editor_url_scheme"]
+    for module, tasks in groups.items():
+        console.print()
+        heading = Text(
+            str(module.relative_to(root) if module.is_relative_to(root) else module),
+            style="dim",
+        )
+        heading.stylize(create_url_style_for_path(module, scheme))
+        console.print(heading)
+        for task in tasks:
+            name = format_task_name(task, scheme)
+            name = name[name.plain.find("::") + 2 :] if "::" in name.plain else name
+            console.print(Text.assemble("  ", name, style="bold"))
+            if session.config["nodes"]:
+                for label, style, tree in (
+                    (" in", "cyan", task.depends_on),
+                    ("out", "green", task.produces),
+                ):
+                    leaves: list[Any] = list(tree_leaves(tree))
+                    paths = [format_node_name(node, (root,)) for node in leaves]
+                    for node_name in sorted(paths, key=lambda x: x.plain):
+                        path = node_name.plain.removeprefix(f"{root.name}/")
+                        console.print(Text.assemble("    ", (label, style), "  ", path))
