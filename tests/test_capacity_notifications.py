@@ -3,14 +3,14 @@ from __future__ import annotations
 import logging
 from concurrent.futures import Future
 from concurrent.futures import ThreadPoolExecutor
-from concurrent.futures import wait
 from threading import Event
 
 import pytest
 
 from _pytask import execution
-from _pytask.execution import Wakeup
+from _pytask.execution import CoordinatorInbox
 from pytask import Capacity
+from pytask import ExecutionStateUnknownError
 from pytask import ExecutorRegistry
 from pytask import ExitCode
 from pytask import Resources
@@ -18,25 +18,19 @@ from pytask import TaskWorker
 from pytask import build
 
 
-def test_coalesce_and_close():
-    notifier = Wakeup()
-    notifier.notify()
-    first = notifier.subscribe()
-    assert not first.done()
-
-    def burst():
-        for _ in range(10_000):
-            notifier.notify()
-
-    with ThreadPoolExecutor(max_workers=10) as pool:
-        list(pool.map(lambda _: burst(), range(10)))
-    assert first.done()
-    second = notifier.subscribe()
-    assert not second.done()
-    assert notifier.subscribe() is second
-    notifier.close()
-    notifier.notify()
-    assert not second.done()
+def test_coalesce_notifications():
+    inbox = CoordinatorInbox()
+    assert inbox.receive() == ([], True, False)
+    inbox.logs_ready()
+    assert inbox.receive() == ([], False, True)
+    first, second = Future(), Future()
+    inbox.complete(first)
+    for _ in range(10):
+        inbox.capacity_changed()
+        inbox.logs_ready()
+    inbox.complete(second)
+    assert inbox.receive() == ([first, second], True, True)
+    assert not inbox.has_completions()
 
 
 @pytest.mark.parametrize("live", [False, True])
@@ -92,13 +86,13 @@ def test_wake_before_first_completion(tmp_path, monkeypatch, live, during_snapsh
         def shutdown(self):
             self.pool.shutdown()
 
-    def bounded_wait(fs, **kwargs):
+    def bounded_wait(inbox):
         if waiting.is_set():
             waiting_again.set()
         waiting.set()
-        done, pending = wait(fs, timeout=5, **kwargs)
-        assert done, "Lost capacity notification"
-        return done, pending
+        assert inbox._condition.wait_for(
+            lambda: inbox._completed or inbox._logs or inbox._schedule, timeout=5
+        )
 
     original = ExecutorRegistry.__init__
 
@@ -107,7 +101,7 @@ def test_wake_before_first_completion(tmp_path, monkeypatch, live, during_snapsh
         registry.register("dynamic", Backend)
 
     monkeypatch.setattr(ExecutorRegistry, "__init__", register)
-    monkeypatch.setattr(execution, "wait", bounded_wait)
+    monkeypatch.setattr(execution.CoordinatorInbox, "_wait", bounded_wait)
     session = build(
         paths=tmp_path,
         executor="dynamic",
@@ -117,3 +111,43 @@ def test_wake_before_first_completion(tmp_path, monkeypatch, live, during_snapsh
     assert session.exit_code == ExitCode.OK
     assert len(session.execution_reports) == 2
     assert len(submissions) == 2
+
+
+@pytest.mark.parametrize("during_capacity", [True, False])
+def test_lost_job_interrupts_dispatch(tmp_path, monkeypatch, during_capacity):
+    (tmp_path / "task_jobs.py").write_text(
+        "def task_a(): pass\ndef task_b(): pass\ndef task_c(): pass"
+    )
+    first = Future()
+    submissions = []
+
+    class Backend:
+        def __init__(self, _session, *, notify_capacity_changed):
+            self.notify = notify_capacity_changed
+
+        def capacity(self):
+            if during_capacity and submissions:
+                first.set_exception(ExecutionStateUnknownError("lost"))
+            workers = Resources(1 if during_capacity else 3)
+            return Capacity(workers, workers)
+
+        def submit(self, task):
+            submissions.append(task)
+            if len(submissions) == 1:
+                if during_capacity:
+                    self.notify()
+                return first
+            if not during_capacity:
+                first.set_exception(ExecutionStateUnknownError("lost"))
+            return Future()
+
+        def shutdown(self):
+            pass
+
+    monkeypatch.setattr(ExecutorRegistry, "resolve", lambda *_: Backend)
+    session = build(
+        paths=tmp_path, experimental={"execution-engine": True}, max_failures=5
+    )
+    assert session.exit_code == ExitCode.FAILED
+    assert session.should_stop
+    assert len(submissions) == (1 if during_capacity else 2)

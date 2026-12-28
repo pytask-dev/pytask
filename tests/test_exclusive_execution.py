@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from concurrent.futures import Future
-from concurrent.futures import wait
 
 import pytest
 
@@ -78,14 +77,13 @@ def task_generate():
 """)
     batches = []
 
-    def advance(futures, **kwargs):
+    def advance(_inbox):
         batch = {name for name, future in submitted.items() if not future.done()}
         batches.append(batch)
         for name in batch:
             complete(submitted[name])
-        return wait(futures, timeout=0, **kwargs)
 
-    monkeypatch.setattr(execution, "wait", advance)
+    monkeypatch.setattr(execution.CoordinatorInbox, "_wait", advance)
     session = build(
         paths=tmp_path,
         experimental=OPT_IN,
@@ -120,7 +118,7 @@ max_concurrent = 2
 """)
     batches = []
 
-    def advance(futures, **kwargs):
+    def advance(_inbox):
         batch = {name for name, future in submitted.items() if not future.done()}
         batches.append(batch)
         if "task_a" in batch:
@@ -128,9 +126,8 @@ max_concurrent = 2
         else:
             for name in batch:
                 complete(submitted[name])
-        return wait(futures, timeout=0, **kwargs)
 
-    monkeypatch.setattr(execution, "wait", advance)
+    monkeypatch.setattr(execution.CoordinatorInbox, "_wait", advance)
     session = build(paths=tmp_path, max_failures=1 if stop else 2)
     assert session.exit_code == ExitCode.FAILED
     assert batches[0] == {"task_a", "task_b"}
@@ -202,7 +199,11 @@ def task_generate():
     def task_write(produces=Path("input.csv")): pass
 """)
     # Discovery must fail before waiting for the outstanding reader.
-    monkeypatch.setattr(execution, "wait", lambda *_a, **_kw: pytest.fail("waited"))
+    monkeypatch.setattr(
+        execution.CoordinatorInbox,
+        "_wait",
+        lambda *_a, **_kw: pytest.fail("waited"),
+    )
     session = build(
         paths=tmp_path,
         experimental=OPT_IN,

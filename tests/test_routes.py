@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from concurrent.futures import Future
-from concurrent.futures import wait
 
 import pytest
 
@@ -98,13 +97,12 @@ def task_waiting(): pass
 
     monkeypatch.setattr(execution, "run_generator", track_generator)
 
-    def wait_for_completed(futures, **kwargs):
+    def wait_for_completed(_inbox):
         # Only task_other releases task_first. Waiting before dispatching it
         # would deadlock when the generator replaces the scheduler.
         assert first.done()
-        return wait(futures, **kwargs)
 
-    monkeypatch.setattr("_pytask.execution.wait", wait_for_completed)
+    monkeypatch.setattr(execution.CoordinatorInbox, "_wait", wait_for_completed)
 
     class Backend:
         def __init__(self, _session, *, label, notify_capacity_changed):
