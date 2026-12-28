@@ -255,6 +255,11 @@ def render(screen: pyte.Screen) -> str:
         parts = []
         for color, group in groupby(cells, key=lambda cell: cell.fg):
             text = html.escape("".join(cell.data for cell in group))
+            text = re.sub(
+                r"([\u2713\u2717\u2771\u2800-\u28ff])",
+                r'<span class="sym">\1</span>',
+                text,
+            )
             parts.append(
                 text
                 if color == "default"
@@ -278,7 +283,8 @@ def save_readme(frames: list[tuple[int, str]], rows: int) -> None:
         for row, line in enumerate(frame.splitlines()):
             x = 36
             color = "#e6ebf0"
-            for part in re.split(r'(<span class="fg-[^"]+">|</span>)', line):
+            stripped_line = re.sub(r'<span class="sym">([^<])</span>', r"\1", line)
+            for part in re.split(r'(<span class="fg-[^"]+">|</span>)', stripped_line):
                 if part.startswith("<span"):
                     color = colors.get(part[16:-2], "#e6ebf0")
                 elif part == "</span>":
@@ -479,7 +485,7 @@ if __name__ == "__main__":
     record("show-locals", ["pytask --show-locals"], ["ZeroDivisionError"])
     record("persist-executed", ["pytask"], ["succeeded"])
     record("persist-persisted", ["pytask"], ["1 persisted"])
-    record("persist-skipped", ["pytask --verbose 2"], ["unchanged"])
+    record("persist-skipped", ["pytask"], ["unchanged"])
     record("profiling-tasks", ["pytask profile"], ["task_plot_data", "KB"])
     record("repeating-tasks", ["pytask"], ["10 succeeded"])
     record("try-first", ["pytask -s"], ["first.", "second."])

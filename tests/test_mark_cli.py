@@ -16,10 +16,10 @@ def test_show_markers(runner):
     assert all(
         marker in result.output
         for marker in (
-            "filterwarnings",
+            "filterwarnings(filter)",
             "persist",
-            "skip",
-            "skipif",
+            "skip(reason)",
+            "skipif(condition, *,",
             "try_first",
             "try_last",
         )
@@ -35,8 +35,11 @@ def test_compact_markers(tmp_path, runner, monkeypatch):
     )
     result = runner.invoke(cli, ["markers", "-c", str(config)])
     assert result.exit_code == ExitCode.OK, result.output
+    assert result.output.startswith("\n")
     lines = result.output.splitlines()
     assert "[link " not in result.output
+    assert "skip(reason)" in result.output
+    assert "skipif(condition, *, reason)" in result.output
     start = lines.index("slow")
     assert lines[start + 1].startswith("  This task")
     assert lines[start + 2].startswith("  ")

@@ -115,6 +115,7 @@ def test_group_profile_by_module(tmp_path, runner, monkeypatch):
     assert result.output.count("task_group.py") == 1
     assert "task_a" in result.output
     assert "task_b" in result.output
+    assert "Time" in result.output
     assert "tasks profiled" not in result.output
 
 

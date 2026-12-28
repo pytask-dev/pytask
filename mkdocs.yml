@@ -86,6 +86,7 @@ nav:
   - Changelog: changes.md
 
 theme:
+  custom_dir: docs/overrides
   logo: _static/images/pytask.svg
   favicon: _static/images/pytask.svg
   features:
@@ -103,6 +104,9 @@ theme:
   palette:
     # Palette toggle for automatic mode
     - media: "(prefers-color-scheme)"
+      scheme: default
+      primary: teal
+      accent: teal
       toggle:
         icon: lucide/sun-moon
         name: Switch to light mode
@@ -110,6 +114,8 @@ theme:
     # Palette toggle for light mode
     - media: "(prefers-color-scheme: light)"
       scheme: default
+      primary: teal
+      accent: teal
       toggle:
         icon: lucide/sun
         name: Switch to dark mode
@@ -117,9 +123,14 @@ theme:
     # Palette toggle for dark mode
     - media: "(prefers-color-scheme: dark)"
       scheme: slate
+      primary: teal
+      accent: teal
       toggle:
         icon: lucide/moon
         name: Switch to system preference
+
+extra:
+  logo_dark: _static/images/pytask-dark.svg
 
 plugins:
   - search

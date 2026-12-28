@@ -11,7 +11,9 @@
 .md-typeset .pytask-replay pre {
     margin: 0;
     overflow-x: auto;
+    overflow-y: hidden;
     font: clamp(11px, 2cqi, 15px)/var(--row-height) Consolas, "Liberation Mono", monospace;
+    letter-spacing: normal;
     font-variant-ligatures: none;
     min-height: calc(var(--rows) * var(--row-height));
     white-space: pre;
@@ -44,4 +46,9 @@
 .pytask-replay pre[aria-hidden] > span {
     display: block;
     height: var(--row-height);
+}
+.pytask-replay .sym {
+    display: inline-block;
+    width: 1ch;
+    text-align: center;
 }

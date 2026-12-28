@@ -26,10 +26,10 @@ See [capture warnings](../../how_to_guides/capture_warnings.md).
 ### `pytask.mark.skip`
 
 ```python
-@pytask.mark.skip
+@pytask.mark.skip(reason="...")
 ```
 
-Skip a task and all downstream tasks.
+Skip a task and all downstream tasks, optionally recording why it was skipped.
 See [skipping tasks](../../tutorials/skipping_tasks.md).
 
 ### `pytask.mark.skipif`

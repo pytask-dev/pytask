@@ -52,6 +52,20 @@ __all__ = [
 ]
 
 
+_MARKER_SIGNATURES = {
+    "exclusive_group": "name, *, max_concurrent",
+    "filterwarnings": "filter",
+    "skip": "reason",
+    "skipif": "condition, *, reason",
+}
+
+
+def _format_marker_name(name: str, *, prefix: str = "") -> str:
+    arguments = _MARKER_SIGNATURES.get(name)
+    suffix = f"({arguments})" if arguments else ""
+    return f"{prefix}{name}{suffix}"
+
+
 @click.command(cls=ColoredCommand)
 def markers(**raw_config: Any) -> NoReturn:
     """Show all registered markers."""
@@ -68,15 +82,18 @@ def markers(**raw_config: Any) -> NoReturn:
 
     else:
         if terminal.compact(session):
+            console.print()
             for name, description in config["markers"].items():
-                console.print(Text(name, style=terminal.INFO))
+                console.print(Text(_format_marker_name(name), style=terminal.INFO))
                 if description:
                     console.print(Padding.indent(Text.from_markup(description), 2))
                 console.print()
         else:
             table = Table("Marker", "Description", leading=1)
             for name, description in config["markers"].items():
-                table.add_row(f"pytask.mark.{name}", description)
+                table.add_row(
+                    _format_marker_name(name, prefix="pytask.mark."), description
+                )
             console.print(table)
 
     session.hook.pytask_unconfigure(session=session)

@@ -1,6 +1,7 @@
-<div class="pytask-replay" style="--rows: 27">
+<div class="pytask-replay" style="--rows: 28">
 <pre class="transcript">$ pytask markers
-<span class="fg-cyan">filterwarnings</span>
+
+<span class="fg-cyan">filterwarnings(filter)</span>
   Add a filter for a warning to a task.
 
 <span class="fg-cyan">persist</span>
@@ -10,10 +11,10 @@
   state of the files which have changed will also be remembered and another run
   will skip the task with success.
 
-<span class="fg-cyan">skip</span>
+<span class="fg-cyan">skip(reason)</span>
   Skip a task and all its dependent tasks.
 
-<span class="fg-cyan">skipif</span>
+<span class="fg-cyan">skipif(condition, *, reason)</span>
   Skip a task and all its dependent tasks if a condition is met.
 
 <span class="fg-cyan">task</span>

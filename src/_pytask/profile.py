@@ -197,19 +197,17 @@ def _print_profile_table(
     if profile:
         table = Table(
             box=None,
-            header_style="bold cyan",
+            header_style=terminal.CONTEXT if grouped else "bold cyan",
             padding=(0, 1),
             pad_edge=False,
             expand=grouped,
-            show_header=not grouped
-            or any(
-                key not in {"Duration (in s)", "Size of Products"} for key in info_names
-            ),
         )
-        table.add_column("Task", ratio=1 if grouped else None, overflow="fold")
+        table.add_column(
+            "" if grouped else "Task", ratio=1 if grouped else None, overflow="fold"
+        )
         for name in info_names:
             label = {
-                "Duration (in s)": "Duration" if grouped else "Duration (s)",
+                "Duration (in s)": "Time" if grouped else "Duration (s)",
                 "Size of Products": "Size",
             }.get(name, name)
             table.add_column(label, justify="right")
