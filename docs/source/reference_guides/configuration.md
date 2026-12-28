@@ -22,8 +22,9 @@ Plugin configuration options live in plugin namespaces under
 The legacy `[tool.pytask.ini_options]` table is still supported in pytask 0.8 for
 backward compatibility, but emits a deprecation warning and will be removed in pytask
 0.9. Run `pytask config migrate` to move it to `[tool.pytask]` and to move known flat
-plugin options into their plugin namespaces. The migration command remains available
-through pytask 0.10 (or longer if needed).
+plugin options into their plugin namespaces. The migration command remains available in
+pytask 0.9 and is planned to be removed in pytask 0.10 unless it is still needed for
+another reason.
 
 ## Precedence and overrides
 
