@@ -99,6 +99,7 @@ def test_log_file_exports_logs(tmp_path, runner):
     logger = logging.getLogger(__name__)
 
     def task_example():
+        logger.debug("filtered by default")
         logger.warning("hello from task")
     """
     tmp_path.joinpath("task_module.py").write_text(textwrap.dedent(source))

@@ -11,6 +11,7 @@ from types import SimpleNamespace
 import click
 import pytest
 
+from _pytask import debugging
 from _pytask.debugging import PytaskPDB
 from _pytask.debugging import _pdbcls_callback
 from _pytask.debugging import _postmortem_exc_or_tb
@@ -632,3 +633,14 @@ def test_trace_with_task_that_returns(tmp_path):
     assert "1 succeeded" in _escape_ansi(rest)
     assert tmp_path.joinpath("data.txt").read_text() == "1"
     _flush(child)
+
+
+def test_trace_restores_function_on_error(monkeypatch):
+    task = SimpleNamespace(function=print)
+    session = SimpleNamespace(config={"trace": True})
+    monkeypatch.setattr(debugging.PytaskPDB, "_init_pdb", lambda *_: None)
+    with pytest.raises(ValueError, match="stop"), debugging.trace_task(session, task):  # noqa: PT012
+        assert task.function is not print
+        msg = "stop"
+        raise ValueError(msg)
+    assert task.function is print

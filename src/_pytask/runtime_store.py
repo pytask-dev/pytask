@@ -17,8 +17,8 @@ if TYPE_CHECKING:
 
 class _RuntimeEntry(msgspec.Struct):
     id: str
-    date: float
     duration: float
+    elapsed: float | None = None
 
 
 class _RuntimeFile(msgspec.Struct, forbid_unknown_fields=False):
@@ -27,8 +27,8 @@ class _RuntimeFile(msgspec.Struct, forbid_unknown_fields=False):
 
 class _RuntimeJournalEntry(msgspec.Struct, forbid_unknown_fields=False):
     id: str
-    date: float
     duration: float
+    elapsed: float | None = None
 
 
 def _read_runtimes(path: Path) -> _RuntimeFile | None:
@@ -67,17 +67,19 @@ class RuntimeState:
         entries = journal.read()
         for entry in entries:
             index[entry.id] = _RuntimeEntry(
-                id=entry.id, date=entry.date, duration=entry.duration
+                id=entry.id, duration=entry.duration, elapsed=entry.elapsed
             )
         return cls(path=path, journal=journal, _index=index, _dirty=bool(entries))
 
-    def update_task(self, task: PTask, start: float, end: float) -> None:
+    def update_task(
+        self, task: PTask, duration: float, *, elapsed: float | None = None
+    ) -> None:
         task_id = task.name
-        entry = _RuntimeEntry(id=task_id, date=start, duration=end - start)
+        entry = _RuntimeEntry(id=task_id, duration=duration, elapsed=elapsed)
         journal_entry = _RuntimeJournalEntry(
             id=entry.id,
-            date=entry.date,
             duration=entry.duration,
+            elapsed=entry.elapsed,
         )
         self.journal.append(journal_entry)
         self._index[entry.id] = entry
@@ -89,6 +91,10 @@ class RuntimeState:
         if entry is None:
             return None
         return entry.duration
+
+    def get_elapsed(self, task: PTask) -> float | None:
+        entry = self._index.get(task.name)
+        return entry.elapsed if entry else None
 
     def flush(self) -> None:
         if not self._dirty:
