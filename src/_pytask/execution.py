@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sys
+import time
 from concurrent.futures import FIRST_COMPLETED
 from concurrent.futures import wait
 from contextlib import ExitStack
@@ -33,7 +34,7 @@ class ExecutionLoop:
 
     def __init__(self, session: Session) -> None:
         self.session = session
-        self.pending: dict[Future[TaskResult], PTask] = {}
+        self.pending: dict[Future[TaskResult], tuple[PTask, float]] = {}
         self.executors: dict[str, Executor] = {}
 
     @property
@@ -106,7 +107,7 @@ class ExecutionLoop:
         errors: list[BaseException] = []
         # A normal build has no pending work. An early stop or exception can
         # leave futures from several executors in flight.
-        for future, task in self.pending.items():
+        for future, (task, _) in self.pending.items():
             if not future.done():
                 try:
                     future.cancel()
@@ -153,19 +154,23 @@ class ExecutionLoop:
             else:
                 executor = self.executors[task.attributes["_executor"]]
             session.hook.pytask_execute_task_setup(session=session, task=task)
+            start = time.perf_counter()
             future = executor.submit(task)
         except BaseException:  # noqa: BLE001
             self._record(ExecutionReport.from_task_and_exception(task, sys.exc_info()))
         else:
-            self.pending[future] = task
+            self.pending[future] = (task, start)
             if future.done():
                 self._finish(future)
 
     def _finish(self, future: Future[TaskResult]) -> None:
         """Apply transferred products and run teardown only on success."""
-        task = self.pending.pop(future)
+        task, start = self.pending.pop(future)
+        task.attributes["elapsed"] = time.perf_counter() - start
         try:
             result = future.result()
+            if result.duration is not None:
+                task.attributes["duration"] = result.duration
             self.session.warnings.extend(result.warning_reports)
             if result.stdout:
                 task.report_sections.append(("call", "stdout", result.stdout))
