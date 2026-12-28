@@ -474,3 +474,39 @@ def test_migrate_discovers_pyproject_in_cwd(runner, tmp_path, monkeypatch):
     assert result.exit_code == 0, result.output
     data = tomllib.loads(path.read_text(encoding="utf-8"))
     assert data["tool"]["pytask"]["check_casing_of_paths"] is False
+
+
+def test_migrate_renames_root_alias_key(runner, tmp_path):
+    path = tmp_path / "pyproject.toml"
+    path.write_text(
+        textwrap.dedent(
+            """
+            [tool.pytask.ini_options]
+            pdb_cls = "pdb:Pdb" # custom debugger
+            """
+        ),
+        encoding="utf-8",
+    )
+    result = runner.invoke(config_cli, ["config", "migrate", "-c", str(path)])
+    assert result.exit_code == 0, result.output
+    assert "Renamed legacy key 'pdb_cls' to 'pdbcls'." in result.output
+    content = path.read_text(encoding="utf-8")
+    assert "# custom debugger" in content
+    data = tomllib.loads(content)
+    assert data["tool"]["pytask"] == {"pdbcls": "pdb:Pdb"}
+
+
+def test_migrate_root_alias_target_conflict_fails(runner, tmp_path):
+    path = tmp_path / "pyproject.toml"
+    original = textwrap.dedent(
+        """
+        [tool.pytask.ini_options]
+        pdb_cls = "pdb:Pdb"
+        pdbcls = "pdb:Pdb"
+        """
+    )
+    path.write_text(original, encoding="utf-8")
+    result = runner.invoke(config_cli, ["config", "migrate", "-c", str(path)])
+    assert result.exit_code == 2
+    assert "already defined" in result.output
+    assert path.read_text(encoding="utf-8") == original

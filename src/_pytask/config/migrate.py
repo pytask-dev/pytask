@@ -151,12 +151,15 @@ def _migrate_document(  # noqa: C901, PLR0912, PLR0915
         existing_plugins = plugins_item
 
     to_move: list[tuple[str, str]] = []
+    to_rename: list[tuple[str, str]] = []
     for key in list(pytask.keys()):
         if key in {"ini_options", "plugins"}:
             continue
-        canonical, _, _ = schema.resolve_alias(key)
+        canonical, is_alias, _ = schema.resolve_alias(key)
         if canonical.startswith("plugins."):
             to_move.append((key, canonical))
+        elif is_alias and canonical != key:
+            to_rename.append((key, canonical))
 
     plugins_table = existing_plugins
     if to_move and plugins_table is None:
@@ -205,6 +208,24 @@ def _migrate_document(  # noqa: C901, PLR0912, PLR0915
     if to_move and existing_plugins is None:
         assert plugins_table is not None
         pytask["plugins"] = plugins_table
+
+    for old_key, canonical in to_rename:
+        if "." in canonical:
+            msg = (
+                f"Cannot migrate legacy key {old_key!r} to nested path "
+                f"{canonical!r} at the top level."
+            )
+            raise ConfigurationError(msg)
+        if canonical in pytask:
+            msg = (
+                f"Cannot migrate legacy key {old_key!r} to {canonical!r}: "
+                f"the target key {canonical!r} is already defined."
+            )
+            raise ConfigurationError(msg)
+        item = pytask.item(old_key)
+        del pytask[old_key]
+        pytask[canonical] = item
+        messages.append(f"Renamed legacy key {old_key!r} to {canonical!r}.")
 
     unknown_keys = [
         key
