@@ -122,13 +122,10 @@ def pytask_configure(  # noqa: C901, PLR0915
 
     resolved = resolve_invocation(pm, invocation, schema)
     config = LegacyConfigDict()
-    config.resolved = resolved  # type: ignore[attr-defined]
-    config.origins = {  # type: ignore[attr-defined]
-        key: cv.origin for key, cv in resolved.values.items()
-    }
     flat = resolved.to_flat_dict()
     for key, value in flat.items():
         config[key] = value
+    config.attach_resolved(resolved)
     config["pm"] = pm
     config["root"] = resolved.root
     config["config"] = resolved.config_path
