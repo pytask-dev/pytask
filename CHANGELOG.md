@@ -7,6 +7,10 @@ releases are available on [PyPI](https://pypi.org/project/pytask) and
 
 ## 0.8.0 - Unreleased
 
+- `-k` and string expressions in `@task(after=...)` now match the full task name,
+  even when pytask shortens it for display. Expressions can now match directory
+  names anywhere in the path relative to the project root.
+
 - Warn when a string passed to `@task(after=...)` matches no other task at setup.
 
 - [#1112](https://github.com/pytask-dev/pytask/pull/1112) **Breaking change.**

@@ -185,8 +185,8 @@ def task_plot_data(): ...
 
 You can also pass a list of task functions.
 
-The second mode is to pass an expression, a substring of the name of the dependent
-tasks. Here, we can pass the function name or a significant part of the function name.
+The second mode is to pass a keyword expression. As with `-k`, you can match any
+part of the full task name, including a directory name or the function name.
 
 ```python
 @task(after="random_data")
