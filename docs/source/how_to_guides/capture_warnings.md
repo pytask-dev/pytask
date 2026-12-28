@@ -46,11 +46,11 @@ The syntax is explained in more detail in
 the Python documentation and there are also
 [more examples](https://docs.python.org/3/library/warnings.html#describing-warning-filters).
 
-## `@pytask.mark.filterwarnings`
+## `@mark.filterwarnings`
 
-You can use [`@pytask.mark.filterwarnings`](../reference_guides/api/marks.md#pytaskmarkfilterwarnings)
-to add warning filters to specific test items, allowing you to have finer control of
-which warnings should be captured at the test, class or even module level:
+You can use [`@mark.filterwarnings`](../reference_guides/api/marks.md#pytaskmarkfilterwarnings)
+to add warning filters to specific tasks, allowing you to have finer control of
+which warnings should be captured for a task:
 
 ```py title="task_example.py"
 --8<-- "docs_src/how_to_guides/capturing_warnings_2.py"

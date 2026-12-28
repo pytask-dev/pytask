@@ -12,15 +12,15 @@
   will skip the task with success.
 
 <span class="fg-cyan">skip</span><span class="fg-brightblack">(reason)</span>
-  Skip a task and all its dependent tasks.
+  Skip a task and all its dependent tasks, optionally with a reason.
 
 <span class="fg-cyan">skipif</span><span class="fg-brightblack">(condition, *, reason)</span>
   Skip a task and all its dependent tasks if a condition is met.
 
 <span class="fg-cyan">task</span>
-  Mark a function as a task regardless of its name. Or mark tasks which are
-  repeated in a loop. See this tutorial for more information:
-  https://bit.ly/3DWrXS3.
+  Mark a function as a task. Also marks tasks which are repeated in a loop.
+  Applied automatically by &#x27;@task&#x27;; use &#x27;from pytask import task&#x27; instead of
+  &#x27;@pytask.mark.task&#x27;. See https://bit.ly/3DWrXS3 for more information.
 
 <span class="fg-cyan">try_first</span>
   Try to execute a task as early as possible.

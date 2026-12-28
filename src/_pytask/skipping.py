@@ -52,7 +52,7 @@ def _skipif_reason(marks: list[Any]) -> str | None:
 def pytask_parse_config(config: dict[str, Any]) -> None:
     """Parse the configuration."""
     markers = {
-        "skip": "Skip a task and all its dependent tasks.",
+        "skip": "Skip a task and all its dependent tasks, optionally with a reason.",
         "skipif": "Skip a task and all its dependent tasks if a condition is met.",
     }
     config["markers"] = {**config["markers"], **markers}

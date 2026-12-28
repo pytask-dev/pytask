@@ -25,8 +25,9 @@ The following list covers all steps of a release cycle.
 - Once all additions to a release are merged, prepare `docs/source/changes.md` listing
     all changes that made it into the release.
 
-- Update the version numbers in the animations if you create a new major or minor
-    release.
+- Regenerate the terminal recordings and README GIF if terminal output changes with
+    `just terminal-recordings`. The command requires Linux or macOS with a
+    pseudo-terminal.
 
 - Go to the main branch and set a new tag with `git tag vx.x.x -m "vx.x.x"`. Then, push
     the tag to the repository.

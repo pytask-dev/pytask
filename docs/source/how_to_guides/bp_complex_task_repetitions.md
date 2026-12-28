@@ -116,6 +116,6 @@ pytask -k logit
 Some repeated tasks are costly to run - costly in terms of computing power, memory, or
 runtime. If you change a task module, you might accidentally trigger all other tasks in
 the module to be rerun. Use the
-[`@pytask.mark.persist`](../reference_guides/api/marks.md#pytaskmarkpersist) decorator,
+[`@mark.persist`](../reference_guides/api/marks.md#pytaskmarkpersist) decorator,
 which is explained in more detail in this
 [tutorial](../tutorials/making_tasks_persist.md).
