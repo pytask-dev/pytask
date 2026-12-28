@@ -3,6 +3,7 @@ from __future__ import annotations
 import os
 import pdb  # noqa: T100
 import re
+import subprocess
 import sys
 import textwrap
 from contextlib import ExitStack as does_not_raise  # noqa: N813
@@ -644,3 +645,32 @@ def test_trace_restores_function_on_error(monkeypatch):
         msg = "stop"
         raise ValueError(msg)
     assert task.function is print
+
+
+def test_async_trace_stops_on_first_task_line(tmp_path):
+    (tmp_path / "pyproject.toml").write_text(
+        "[tool.pytask.ini_options.experimental]\nexecution-engine = true"
+    )
+    (tmp_path / "task_trace.py").write_text(
+        "import asyncio\n"
+        "async def task_example():\n"
+        "    value = 42\n"
+        "    await asyncio.sleep(0)\n"
+        "    print('captured after continue')\n"
+    )
+    result = subprocess.run(
+        ("pytask", "--trace"),
+        cwd=tmp_path,
+        check=False,
+        input="next\np value\ncontinue\n",
+        text=True,
+        capture_output=True,
+        env={**os.environ, "PYTHONUTF8": "1", "PYTHON_COLORS": "0"},
+        encoding="utf-8",
+        timeout=30,
+    )
+    output = _escape_ansi(result.stdout)
+    assert result.returncode == 0, output + result.stderr
+    assert "value = 42" in output.split("(Pdb)", 1)[0], output
+    assert "(Pdb) 42" in output
+    assert "captured after continue" not in output

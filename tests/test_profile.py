@@ -116,3 +116,17 @@ def test_group_profile_by_module(tmp_path, runner, monkeypatch):
     assert "task_a" in result.output
     assert "task_b" in result.output
     assert "tasks profiled" not in result.output
+
+
+def test_experimental_profile_exports_worker_and_elapsed_time(tmp_path, runner):
+    (tmp_path / "pyproject.toml").write_text(
+        "[tool.pytask.ini_options.experimental]\nexecution-engine = true"
+    )
+    (tmp_path / "task_example.py").write_text("def task_example(): pass")
+    result = runner.invoke(cli, [str(tmp_path)])
+    assert result.exit_code == ExitCode.OK, result.output
+    result = runner.invoke(cli, ["profile", str(tmp_path), "--export", "json"])
+    assert result.exit_code == ExitCode.OK, result.output
+    profile = json.loads((tmp_path / "profile.json").read_text())
+    (row,) = profile.values()
+    assert row["Elapsed (in s)"] >= row["Duration (in s)"] >= 0

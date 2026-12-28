@@ -10,13 +10,15 @@ from contextlib import ExitStack
 from typing import TYPE_CHECKING
 
 from _pytask.execute import decide_task
+from _pytask.executors import COORDINATOR
+from _pytask.executors import SINGLE_SLOT
 from _pytask.executors import SequentialExecutor
 from _pytask.explain import TaskExplanation
 from _pytask.node_protocols import PTask
+from _pytask.provisional import run_generator
 from _pytask.reports import ExecutionReport
 from _pytask.task_result import apply_task_products
 from _pytask.traceback import remove_traceback_from_exc_info
-from _pytask.typing import is_task_generator
 from _pytask.warnings_utils import catch_configured_warnings
 from _pytask.warnings_utils import context_aware_warnings
 
@@ -46,17 +48,15 @@ class ExecutionLoop:
     def run(self) -> None:
         """Fill free slots, then wait for a completion without polling workers."""
         config = self.session.config
-        if config.get("_shared_capture") and not (
-            config["dry_run"] or config["explain"]
-        ):
-            manager = config["pm"].get_plugin("capturemanager")
-            with ExitStack() as stack:
+        with ExitStack() as stack:
+            if config.get("_shared_capture") and not (
+                config["dry_run"] or config["explain"]
+            ):
+                manager = config["pm"].get_plugin("capturemanager")
                 stack.enter_context(manager.shared_execution())
                 if not config["disable_warnings"] and not context_aware_warnings():
-                    # Install once before starting workers and restore after shutdown.
                     stack.enter_context(catch_configured_warnings(config, record=False))
-                self._run()
-        else:
+            # Shutdown and reconciliation must finish before restoring shared streams.
             self._run()
 
     def _run(self) -> None:
@@ -82,6 +82,8 @@ class ExecutionLoop:
             capacities = {
                 name: executor.capacity() for name, executor in self.executors.items()
             }
+            # Generators finish inline, independently of executor availability.
+            capacities[COORDINATOR] = SINGLE_SLOT
             for signature in scheduler.get_ready(capacities):
                 task = self.session.dag.nodes[signature]
                 assert isinstance(task, PTask)
@@ -149,13 +151,13 @@ class ExecutionLoop:
         session.hook.pytask_execute_task_log_start(session=session, task=task)
         try:
             decide_task(session, task)
-            if is_task_generator(task):
-                executor = SequentialExecutor(session)
-            else:
-                executor = self.executors[task.attributes["_executor"]]
             session.hook.pytask_execute_task_setup(session=session, task=task)
             start = time.perf_counter()
-            future = executor.submit(task)
+            route = task.attributes["_executor"]
+            if route == COORDINATOR:
+                future = run_generator(session, task, SequentialExecutor(session))
+            else:
+                future = self.executors[route].submit(task)
         except BaseException:  # noqa: BLE001
             self._record(ExecutionReport.from_task_and_exception(task, sys.exc_info()))
         else:
@@ -169,17 +171,7 @@ class ExecutionLoop:
         task.attributes["elapsed"] = time.perf_counter() - start
         try:
             result = future.result()
-            if result.duration is not None:
-                task.attributes["duration"] = result.duration
-            if result.logs:
-                self.session.config["pm"].get_plugin("loggingmanager").replay(
-                    task, "call", result.logs
-                )
-            self.session.warnings.extend(result.warning_reports)
-            if result.stdout:
-                task.report_sections.append(("call", "stdout", result.stdout))
-            if result.stderr:
-                task.report_sections.append(("call", "stderr", result.stderr))
+            self._record_worker_output(task, result)
             if result.exc_info is not None:
                 report = result.failure_report(task)
             else:
@@ -191,6 +183,20 @@ class ExecutionLoop:
         except BaseException:  # noqa: BLE001
             report = ExecutionReport.from_task_and_exception(task, sys.exc_info())
         self._record(report)
+
+    def _record_worker_output(self, task: PTask, result: TaskResult) -> None:
+        """Publish diagnostics for failed and successful calls before teardown."""
+        if result.duration is not None:
+            task.attributes["duration"] = result.duration
+        if result.logs:
+            self.session.config["pm"].get_plugin("loggingmanager").replay(
+                task, "call", result.logs
+            )
+        self.session.warnings.extend(result.warning_reports)
+        if result.stdout:
+            task.report_sections.append(("call", "stdout", result.stdout))
+        if result.stderr:
+            task.report_sections.append(("call", "stderr", result.stderr))
 
     def _record(self, report: ExecutionReport) -> None:
         """Publish the processed outcome before releasing dependents."""

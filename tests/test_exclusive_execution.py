@@ -89,7 +89,8 @@ def task_generate():
     session = build(
         paths=tmp_path,
         experimental=OPT_IN,
-        default_executor="b",
+        # The generator must run even while the default route is exclusive.
+        default_executor="a",
         executors={"a": {"type": "fake"}, "b": {"type": "fake"}},
     )
     assert session.exit_code == ExitCode.OK
