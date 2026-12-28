@@ -25,6 +25,13 @@ from pytask import cli
 from pytask import hookimpl
 
 
+def test_compact_in_jupyter(monkeypatch):
+    monkeypatch.setattr(console, "is_interactive", False)
+    monkeypatch.setattr(console, "is_jupyter", True)
+    session = Session(config={"command": "build", "verbose": 1})
+    assert terminal.compact(session)
+
+
 @pytest.mark.parametrize(
     ("total", "collecting", "errors", "label"),
     [

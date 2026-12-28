@@ -60,7 +60,7 @@ class CollectionHeader:
 
 def compact(session: Session) -> bool:
     return (
-        console.is_interactive
+        (console.is_interactive or console.is_jupyter)
         and console.encoding.lower().replace("-", "") == "utf8"
         and session.config.get("command")
         in {"build", "collect", "profile", "lock", "clean", "dag", "markers"}
