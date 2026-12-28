@@ -15,6 +15,7 @@ from _pytask.click import get_command
 from _pytask.console import console
 from _pytask.dag_utils import task_and_preceding_tasks
 from _pytask.exceptions import ConfigurationError
+from _pytask.lockfile import build_portable_task_id
 from _pytask.mark.expression import Expression
 from _pytask.mark.structures import MARK_GEN
 from _pytask.mark.structures import Mark
@@ -28,6 +29,7 @@ from _pytask.shared import parse_markers
 
 if TYPE_CHECKING:
     from collections.abc import Set as AbstractSet
+    from pathlib import Path
     from typing import NoReturn
 
     from _pytask.dag_graph import DAG
@@ -124,24 +126,14 @@ def pytask_post_parse(config: dict[str, Any]) -> None:
 
 @dataclass(slots=True)
 class KeywordMatcher:
-    """A matcher for keywords.
-
-    Given a list of names, matches any substring of one of these names. The string
-    inclusion check is case-insensitive.
-
-    Will match on the name of the task, including the names of its parents. Only matches
-    names of items which are either a `Class` or `Function`.
-
-    Additionally, matches on names in the 'extra_keyword_matches' set of any task, as
-    well as names directly assigned to test functions.
-
-    """
+    """Match substrings of stable task IDs, function attributes and marker names."""
 
     _names: AbstractSet[str]
 
     @classmethod
-    def from_task(cls, task: PTask) -> KeywordMatcher:
-        mapped_names = {task.name}
+    def from_task(cls, task: PTask, root: Path) -> KeywordMatcher:
+        # A generator can change the shortest unique display name during a build.
+        mapped_names = {build_portable_task_id(task, root)}
 
         # Add the names attached to the current function through direct assignment.
         mapped_names.update(task.function.__dict__)
@@ -177,7 +169,7 @@ def select_by_keyword(session: Session, dag: DAG) -> set[str] | None:
 
     remaining: set[str] = set()
     for task in session.tasks:
-        if keywordexpr and expression.evaluate(KeywordMatcher.from_task(task)):
+        if expression.evaluate(KeywordMatcher.from_task(task, session.config["root"])):
             remaining.update(task_and_preceding_tasks(task.signature, dag))
 
     return remaining
@@ -199,7 +191,9 @@ def select_by_after_keyword(session: Session, after: str) -> set[str]:
 
     ancestors: set[str] = set()
     for task in session.tasks:
-        if after and expression.evaluate(KeywordMatcher.from_task(task)):
+        if after and expression.evaluate(
+            KeywordMatcher.from_task(task, session.config["root"])
+        ):
             ancestors.add(task.signature)
 
     return ancestors
