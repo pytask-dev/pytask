@@ -165,10 +165,9 @@ markdown_extensions:
       permalink: true
 
 extra_css:
-  - _static/css/termynal.css
-  - _static/css/termynal_custom.css
   - _static/css/custom.css
+  - _static/css/replay.css
 
 extra_javascript:
-  - _static/js/termynal.js
   - _static/js/custom.js
+  - _static/js/replay.js

@@ -1,0 +1,32 @@
+<div class="pytask-replay" style="--rows: 29">
+<pre class="transcript">$ pytask markers
+┏━━━━━━━━━━━━━━━━━━━━━━━━━━━━┳━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓
+┃ Marker                     ┃ Description                                     ┃
+┡━━━━━━━━━━━━━━━━━━━━━━━━━━━━╇━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┩
+│ pytask.mark.filterwarnings │ Add a filter for a warning to a task.           │
+│                            │                                                 │
+│ pytask.mark.persist        │ Prevent execution of a task if all products     │
+│                            │ exist and even if something has changed         │
+│                            │ (dependencies, source file, products). This     │
+│                            │ decorator might be useful for expensive tasks   │
+│                            │ where only the formatting of the file has       │
+│                            │ changed. The state of the files which have      │
+│                            │ changed will also be remembered and another run │
+│                            │ will skip the task with success.                │
+│                            │                                                 │
+│ pytask.mark.skip           │ Skip a task and all its dependent tasks.        │
+│                            │                                                 │
+│ pytask.mark.skipif         │ Skip a task and all its dependent tasks if a    │
+│                            │ condition is met.                               │
+│                            │                                                 │
+│ pytask.mark.task           │ Mark a function as a task regardless of its     │
+│                            │ name. Or mark tasks which are repeated in a     │
+│                            │ loop. See this tutorial for more information:   │
+│                            │ https://bit.ly/3DWrXS3.                         │
+│                            │                                                 │
+│ pytask.mark.try_first      │ Try to execute a task a early as possible.      │
+│                            │                                                 │
+│ pytask.mark.try_last       │ Try to execute a task a late as possible.       │
+└────────────────────────────┴─────────────────────────────────────────────────┘</pre>
+<template data-timeline="[[50,1,[[0,0,2]]],[50,1,[[0,0,3]]],[50,1,[[0,0,4]]],[50,1,[[0,0,5]]],[50,1,[[0,0,6]]],[50,1,[[0,0,7]]],[50,1,[[0,0,8]]],[50,1,[[0,0,9]]],[50,1,[[0,0,10]]],[50,1,[[0,0,11]]],[50,1,[[0,0,12]]],[50,1,[[0,0,13]]],[50,1,[[0,0,14]]],[50,1,[[0,0,15]]],[500,1,[[0,0]]]]"><pre>$ pytask markers</pre></template>
+</div>

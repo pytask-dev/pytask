@@ -13,11 +13,11 @@ become the new recorded state.
 
 Preview the changes without writing them with `--dry-run`:
 
---8<-- "docs/source/_static/md/lock-accept-dry-run.md"
+--8<-- "docs/source/_static/md/lock-accept-dry-run.html"
 
 Then accept the planned changes interactively:
 
---8<-- "docs/source/_static/md/lock-accept-interactive.md"
+--8<-- "docs/source/_static/md/lock-accept-interactive.html"
 
 Add `--yes` to apply all planned changes without prompting:
 
@@ -104,7 +104,7 @@ $ pytask lock clean --dry-run
 
 Then remove stale entries interactively:
 
---8<-- "docs/source/_static/md/lock-clean.md"
+--8<-- "docs/source/_static/md/lock-clean.html"
 
 Add `--yes` to remove all stale entries without prompting:
 

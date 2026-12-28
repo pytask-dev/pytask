@@ -28,6 +28,10 @@ zizmor:
 # Run all checks (format, lint, typing, test)
 check: lint typing test
 
+# Regenerate tutorial recordings on Linux or macOS with a pseudo-terminal.
+terminal-recordings parallel="pytask-parallel":
+    uv run --isolated --no-project --with . --with pexpect --with pyte==0.8.2 --with "pandas>=3" --with matplotlib --with pillow --with "{{parallel}}" python scripts/generate_terminal_recordings.py
+
 # Build documentation
 docs *FLAGS:
     uv run python scripts/generate_cli_reference.py

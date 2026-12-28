@@ -17,7 +17,7 @@ $ pytask -h | --help
 
 pytask has multiple commands listed on the main help page.
 
---8<-- "docs/source/_static/md/help-page.md"
+--8<-- "docs/source/_static/md/help-page.html"
 
 The `build` command is the default command, meaning the following two calls are
 identical.
@@ -87,7 +87,7 @@ and [`--max-failures`](../reference_guides/commands.md#pytask-build--max-failure
 Do a dry run with [`--dry-run`](../reference_guides/commands.md#pytask-build--dry-run)
 to see which tasks will be executed without executing them.
 
---8<-- "docs/source/_static/md/dry-run.md"
+--8<-- "docs/source/_static/md/dry-run.html"
 
 ### Explaining why tasks are executed
 
@@ -96,7 +96,7 @@ understand why tasks need to be executed. This shows what changed (source files,
 dependencies, products, previous tasks) and helps you understand pytask's execution
 decisions.
 
---8<-- "docs/source/_static/md/explain.md"
+--8<-- "docs/source/_static/md/explain.html"
 
 The explanation output respects the
 [`--verbose`](../reference_guides/commands.md#pytask-build--verbose) flag:
