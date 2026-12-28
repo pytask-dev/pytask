@@ -1,0 +1,579 @@
+"""Typed configuration schema and resolution for pytask."""
+
+from __future__ import annotations
+
+import enum
+import tomllib
+from collections.abc import Callable
+from collections.abc import Mapping
+from dataclasses import dataclass
+from dataclasses import field
+from difflib import get_close_matches
+from pathlib import Path
+from typing import TYPE_CHECKING
+from typing import Any
+
+import click
+
+from _pytask.exceptions import ConfigurationError
+from _pytask.shared import to_list
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable
+
+
+__all__ = [
+    "ConfigSchema",
+    "ConfigValue",
+    "OptionSpec",
+    "Origin",
+    "is_unset",
+]
+
+UNSET: Any = object()
+
+
+def is_unset(value: Any) -> bool:
+    """Return whether a value is Click's or pytask's unset sentinel."""
+    if value is UNSET or value is None:
+        return value is UNSET
+    return (
+        isinstance(value, enum.Enum)
+        and getattr(value, "name", None) == "UNSET"
+        and value.__class__.__name__ == "Sentinel"
+        and value.__class__.__module__ == "click._utils"
+    )
+
+
+@dataclass(frozen=True)
+class Origin:
+    """Where a configuration value came from."""
+
+    layer: str
+    ref: str
+    detail: str | None = None
+
+    def __str__(self) -> str:
+        return f"{self.layer}:{self.ref}"
+
+
+@dataclass
+class ConfigValue:
+    """A resolved value and its provenance."""
+
+    key: str
+    value: Any
+    origin: Origin
+    shadowed: list[Origin] = field(default_factory=list)
+
+    def as_dict(self, *, redact: bool = False) -> dict[str, Any]:
+        value = "<redacted>" if redact else self.value
+        return {"value": value, "origin": str(self.origin)}
+
+
+@dataclass
+class OptionSpec:
+    """Description of a single configuration option."""
+
+    key: str
+    default: Any
+    converter: Callable[[Any, str], Any] | None = None
+    help: str = ""
+    type_name: str = "value"
+    commands: tuple[str, ...] | None = None
+    cli_option: str | None = None
+    aliases: tuple[str, ...] = ()
+    merge: str = "replace"
+    secret: bool = False
+    plugin: str | None = None
+    path_base: bool = False
+    source: str = "core"
+    deprecated: str | None = None
+    alias_deprecation: bool = True
+
+    def convert(
+        self,
+        value: Any,
+        *,
+        layer: str,
+        base_dir: Path | None,  # noqa: ARG002
+    ) -> Any:
+        if self.converter is not None:
+            try:
+                return self.converter(value, layer)
+            except ConfigurationError:
+                raise
+            except Exception as e:  # noqa: BLE001
+                msg = f"{e} (configuration key: {self.key})"
+                raise ConfigurationError(msg) from None
+        return value
+
+
+class ConfigSchema:
+    """Registry of all configuration options known to pytask and its plugins."""
+
+    def __init__(self) -> None:
+        self._specs: dict[str, OptionSpec] = {}
+        self._aliases: dict[str, tuple[str, str | None]] = {}
+        self._cli_owned: dict[str, str] = {}
+
+    def add_option(  # noqa: PLR0913
+        self,
+        key: str,
+        *,
+        default: Any = None,
+        type: Any = None,  # noqa: A002
+        converter: Callable[[Any, str], Any] | None = None,
+        help: str = "",  # noqa: A002
+        commands: Iterable[str] | None = None,
+        cli_option: str | None = None,
+        cli: Iterable[str] | None = None,  # noqa: ARG002
+        aliases: Iterable[str] = (),
+        merge: str = "replace",
+        secret: bool = False,
+        plugin: str | None = None,
+        path_base: bool = False,
+        deprecated: str | None = None,
+        alias_deprecation: bool = True,
+    ) -> OptionSpec:
+        """Register an option."""
+        if key in self._specs or key in self._aliases:
+            if key in self._specs:
+                existing = self._specs[key]
+                owner = existing.plugin or "core"
+                detail = f"by {owner!r}"
+            else:
+                detail = f"as alias of {self._aliases[key][0]!r}"
+            msg = f"Configuration option {key!r} is already registered {detail}."
+            raise ValueError(msg)
+
+        if converter is None:
+            converter = _make_converter(type, is_multiple=False)
+
+        alias_tuple = tuple(aliases)
+        for alias in alias_tuple:
+            if alias in self._specs or alias in self._aliases:
+                msg = (
+                    f"Configuration alias {alias!r} for {key!r} is already registered."
+                )
+                raise ValueError(msg)
+
+        spec = OptionSpec(
+            key=key,
+            default=default,
+            converter=converter,
+            help=help or "",
+            type_name=_describe_type(type),
+            commands=tuple(commands) if commands is not None else None,
+            cli_option=cli_option,
+            aliases=alias_tuple,
+            merge=merge,
+            secret=secret,
+            plugin=plugin,
+            path_base=path_base,
+            source="plugin" if plugin else "core",
+            deprecated=deprecated,
+            alias_deprecation=alias_deprecation,
+        )
+        self._specs[key] = spec
+        if cli_option is not None:
+            if cli_option in self._cli_owned:
+                msg = (
+                    f"CLI option {cli_option!r} is already claimed by "
+                    f"{self._cli_owned[cli_option]!r}."
+                )
+                raise ValueError(msg)
+            self._cli_owned[cli_option] = key
+        for alias in alias_tuple:
+            self._aliases[alias] = (key, spec.deprecated)
+        return spec
+
+    def add_click_option(  # noqa: C901, PLR0911, PLR0912
+        self, param: click.Parameter, command: str
+    ) -> OptionSpec | None:
+        """Register or merge an option derived from Click."""
+        if param.name is None or param.name in {"config", "help", "version"}:
+            return None
+        if getattr(param, "hidden", False):
+            return None
+        if not getattr(param, "expose_value", True):
+            return None
+        if getattr(param, "name", None) == "override":
+            return None
+        if getattr(param, "name", None) in {"strict_config", "no_config"}:
+            return None
+
+        if param.name in self._cli_owned:
+            spec = self._specs[self._cli_owned[param.name]]
+            if spec.commands is None:
+                spec.commands = (command,)
+            elif "*" not in spec.commands and command not in spec.commands:
+                spec.commands = (*spec.commands, command)
+            return spec
+
+        if param.name in self._aliases:
+            canonical = self._aliases[param.name][0]
+            spec = self._specs[canonical]
+            if spec.cli_option is None:
+                spec.cli_option = param.name
+            if spec.commands is None:
+                spec.commands = (command,)
+            elif "*" not in spec.commands and command not in spec.commands:
+                spec.commands = (*spec.commands, command)
+            self._cli_owned[param.name] = canonical
+            return spec
+
+        multiple = bool(getattr(param, "multiple", False))
+        default = _normalize_click_default(param.default, multiple=multiple)
+        if param.name == "paths":
+            default = ()
+
+        if param.name in self._specs:
+            # Already declared by core; add scope and CLI binding.
+            spec = self._specs[param.name]
+            spec.cli_option = param.name
+            if spec.commands is None:
+                spec.commands = (command,)
+            elif "*" not in spec.commands and command not in spec.commands:
+                spec.commands = (*spec.commands, command)
+            self._cli_owned[param.name] = spec.key
+            return spec
+
+        converter = _click_converter(param, multiple=multiple)
+        spec = OptionSpec(
+            key=param.name,
+            default=default,
+            converter=converter,
+            help=getattr(param, "help", "") or "",
+            type_name=_describe_click_type(param),
+            commands=(command,),
+            cli_option=param.name,
+            source="click",
+            path_base=isinstance(getattr(param, "type", None), click.Path),
+        )
+        self._specs[param.name] = spec
+        self._cli_owned[param.name] = param.name
+        return spec
+
+    def get(self, key: str) -> OptionSpec | None:
+        """Get an option spec by canonical key or alias."""
+        if key in self._specs:
+            return self._specs[key]
+        if key in self._aliases:
+            return self._specs[self._aliases[key][0]]
+        return None
+
+    def resolve_alias(self, key: str) -> tuple[str, bool, str | None]:
+        """Return canonical key, whether alias was used, and deprecation message."""
+        if key in self._aliases:
+            canonical, message = self._aliases[key]
+            return canonical, True, message
+        return key, False, None
+
+    def specs(self) -> list[OptionSpec]:
+        """Return all specs sorted by key."""
+        return [self._specs[key] for key in sorted(self._specs)]
+
+    def keys(self) -> list[str]:
+        """Return canonical keys."""
+        return sorted(self._specs)
+
+    def __iter__(self) -> Any:
+        """Iterate over canonical keys."""
+        return iter(self.keys())
+
+    def aliases(self) -> dict[str, str]:
+        """Return alias to canonical key mapping."""
+        return {alias: value[0] for alias, value in self._aliases.items()}
+
+    def relevant_for_command(self, key: str, command: str) -> bool:
+        """Whether a key applies to the active command."""
+        spec = self.get(key)
+        if spec is None:
+            return True
+        return spec.commands is None or "*" in spec.commands or command in spec.commands
+
+    def nearest(self, key: str) -> str | None:
+        """Return a near-match suggestion for an unknown key."""
+        matches = get_close_matches(
+            key, self.keys() + list(self._aliases), n=1, cutoff=0.6
+        )
+        return matches[0] if matches else None
+
+    def as_dict(self, *, include_aliases: bool = True) -> dict[str, Any]:
+        """Serialize registry metadata."""
+        result: dict[str, Any] = {}
+        for spec in self.specs():
+            entry = {
+                "key": spec.key,
+                "type": spec.type_name,
+                "default": _jsonable(spec.default),
+                "help": spec.help,
+                "commands": list(spec.commands) if spec.commands else None,
+                "cli_option": spec.cli_option,
+                "aliases": list(spec.aliases) if include_aliases else [],
+                "merge": spec.merge,
+                "secret": spec.secret,
+                "plugin": spec.plugin,
+                "deprecated": spec.deprecated,
+            }
+            result[spec.key] = entry
+        return result
+
+
+def _jsonable(value: Any) -> Any:
+    if isinstance(value, enum.Enum):
+        return value.value
+    if isinstance(value, Path):
+        return str(value)
+    if isinstance(value, (list, tuple)):
+        return [_jsonable(v) for v in value]
+    if isinstance(value, dict):
+        return {str(k): _jsonable(v) for k, v in value.items()}
+    if isinstance(value, (str, int, float, bool)) or value is None:
+        return value
+    return repr(value)
+
+
+def _normalize_click_default(value: Any, *, multiple: bool) -> Any:
+    if is_unset(value):
+        return () if multiple else None
+    if multiple and value is None:
+        return ()
+    return value
+
+
+def _describe_click_type(param: click.Parameter) -> str:
+    if bool(getattr(param, "is_flag", False)):
+        return "bool"
+    param_type = getattr(param, "type", None)
+    return getattr(param_type, "name", type(param_type).__name__)
+
+
+def _describe_type(type_: Any) -> str:
+    if type_ is None:
+        return "value"
+    if isinstance(type_, (list, tuple)):
+        return " | ".join(str(getattr(t, "__name__", str(t))) for t in type_)
+    return str(getattr(type_, "__name__", str(type_)))
+
+
+def _click_converter(  # noqa: C901
+    param: click.Parameter, *, multiple: bool
+) -> Callable[[Any, str], Any]:
+    param_type = getattr(param, "type", None)
+    is_bool_flag = bool(getattr(param, "is_flag", False))
+
+    def convert(value: Any, layer: str) -> Any:
+        if multiple:
+            value = to_list(value)
+            if layer == "file" and isinstance(value, str):
+                value = [value]
+            return [convert_one(v, layer) for v in value]
+        return convert_one(value, layer)
+
+    def convert_one(value: Any, layer: str) -> Any:
+        if layer == "cli" and not isinstance(value, str):
+            return value
+        if is_bool_flag and isinstance(value, str):
+            lowered = value.strip().lower()
+            if lowered in {"1", "true", "yes", "on"}:
+                return True
+            if lowered in {"0", "false", "no", "off"}:
+                return False
+            msg = f"Expected a boolean, got {value!r}."
+            raise ValueError(msg)
+        if getattr(param, "name", None) == "paths":
+            return value
+        if param_type is None:
+            return value
+        try:
+            return param_type.convert(value, param, None)
+        except click.BadParameter as e:
+            enum_type = getattr(param_type, "enum_type", None)
+            if enum_type is not None:
+                values = [member.value for member in enum_type]
+                msg = (
+                    f"Value {value!r} is not a valid {enum_type!r}. "
+                    f"Valid values are {values}."
+                )
+                raise ValueError(msg) from None
+            raise ValueError(e.format_message()) from None
+        except Exception as e:  # noqa: BLE001
+            msg = str(e) or f"Invalid value {value!r}."
+            raise ValueError(msg) from None
+
+    return convert
+
+
+def _parse_bool(value: Any) -> bool:
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, str):
+        lowered = value.strip().lower()
+        if lowered in {"1", "true", "yes", "on"}:
+            return True
+        if lowered in {"0", "false", "no", "off"}:
+            return False
+    msg = f"Expected a boolean, got {value!r}."
+    raise ValueError(msg)
+
+
+def _parse_enum(enum_type: type[enum.Enum]) -> Callable[[Any, str], Any]:
+    def convert(value: Any, _layer: str) -> Any:
+        if isinstance(value, enum_type):
+            return value
+        try:
+            return enum_type(value)
+        except ValueError:
+            choices = ", ".join(repr(e.value) for e in enum_type)
+            msg = f"Invalid value {value!r}. Choose one of: {choices}."
+            raise ValueError(msg) from None
+
+    return convert
+
+
+def _make_converter(  # noqa: C901, PLR0911, PLR0912
+    type_: Any,
+    *,
+    is_multiple: bool = False,  # noqa: ARG001
+) -> Callable[[Any, str], Any] | None:
+    if type_ is None:
+        return None
+    if isinstance(type_, tuple):
+        # Tuple of types or literal choices.
+        if all(isinstance(t, type) for t in type_):
+            choices = tuple(type_)
+
+            def convert_choice(value: Any, _layer: str) -> Any:
+                converted: Any = value
+                for choice_type in choices:
+                    try:
+                        converted = choice_type(value)
+                    except Exception:  # noqa: BLE001, S112
+                        continue
+                    return converted
+                msg = f"Expected one of {choices!r}, got {value!r}."
+                raise ValueError(msg)
+
+            return convert_choice
+        # Tuple of allowed values.
+        allowed = type_
+
+        def convert_allowed(value: Any, _layer: str) -> Any:
+            if value not in allowed:
+                msg = f"Invalid value {value!r}. Choose one of: {list(allowed)!r}."
+                raise ValueError(msg)
+            return value
+
+        return convert_allowed
+    if isinstance(type_, type) and issubclass(type_, enum.Enum):
+        return _parse_enum(type_)
+    if type_ is bool:
+        return lambda value, _layer: _parse_bool(value)
+    if type_ is Path:
+        return lambda value, _layer: Path(value)
+    if type_ is int:
+        return lambda value, _layer: int(value)
+    if type_ is float:
+        return lambda value, _layer: float(value)
+    if type_ is str:
+        return lambda value, _layer: str(value)
+
+    def convert_mapping(value: Any, _layer: str) -> Any:
+        if not isinstance(value, Mapping):
+            msg = f"Expected a table, got {value!r}."
+            raise TypeError(msg)
+        return value
+
+    def convert_sequence(value: Any, _layer: str) -> Any:
+        if not isinstance(value, (list, tuple)):
+            msg = f"Expected a list, got {value!r}."
+            raise TypeError(msg)
+        return list(value)
+
+    if type_ is dict:
+        return convert_mapping
+    if type_ is list:
+        return convert_sequence
+    if callable(type_) and hasattr(type_, "convert"):
+        return lambda value, _layer: type_.convert(value, None, None)
+    if callable(type_):
+        return lambda value, _layer: type_(value)
+    return None
+
+
+def read_config_file(
+    path: Path,
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Read pytask configuration from a TOML file.
+
+    Returns a tuple of (config values, metadata). Supports both the new
+    ``[tool.pytask]`` table and the legacy ``[tool.pytask.ini_options]`` table.
+    """
+    try:
+        data = tomllib.loads(path.read_text(encoding="utf-8"))
+    except tomllib.TOMLDecodeError as e:
+        msg = f"Could not parse configuration file {path}: {e}"
+        raise ConfigurationError(msg) from None
+    except OSError as e:
+        msg = f"Could not read configuration file {path}: {e}"
+        raise ConfigurationError(msg) from None
+
+    tool = data.get("tool", {})
+    pytask_table = tool.get("pytask") if isinstance(tool, dict) else None
+    if not isinstance(pytask_table, dict):
+        pytask_table = None
+
+    has_new_table = isinstance(pytask_table, dict) and any(
+        key != "ini_options" for key in pytask_table
+    )
+    has_legacy_table = isinstance(pytask_table, dict) and "ini_options" in pytask_table
+    legacy = pytask_table.get("ini_options") if has_legacy_table else None
+    new: dict[str, Any] = {}
+    if isinstance(pytask_table, dict):
+        new = {k: v for k, v in pytask_table.items() if k != "ini_options"}
+
+    if has_new_table and has_legacy_table:
+        msg = (
+            f"{path} defines both [tool.pytask] and [tool.pytask.ini_options]. "
+            "Keep one table or run 'pytask config migrate'."
+        )
+        raise ConfigurationError(msg)
+
+    if has_new_table:
+        return new, {"table": "tool.pytask", "legacy": False}
+
+    if has_legacy_table and isinstance(legacy, dict):
+        return legacy, {"table": "tool.pytask.ini_options", "legacy": True}
+
+    if isinstance(pytask_table, dict):
+        return {}, {"table": "tool.pytask", "legacy": False}
+
+    return {}, {"table": None, "legacy": False}
+
+
+def parse_override_value(spec: OptionSpec, raw: str) -> Any:
+    """Parse a ``-O`` override value according to the option spec."""
+    text = raw.strip()
+    parsed: Any = None
+    try:
+        parsed = tomllib.loads(f"value = {text}")["value"]
+    except tomllib.TOMLDecodeError:
+        parsed = UNSET
+
+    if parsed is not UNSET:
+        # For string-like targets a bare word is also allowed.
+        return parsed
+
+    if spec.type_name in {"bool", "boolean"}:
+        msg = f"{spec.key}: expected a TOML boolean (true/false), got {raw!r}."
+        raise ConfigurationError(msg)
+
+    # Bare string fallback for string/path/enum/choice targets.
+    if (
+        spec.type_name in {"text", "string", "str", "path"}
+        or "choice" in spec.type_name
+    ):
+        return text
+    return text

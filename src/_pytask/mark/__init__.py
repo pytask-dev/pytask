@@ -71,7 +71,8 @@ def markers(**raw_config: Any) -> NoReturn:
 
         console.print(table)
 
-    session.hook.pytask_unconfigure(session=session)
+    if hasattr(session.hook, "pytask_unconfigure"):
+        session.hook.pytask_unconfigure(session=session)
     sys.exit(session.exit_code)
 
 

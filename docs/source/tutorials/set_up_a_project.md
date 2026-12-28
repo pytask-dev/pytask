@@ -94,7 +94,7 @@ to manage dependencies and project metadata.
     requires = ["uv_build"] # (1)!
     build-backend = "uv_build"
 
-    [tool.pytask.ini_options]
+    [tool.pytask]
     paths = ["src/my_project"] # (2)!
     ```
 
@@ -121,16 +121,15 @@ to manage dependencies and project metadata.
     pytask = "*"
     python = ">=3.11"
 
-    [tool.pytask.ini_options]
+    [tool.pytask]
     paths = ["src/my_project"] # (2)!
     ```
 
     1. `conda-forge` is the default package source for the pixi environment.
     1. `paths` tells pytask where to collect task modules.
 
-The `[tool.pytask.ini_options]` section tells pytask to look for tasks in
-`src/my_project`. You will learn more about configuration in the
-[configuration tutorial](configuration.md).
+The `[tool.pytask]` section tells pytask to look for tasks in `src/my_project`. You will
+learn more about configuration in the [configuration tutorial](configuration.md).
 
 ## The `pytask.lock` file
 

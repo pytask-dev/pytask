@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import textwrap
-from pathlib import Path
 
 import pytest
 
@@ -86,7 +85,14 @@ def test_paths_are_relative_to_configuration_file_cli(tmp_path, runner):
     tmp_path.joinpath("tasks", "task_example.py").write_text(source)
 
     with enter_directory(tmp_path):
-        result = runner.invoke(cli, ["src"])
+        result = runner.invoke(
+            cli,
+            [
+                "build",
+                "--config",
+                tmp_path.joinpath("src", "pyproject.toml").as_posix(),
+            ],
+        )
     assert result.exit_code == ExitCode.OK
     assert "1  Succeeded" in result.output
 
@@ -104,7 +110,7 @@ def test_paths_are_relative_to_configuration_file(tmp_path):
     tmp_path.joinpath("tasks", "task_example.py").write_text(source)
 
     with enter_directory(tmp_path):
-        session = build(paths=[Path("src")])
+        session = build(config=tmp_path.joinpath("src", "pyproject.toml"))
 
     assert session.exit_code == ExitCode.OK
     assert len(session.tasks) == 1

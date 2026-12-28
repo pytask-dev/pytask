@@ -16,7 +16,9 @@ from _pytask.click import ColoredCommand
 from _pytask.click import EnumChoice
 from _pytask.compat import check_for_optional_program
 from _pytask.compat import import_optional_dependency
-from _pytask.config_utils import normalize_programmatic_config
+from _pytask.config_runtime import prepare_programmatic_invocation
+from _pytask.config_runtime import reset_active_invocation
+from _pytask.config_runtime import set_active_invocation
 from _pytask.console import console
 from _pytask.dag import create_dag
 from _pytask.exceptions import CollectionError
@@ -121,7 +123,8 @@ def dag(**raw_config: Any) -> int:
             console.print(Traceback(sys.exc_info()))
             console.rule(style="failed")
 
-    session.hook.pytask_unconfigure(session=session)
+    if hasattr(session.hook, "pytask_unconfigure"):
+        session.hook.pytask_unconfigure(session=session)
     sys.exit(session.exit_code)
 
 
@@ -147,16 +150,15 @@ def build_dag(raw_config: dict[str, Any]) -> nx.DiGraph:
         pm = get_plugin_manager()
         storage.store(pm)
 
+        token = None
         if "command" not in raw_config:
-            from _pytask.cli import DEFAULTS_FROM_CLI  # noqa: PLC0415
-
-            raw_config = normalize_programmatic_config(
-                raw_config,
-                command="dag",
-                defaults_from_cli=cast("dict[str, Any]", DEFAULTS_FROM_CLI),
-            )
-
-        config = pm.hook.pytask_configure(pm=pm, raw_config=raw_config)
+            invocation = prepare_programmatic_invocation(raw_config, command="dag")
+            token = set_active_invocation(invocation)
+        try:
+            config = pm.hook.pytask_configure(pm=pm, raw_config=raw_config)
+        finally:
+            if token is not None:
+                reset_active_invocation(token)
 
         session = Session.from_config(config)
 
@@ -176,7 +178,8 @@ def build_dag(raw_config: dict[str, Any]) -> nx.DiGraph:
         )
         session.hook.pytask_collect(session=session)
         session.dag = create_dag(session=session)
-        session.hook.pytask_unconfigure(session=session)
+        if hasattr(session.hook, "pytask_unconfigure"):
+            session.hook.pytask_unconfigure(session=session)
         return _to_visualization_graph(session)
 
 

@@ -1,0 +1,263 @@
+"""Build the configuration schema for pytask and its plugins."""
+
+from __future__ import annotations
+
+import weakref
+from pathlib import Path
+from typing import TYPE_CHECKING
+from typing import Any
+
+import click
+
+from _pytask.config_schema import ConfigSchema
+from _pytask.shared import parse_markers
+from _pytask.shared import parse_paths
+from _pytask.shared import to_list
+from _pytask.warnings_utils import parse_filterwarnings
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
+
+    from pluggy import PluginManager
+
+
+__all__ = ["build_schema", "get_cli", "iter_click_commands", "set_cli"]
+
+
+_CLI_ROOT: click.Group | None = None
+_SCHEMAS: weakref.WeakKeyDictionary[Any, ConfigSchema] = weakref.WeakKeyDictionary()
+
+
+def set_cli(cli: click.Group) -> None:
+    """Remember the root Click command for schema derivation."""
+    global _CLI_ROOT  # noqa: PLW0603
+    _CLI_ROOT = cli
+
+
+def get_cli() -> click.Group:
+    """Return the root Click command, importing the CLI module if necessary."""
+    if _CLI_ROOT is not None:
+        return _CLI_ROOT
+    from _pytask import cli as cli_module  # noqa: PLC0415
+
+    return cli_module.cli
+
+
+def iter_click_commands(
+    group: click.Group,
+    *,
+    command_name: str | None = None,
+) -> Iterator[tuple[str, click.Command]]:
+    """Yield ``(command_key, command)`` for all leaf commands.
+
+    For subcommands the top-level command name (e.g. ``lock``) is used because
+    that is the value written to ``config["command"]`` today.
+    """
+    for name, command in group.commands.items():
+        if name == "config":
+            continue
+        key = command_name or name
+        if isinstance(command, click.Group):
+            yield from iter_click_commands(command, command_name=key)
+        else:
+            yield key, command
+
+
+def build_schema(pm: PluginManager) -> ConfigSchema:
+    """Build and cache the configuration schema for a plugin manager."""
+    if pm in _SCHEMAS:
+        return _SCHEMAS[pm]
+
+    schema = ConfigSchema()
+    _register_core_specs(schema)
+
+    try:
+        pm.hook.pytask_config_schema(schema=schema)
+    except Exception as e:
+        msg = f"Error while collecting config schema: {e}"
+        from _pytask.exceptions import ConfigurationError  # noqa: PLC0415
+
+        raise ConfigurationError(msg) from e
+
+    cli = get_cli()
+    for command_key, command in iter_click_commands(cli):
+        for param in command.params:
+            schema.add_click_option(param, command_key)
+
+    _SCHEMAS[pm] = schema
+    return schema
+
+
+def invalidate_schema(pm: PluginManager | None = None) -> None:
+    """Invalidate cached schema, for example after loading hook modules."""
+    if pm is None:
+        _SCHEMAS.clear()
+    else:
+        _SCHEMAS.pop(pm, None)
+
+
+def _parse_bool_loose(value: Any, _layer: str) -> bool:
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, str):
+        lowered = value.strip().lower()
+        if lowered in {"1", "true", "yes", "on"}:
+            return True
+        if lowered in {"0", "false", "no", "off"}:
+            return False
+    msg = f"Expected a boolean, got {value!r}."
+    raise ValueError(msg)
+
+
+def _parse_markers(value: Any, _layer: str) -> dict[str, str]:
+    return parse_markers(value)
+
+
+def _parse_task_files(value: Any, _layer: str) -> list[str]:
+    if not isinstance(value, (list, tuple)):
+        msg = "'task_files' must be a list of patterns."
+        raise TypeError(msg)
+    values = list(value)
+    if not all(isinstance(p, str) for p in values):
+        msg = "'task_files' must be a list of patterns."
+        raise TypeError(msg)
+    return values
+
+
+def _path_list(value: Any, _layer: str) -> list[Path]:
+    if isinstance(value, (str, Path)):
+        value = [value]
+    if not isinstance(value, (list, tuple)):
+        msg = f"paths must be Path or list, got {type(value)}"
+        raise TypeError(msg)
+    return parse_paths([Path(p) for p in value])
+
+
+def _register_core_specs(schema: ConfigSchema) -> None:
+    schema.add_option(
+        "markers",
+        default={},
+        converter=_parse_markers,
+        type=dict,
+        help="Markers and their descriptions.",
+        commands=("*",),
+    )
+    schema.add_option(
+        "task_files",
+        default=["task_*.py"],
+        converter=_parse_task_files,
+        type=list,
+        help="Patterns for task files.",
+        commands=("*",),
+    )
+    schema.add_option(
+        "filterwarnings",
+        default=[],
+        converter=lambda value, _layer: parse_filterwarnings(value),
+        type=list,
+        help="Warning filters.",
+        commands=("*",),
+    )
+    schema.add_option(
+        "check_casing_of_paths",
+        default=True,
+        converter=_parse_bool_loose,
+        type=bool,
+        help="Check file names for differing casings.",
+        commands=("*",),
+    )
+    schema.add_option(
+        "experimental",
+        default={},
+        type=dict,
+        help="Experimental features.",
+        commands=("*",),
+    )
+    schema.add_option(
+        "executors",
+        default={},
+        type=dict,
+        help="Named executor definitions for the experimental execution engine.",
+        commands=("*",),
+    )
+    schema.add_option(
+        "default_executor",
+        default=None,
+        type=str,
+        help="Default executor name.",
+        commands=("*",),
+    )
+    schema.add_option(
+        "default_async_executor",
+        default=None,
+        type=str,
+        help="Default async executor name.",
+        commands=("*",),
+    )
+    schema.add_option(
+        "exclusive_groups",
+        default={},
+        type=dict,
+        help="Exclusive group limits for the experimental execution engine.",
+        commands=("*",),
+    )
+    schema.add_option(
+        "executor",
+        default=None,
+        type=str,
+        help="Executor to use.",
+        commands=("*",),
+    )
+    schema.add_option(
+        "tasks",
+        default=(),
+        converter=lambda value, _layer: value,
+        type=object,
+        help="Tasks passed programmatically.",
+        commands=("build",),
+    )
+    schema.add_option(
+        "lockfile_path",
+        default=None,
+        type=Path,
+        path_base=True,
+        help="Path to lockfile.",
+        commands=("*",),
+    )
+
+    def _parse_pdbcls_value(value: Any, _layer: str) -> Any:
+        if value is None or isinstance(value, tuple):
+            return value
+        return str(value)
+
+    # Fix alias for the historical pdb_cls/programmatic mismatch.
+    schema.add_option(
+        "pdbcls",
+        default=None,
+        converter=_parse_pdbcls_value,
+        type=str,
+        help="Custom debugger class.",
+        commands=("build",),
+        aliases=("pdb_cls",),
+        alias_deprecation=False,
+    )
+    schema.add_option(
+        "paths",
+        default=(),
+        type=list,
+        help="Paths to collect tasks from.",
+        commands=("*",),
+        path_base=True,
+    )
+
+    def _parse_hook_modules(value: Any, _layer: str) -> list[str]:
+        return [str(item) for item in to_list(value)]
+
+    schema.add_option(
+        "hook_module",
+        default=(),
+        converter=_parse_hook_modules,
+        type=list,
+        help="Hook module paths or names.",
+        commands=("*",),
+    )

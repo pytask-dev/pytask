@@ -40,7 +40,7 @@ pytask --hook-module hooks.py
 or
 
 ```toml title="pyproject.toml"
-[tool.pytask.ini_options]
+[tool.pytask]
 hook_module = ["hooks.py"]
 ```
 
@@ -51,7 +51,7 @@ The value can also be a module name. For example, if `hooks.py` lies your projec
 package called `myproject` which is importable, then, you can also use
 
 ```toml title="pyproject.toml"
-[tool.pytask.ini_options]
+[tool.pytask]
 hook_module = ["myproject.hooks"]
 ```
 
@@ -71,6 +71,33 @@ def pytask_extend_command_line_interface(cli):
     """Add parameters to the command line interface."""
     cli.commands["build"].params.append(click.Option(["--hello"]))
 ```
+
+## Adding configuration options
+
+Plugins should register typed configuration options through the `pytask_config_schema`
+hook. Options are namespaced under `[tool.pytask.plugins.<namespace>]` and automatically
+participate in validation, `-O/--override`, `pytask config show/describe` and
+`pytask config migrate`.
+
+```py title="my_plugin.py"
+from pytask import hookimpl
+
+
+@hookimpl
+def pytask_config_schema(schema):
+    schema.add_option(
+        "plugins.my_plugin.timeout",
+        type=int,
+        default=30,
+        help="Timeout in seconds.",
+        plugin="my_plugin",
+        aliases=("timeout",),  # deprecated flat key for backward compatibility
+        commands=("build",),
+    )
+```
+
+Existing plugins that still read flat keys in `pytask_parse_config` stay compatible for
+now; see the [configuration migration guide](migrating_configuration.md#plugin-authors).
 
 ## Packaging a plugin
 

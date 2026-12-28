@@ -8,14 +8,15 @@ from contextlib import suppress
 from typing import TYPE_CHECKING
 from typing import Any
 from typing import Literal
-from typing import cast
 
 import click
 
-from _pytask.capture_utils import CaptureMethod
-from _pytask.capture_utils import ShowCapture
 from _pytask.click import ColoredCommand
-from _pytask.config_utils import normalize_programmatic_config
+from _pytask.config_runtime import prepare_programmatic_invocation
+from _pytask.config_runtime import reset_active_invocation
+from _pytask.config_runtime import set_active_invocation
+from _pytask.config_schema import UNSET
+from _pytask.config_schema import is_unset
 from _pytask.console import console
 from _pytask.dag import create_dag
 from _pytask.exceptions import CollectionError
@@ -36,6 +37,8 @@ if TYPE_CHECKING:
     from pathlib import Path
     from typing import NoReturn
 
+    from _pytask.capture_utils import CaptureMethod
+    from _pytask.capture_utils import ShowCapture
     from _pytask.node_protocols import PTask
 
 
@@ -65,49 +68,48 @@ def pytask_unconfigure(session: Session) -> None:
 
 def build(  # noqa: PLR0913
     *,
-    capture: Literal["fd", "no", "sys", "tee-sys"] | CaptureMethod = CaptureMethod.FD,
-    check_casing_of_paths: bool = True,
-    config: Path | None = None,
-    debug_pytask: bool = False,
-    disable_warnings: bool = False,
-    dry_run: bool = False,
+    capture: Literal["fd", "no", "sys", "tee-sys"] | CaptureMethod = UNSET,
+    check_casing_of_paths: bool = UNSET,
+    config: Path | None = UNSET,
+    debug_pytask: bool = UNSET,
+    disable_warnings: bool = UNSET,
+    dry_run: bool = UNSET,
     editor_url_scheme: Literal["no_link", "file", "vscode", "pycharm"]  # noqa: PYI051
-    | str = "file",
-    explain: bool = False,
-    expression: str = "",
-    force: bool = False,
-    ignore: Iterable[str] = (),
-    marker_expression: str = "",
-    max_failures: float = float("inf"),
-    n_entries_in_table: int = 15,
-    paths: Path | Iterable[Path] = (),
-    pdb: bool = False,
-    pdb_cls: str = "",
-    log_date_format: str = "%H:%M:%S",
-    log_cli: bool = False,
-    log_cli_date_format: str | None = None,
-    log_cli_format: str | None = None,
-    log_cli_level: int | str | None = None,
-    log_file: Path | str | None = None,
-    log_file_date_format: str | None = None,
-    log_file_format: str | None = None,
-    log_file_level: int | str | None = None,
-    log_file_mode: Literal["w", "a"] = "w",
-    log_format: str = "%(levelname)-8s %(name)s:%(filename)s:%(lineno)d %(message)s",
-    log_level: int | str | None = None,
-    s: bool = False,
-    show_capture: Literal["no", "stdout", "stderr", "log", "all"]
-    | ShowCapture = ShowCapture.ALL,
-    show_errors_immediately: bool = False,
-    show_locals: bool = False,
-    show_traceback: bool = True,
-    sort_table: bool = True,
-    stop_after_first_failure: bool = False,
-    strict_markers: bool = False,
-    tasks: Callable[..., Any] | PTask | Iterable[Callable[..., Any] | PTask] = (),
-    task_files: Iterable[str] = ("task_*.py",),
-    trace: bool = False,
-    verbose: int = 1,
+    | str = UNSET,
+    explain: bool = UNSET,
+    expression: str = UNSET,
+    force: bool = UNSET,
+    ignore: Iterable[str] = UNSET,
+    marker_expression: str = UNSET,
+    max_failures: float = UNSET,
+    n_entries_in_table: int = UNSET,
+    paths: Path | Iterable[Path] = UNSET,
+    pdb: bool = UNSET,
+    pdb_cls: str = UNSET,
+    log_date_format: str = UNSET,
+    log_cli: bool = UNSET,
+    log_cli_date_format: str | None = UNSET,
+    log_cli_format: str | None = UNSET,
+    log_cli_level: int | str | None = UNSET,
+    log_file: Path | str | None = UNSET,
+    log_file_date_format: str | None = UNSET,
+    log_file_format: str | None = UNSET,
+    log_file_level: int | str | None = UNSET,
+    log_file_mode: Literal["w", "a"] = UNSET,
+    log_format: str = UNSET,
+    log_level: int | str | None = UNSET,
+    s: bool = UNSET,
+    show_capture: Literal["no", "stdout", "stderr", "log", "all"] | ShowCapture = UNSET,
+    show_errors_immediately: bool = UNSET,
+    show_locals: bool = UNSET,
+    show_traceback: bool = UNSET,
+    sort_table: bool = UNSET,
+    stop_after_first_failure: bool = UNSET,
+    strict_markers: bool = UNSET,
+    tasks: Callable[..., Any] | PTask | Iterable[Callable[..., Any] | PTask] = UNSET,
+    task_files: Iterable[str] = UNSET,
+    trace: bool = UNSET,
+    verbose: int = UNSET,
     **kwargs: Any,
 ) -> Session:
     """Run pytask.
@@ -214,7 +216,7 @@ def build(  # noqa: PLR0913
 
     """
     try:
-        raw_config = {
+        values = {
             "capture": capture,
             "check_casing_of_paths": check_casing_of_paths,
             "config": config,
@@ -256,26 +258,26 @@ def build(  # noqa: PLR0913
             "task_files": task_files,
             "trace": trace,
             "verbose": verbose,
+        }
+        raw_config = {
+            key: value for key, value in values.items() if not is_unset(value)
         } | kwargs
 
         if "command" not in raw_config:
             pm = get_plugin_manager()
             storage.store(pm)
+            invocation = prepare_programmatic_invocation(raw_config, command="build")
+            token = set_active_invocation(invocation)
         else:
             pm = storage.get()
+            invocation = None
+            token = None
 
-        # If someone called the programmatic interface, we need to do some parsing.
-        if "command" not in raw_config:
-            # Add defaults from cli.
-            from _pytask.cli import DEFAULTS_FROM_CLI  # noqa: PLC0415
-
-            raw_config = normalize_programmatic_config(
-                raw_config,
-                command="build",
-                defaults_from_cli=cast("dict[str, Any]", DEFAULTS_FROM_CLI),
-            )
-
-        config_ = pm.hook.pytask_configure(pm=pm, raw_config=raw_config)
+        try:
+            config_ = pm.hook.pytask_configure(pm=pm, raw_config=raw_config)
+        finally:
+            if token is not None:
+                reset_active_invocation(token)
 
         session = Session.from_config(config_)
 

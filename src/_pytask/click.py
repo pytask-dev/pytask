@@ -158,6 +158,12 @@ def _iter_params_for_processing(
         # processed first even if other eager parameters are chosen. The rest follows
         # https://click.palletsprojects.com/en/8.1.x/advanced/#callback-evaluation-order.
         if item.name == "paths":
+            return False, -5
+
+        if item.name == "no_config":
+            return False, -4
+
+        if item.name == "strict_config":
             return False, -3
 
         if item.name == "config":
@@ -179,11 +185,35 @@ def _iter_params_for_processing(
 class ColoredCommand(Command):
     """A command with colored help pages."""
 
+    def invoke(self, ctx: Context) -> Any:
+        """Activate the runtime configuration invocation around the callback."""
+        from _pytask.config_runtime import default_cli_invocation  # noqa: PLC0415
+        from _pytask.config_runtime import make_invocation_from_click  # noqa: PLC0415
+        from _pytask.config_runtime import reset_active_invocation  # noqa: PLC0415
+        from _pytask.config_runtime import set_active_invocation  # noqa: PLC0415
+
+        state = ctx.meta.get("pytask_bootstrap")
+        if state is not None:
+            invocation = make_invocation_from_click(ctx, state)
+        else:
+            invocation = default_cli_invocation(
+                getattr(ctx.command, "name", "build") or "build"
+            )
+        token = set_active_invocation(invocation)
+        try:
+            return super().invoke(ctx)
+        finally:
+            reset_active_invocation(token)
+
     def parse_args(self, ctx: Context, args: list[str]) -> list[str]:
         if not args and self.no_args_is_help and not ctx.resilient_parsing:
             click.echo(ctx.get_help(), color=ctx.color)
             ctx.exit()
 
+        from _pytask.parameters import preload_hook_modules  # noqa: PLC0415
+
+        if not ctx.resilient_parsing:
+            preload_hook_modules(args)
         parser = self.make_parser(ctx)
         opts, args, param_order = parser.parse_args(args=args)
 

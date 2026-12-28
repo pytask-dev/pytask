@@ -7,7 +7,6 @@ from dataclasses import dataclass
 from itertools import chain
 from typing import TYPE_CHECKING
 from typing import Any
-from typing import cast
 
 import click
 
@@ -250,9 +249,6 @@ def _run_lock_command(
 ) -> int:
     _validate_confirmation_options(raw_config)
     pm = storage.get()
-    from _pytask.cli import DEFAULTS_FROM_CLI  # noqa: PLC0415
-
-    raw_config = cast("dict[str, Any]", DEFAULTS_FROM_CLI) | raw_config
     raw_config["command"] = "lock"
 
     try:

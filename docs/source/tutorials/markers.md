@@ -12,7 +12,7 @@ select tasks.
 Register your marker in the configuration file with its name and description.
 
 ```toml
-[tool.pytask.ini_options.markers]
+[tool.pytask.markers]
 wip = "A marker for tasks which are work-in-progress."
 ```
 
@@ -25,7 +25,7 @@ that executor waiting until the fits finish.
 Enable the experimental execution engine in `pyproject.toml`.
 
 ```toml
-[tool.pytask.ini_options.experimental]
+[tool.pytask.experimental]
 execution-engine = true
 ```
 
@@ -47,7 +47,7 @@ in that group and configure it in `pyproject.toml`. Setting a limit in both plac
 error, even when the values agree.
 
 ```toml
-[tool.pytask.ini_options.exclusive_groups.default.estimation]
+[tool.pytask.exclusive_groups.default.estimation]
 max_concurrent = 2
 ```
 

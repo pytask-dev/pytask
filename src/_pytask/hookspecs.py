@@ -77,8 +77,18 @@ def pytask_configure(pm: PluginManager, raw_config: dict[str, Any]) -> dict[str,
 
 
 @hookspec
+def pytask_config_schema(schema: Any) -> None:
+    """Register typed configuration options and namespaces."""
+    _ = schema
+
+
+@hookspec
 def pytask_parse_config(config: dict[str, Any]) -> None:
-    """Parse configuration that is from CLI or file."""
+    """Parse legacy configuration from CLI or file.
+
+    Deprecated: new plugins should register options through
+    :func:`pytask_config_schema` instead.
+    """
 
 
 @hookspec

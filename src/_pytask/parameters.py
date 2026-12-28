@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import importlib.util
+import weakref
 from pathlib import Path
 from typing import TYPE_CHECKING
+from typing import Any
 
 import click
 from click import Context
@@ -22,8 +24,16 @@ if TYPE_CHECKING:
     from pluggy import PluginManager
 
 
+_LOADED_HOOK_MODULES: weakref.WeakKeyDictionary[Any, set[str]] = (
+    weakref.WeakKeyDictionary()
+)
+_EXTENDED_HOOK_CLI_MODULES: weakref.WeakKeyDictionary[Any, set[str]] = (
+    weakref.WeakKeyDictionary()
+)
+
 _CONFIG_OPTION = click.Option(
     ["-c", "--config"],
+    default=None,
     callback=set_defaults_from_config,
     is_eager=True,
     expose_value=False,
@@ -40,6 +50,32 @@ _CONFIG_OPTION = click.Option(
 )
 """click.Option: An option for the --config flag."""
 
+
+_NO_CONFIG_OPTION = click.Option(
+    ["--no-config", "--isolated"],
+    is_flag=True,
+    default=False,
+    is_eager=True,
+    help="Ignore configuration files.",
+)
+
+_STRICT_CONFIG_OPTION = click.Option(
+    ["--strict-config"],
+    is_flag=True,
+    default=False,
+    is_eager=True,
+    help="Turn configuration warnings into errors.",
+)
+
+_OVERRIDE_OPTION = click.Option(
+    ["-O", "--override"],
+    multiple=True,
+    type=str,
+    default=(),
+    help=(
+        "Override a configuration option, e.g. '-O plugins.foo.bar=1'. Can be repeated."
+    ),
+)
 
 _IGNORE_OPTION = click.Option(
     ["--ignore"],
@@ -83,31 +119,33 @@ _EDITOR_URL_SCHEME_OPTION = click.Option(
 """click.Option: An option to embed URLs in task ids."""
 
 
-def _hook_module_callback(
-    ctx: Context,
-    name: str,  # noqa: ARG001
-    value: tuple[str, ...],
-) -> Iterable[str | Path]:
-    """Register the user's hook modules from the configuration file."""
-    if not value:
-        return value
+def _load_hook_module_names(  # noqa: C901
+    values: Iterable[str | Path], *, config_path: Path | None = None
+) -> list[str]:
+    """Resolve and register hook modules on the stored plugin manager."""
+    raw_values = list(values)
+    if not raw_values:
+        return []
 
-    parsed_modules = []
-    for module_name in value:
+    parsed_modules: list[str] = []
+    for raw_module_name in raw_values:
+        module_name = str(raw_module_name)
         if module_name.endswith(".py"):
             path = Path(module_name)
-            if ctx.params["config"]:
-                path = ctx.params["config"].parent.joinpath(path).resolve()
-            else:
-                path = Path.cwd().joinpath(path).resolve()
-
+            if not path.is_absolute():
+                base = (
+                    config_path.parent.resolve()
+                    if config_path is not None
+                    else Path.cwd()
+                )
+                path = base.joinpath(path).resolve()
             if not path.exists():
                 msg = (
                     f"The hook module {path} does not exist. "
                     "Please provide a valid path."
                 )
-                raise click.BadParameter(msg)
-            module = import_path(path, ctx.params["root"])
+                raise click.BadParameter(msg, param_hint="'--hook-module'")
+            module = import_path(path, path.parent)
             parsed_modules.append(module.__name__)
         else:
             spec = importlib.util.find_spec(module_name)
@@ -116,25 +154,111 @@ def _hook_module_callback(
                     f"The hook module {module_name!r} is not importable. "
                     "Please provide a valid module name."
                 )
-                raise click.BadParameter(msg)
+                raise click.BadParameter(msg, param_hint="'--hook-module'")
             parsed_modules.append(module_name)
 
-    # If there are hook modules, we register a hook implementation to add them.
-    # ``pytask_add_hooks`` is a historic hook specification, so even command line
-    # options can be added.
-    if parsed_modules:
+    pm = storage.get()
+    loaded = _LOADED_HOOK_MODULES.setdefault(pm, set())
+    new_modules = [m for m in parsed_modules if m not in loaded]
+    if new_modules:
 
         class HookModule:
             @staticmethod
             @hookimpl
             def pytask_add_hooks(pm: PluginManager) -> None:
                 """Add hooks."""
-                register_hook_impls_from_modules(pm, parsed_modules)
+                register_hook_impls_from_modules(pm, new_modules)
 
-        pm = storage.get()
         pm.register(HookModule)
+        loaded.update(new_modules)
+        from _pytask.config_setup import get_cli  # noqa: PLC0415
+        from _pytask.config_setup import invalidate_schema  # noqa: PLC0415
 
+        cli = get_cli()
+        extended = _EXTENDED_HOOK_CLI_MODULES.setdefault(cli, set())
+        for module_name in new_modules:
+            module = importlib.import_module(module_name)
+            module_key = str(getattr(module, "__file__", module_name) or module_name)
+            extend = getattr(module, "pytask_extend_command_line_interface", None)
+            if extend is not None and module_key not in extended:
+                extend(cli=cli)
+                extended.add(module_key)
+        invalidate_schema(pm)
     return parsed_modules
+
+
+def _hook_module_callback(
+    ctx: Context,
+    name: str,  # noqa: ARG001
+    value: tuple[str, ...],
+) -> Iterable[str | Path]:
+    """Register the user's hook modules from the configuration file."""
+    if not value:
+        return value
+    config_path = ctx.params.get("config")
+    if not isinstance(config_path, Path) and config_path is not None:
+        config_path = Path(config_path)
+    return _load_hook_module_names(value, config_path=config_path)
+
+
+def preload_hook_modules(args: list[str]) -> None:  # noqa: C901, PLR0912
+    """Load hook modules early enough to register their CLI options."""
+    hook_modules: list[str] = []
+    config_path: Path | None = None
+    raw_args = [str(a) for a in args]
+    no_config = "--no-config" in raw_args or "--isolated" in raw_args
+    i = 0
+    while i < len(raw_args):
+        arg = raw_args[i]
+        if arg in {"--hook-module", "--hook_module"}:
+            if i + 1 < len(raw_args):
+                hook_modules.append(raw_args[i + 1])
+                i += 2
+                continue
+        elif arg.startswith("--hook-module="):
+            hook_modules.append(arg.split("=", 1)[1])
+        elif arg in {"-c", "--config"}:
+            if i + 1 < len(raw_args):
+                config_path = Path(raw_args[i + 1]).resolve()
+                i += 2
+                continue
+        elif arg.startswith("--config="):
+            config_path = Path(arg.split("=", 1)[1]).resolve()
+        i += 1
+
+    if no_config:
+        config_path = None
+    elif config_path is None and not hook_modules:
+        from _pytask.config_utils import find_project_root_and_config  # noqa: PLC0415
+
+        path_candidates = [
+            Path(arg).resolve()
+            for arg in raw_args
+            if not arg.startswith("-") and Path(arg).exists()
+        ]
+        try:
+            _, discovered = find_project_root_and_config(
+                path_candidates or [Path.cwd()]
+            )
+        except Exception:  # noqa: BLE001
+            discovered = None
+        if discovered is not None:
+            config_path = discovered
+
+    if config_path is not None and config_path.exists() and not hook_modules:
+        try:
+            from _pytask.config_schema import read_config_file  # noqa: PLC0415
+
+            values, _ = read_config_file(config_path)
+        except Exception:  # noqa: BLE001
+            values = {}
+        raw = values.get("hook_module") if isinstance(values, dict) else None
+        if raw:
+            hook_modules.extend(
+                str(v) for v in ([raw] if isinstance(raw, str) else raw)
+            )
+    if hook_modules:
+        _load_hook_module_names(hook_modules, config_path=config_path)
 
 
 _HOOK_MODULE_OPTION = click.Option(
@@ -142,6 +266,7 @@ _HOOK_MODULE_OPTION = click.Option(
     type=str,
     help="Path to a Python module that contains hook implementations.",
     multiple=True,
+    default=(),
     is_eager=True,
     callback=_hook_module_callback,
 )
@@ -162,7 +287,16 @@ def pytask_extend_command_line_interface(cli: click.Group) -> None:
         "profile",
     ):
         target = get_command(cli, command)
-        target.params.extend((_CONFIG_OPTION, _HOOK_MODULE_OPTION, _PATH_ARGUMENT))
+        target.params.extend(
+            (
+                _CONFIG_OPTION,
+                _NO_CONFIG_OPTION,
+                _STRICT_CONFIG_OPTION,
+                _OVERRIDE_OPTION,
+                _HOOK_MODULE_OPTION,
+                _PATH_ARGUMENT,
+            )
+        )
     for command in (
         "build",
         "clean",

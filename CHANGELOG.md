@@ -7,6 +7,18 @@ releases are available on [PyPI](https://pypi.org/project/pytask) and
 
 ## 0.8.0 - Unreleased
 
+- Add a typed configuration schema with plugin registration via `pytask_config_schema`,
+  plugin namespaces under `[tool.pytask.plugins.<namespace>]`, canonical
+  `[tool.pytask]` configuration, `-O/--override`, `--strict-config`, `--no-config` and
+  `--isolated`. Deprecate `[tool.pytask.ini_options]` while keeping it readable.
+- Add `pytask config show`, `describe`, `validate` and `migrate` commands. `migrate`
+  converts legacy tables and known flat plugin keys while preserving comments.
+- Fix configuration precedence so explicit programmatic arguments, CLI flags and paths
+  always override configuration files, validate configuration consistently across
+  commands, and stop masking configuration errors during cleanup.
+- Add warnings for unknown configuration keys and support deduplicated provenance-aware
+  configuration resolution. Legacy plugin hooks continue to work unchanged.
+
 - `-k` and string expressions in `@task(after=...)` now match the full task name,
   even when pytask shortens it for display. Expressions can now match directory
   names anywhere in the path relative to the project root.

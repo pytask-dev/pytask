@@ -1,0 +1,476 @@
+from __future__ import annotations
+
+import json
+import textwrap
+import tomllib
+
+import click
+
+from _pytask import config_command
+from _pytask.config_command import pytask_extend_command_line_interface
+from _pytask.config_schema import ConfigSchema
+
+
+@click.group()
+def config_cli() -> None:
+    """Root CLI with the config command group for isolated tests."""
+
+
+pytask_extend_command_line_interface(config_cli)
+
+
+def _write_config(tmp_path, content: str):
+    path = tmp_path / "pyproject.toml"
+    path.write_text(textwrap.dedent(content), encoding="utf-8")
+    return path
+
+
+def test_show_text_marks_unknown_and_includes_values(runner, tmp_path, monkeypatch):
+    _write_config(
+        tmp_path,
+        """
+        [tool.pytask]
+        check_casing_of_paths = false
+        unknown_option = 1
+        """,
+    )
+    monkeypatch.chdir(tmp_path)
+
+    result = runner.invoke(config_cli, ["config", "show"])
+
+    assert result.exit_code == 0, result.output
+    assert "check_casing_of_paths = false" in result.output
+    assert "unknown_option = 1 [unknown]" in result.output
+    assert "Config:" in result.output
+    assert "Root:" in result.output
+
+
+def test_show_json_with_origins_and_override(runner, tmp_path, monkeypatch):
+    _write_config(
+        tmp_path,
+        """
+        [tool.pytask]
+        check_casing_of_paths = false
+        """,
+    )
+    monkeypatch.chdir(tmp_path)
+
+    result = runner.invoke(
+        config_cli,
+        [
+            "config",
+            "show",
+            "--format",
+            "json",
+            "-O",
+            "check_casing_of_paths=true",
+        ],
+    )
+
+    assert result.exit_code == 0, result.output
+    data = json.loads(result.output)
+    entries = {entry["key"]: entry for entry in data["values"]}
+    assert entries["check_casing_of_paths"]["value"] is True
+    assert entries["check_casing_of_paths"]["origin"].startswith("override:")
+    assert entries["task_files"]["value"] == ["task_*.py"]
+    assert entries["task_files"]["origin"] == "default:default"
+    assert data["warnings"] == []
+    assert data["deprecated"] == []
+
+
+def test_show_origin_flag_and_key_filter_by_alias_and_dotted_path(
+    runner, tmp_path, monkeypatch
+):
+    _write_config(
+        tmp_path,
+        """
+        [tool.pytask]
+        check_casing_of_paths = false
+
+        [tool.pytask.experimental]
+        execution-engine = true
+        """,
+    )
+    monkeypatch.chdir(tmp_path)
+
+    result = runner.invoke(
+        config_cli,
+        ["config", "show", "check_casing_of_paths", "--origin"],
+    )
+    assert result.exit_code == 0, result.output
+    assert "check_casing_of_paths = false" in result.output
+    assert "origin: file:" in result.output
+    assert "task_files" not in result.output
+
+    alias_result = runner.invoke(
+        config_cli,
+        ["config", "show", "pdb_cls", "--format", "json"],
+    )
+    assert alias_result.exit_code == 0, alias_result.output
+    alias_data = json.loads(alias_result.output)
+    assert [entry["key"] for entry in alias_data["values"]] == ["pdbcls"]
+
+    nested_result = runner.invoke(
+        config_cli,
+        [
+            "config",
+            "show",
+            "experimental.execution-engine",
+            "--format",
+            "json",
+        ],
+    )
+    assert nested_result.exit_code == 0, nested_result.output
+    nested_data = json.loads(nested_result.output)
+    assert nested_data["values"][0]["key"] == "experimental.execution-engine"
+    assert nested_data["values"][0]["value"] is True
+
+
+def test_show_toml_and_redacts_secret_values(runner, tmp_path, monkeypatch):
+    schema = ConfigSchema()
+    schema.add_option("check_casing_of_paths", default=True, type=bool)
+    schema.add_option("api_token", default="default", type=str, secret=True)
+    monkeypatch.setattr(config_command, "build_schema", lambda _pm: schema)
+
+    path = tmp_path / "pyproject.toml"
+    path.write_text(
+        textwrap.dedent(
+            """
+            [tool.pytask]
+            check_casing_of_paths = false
+            api_token = "supersecret"
+            """
+        ),
+        encoding="utf-8",
+    )
+
+    toml_result = runner.invoke(
+        config_cli,
+        ["config", "show", "-c", str(path), "--format", "toml"],
+    )
+    assert toml_result.exit_code == 0, toml_result.output
+    assert "check_casing_of_paths = false" in toml_result.output
+    assert "<redacted>" in toml_result.output
+    assert "supersecret" not in toml_result.output
+    parsed = tomllib.loads(toml_result.output)
+    assert parsed["api_token"] == "<redacted>"  # noqa: S105
+
+    json_result = runner.invoke(
+        config_cli,
+        ["config", "show", "-c", str(path), "--format", "json"],
+    )
+    assert json_result.exit_code == 0, json_result.output
+    entries = {
+        entry["key"]: entry for entry in json.loads(json_result.output)["values"]
+    }
+    assert entries["api_token"]["value"] == "<redacted>"
+    assert entries["check_casing_of_paths"]["value"] is False
+
+
+def test_show_no_config_uses_defaults(runner, tmp_path, monkeypatch):
+    _write_config(
+        tmp_path,
+        """
+        [tool.pytask]
+        check_casing_of_paths = false
+        """,
+    )
+    monkeypatch.chdir(tmp_path)
+
+    result = runner.invoke(
+        config_cli,
+        ["config", "show", "--no-config", "--format", "json"],
+    )
+
+    assert result.exit_code == 0, result.output
+    data = json.loads(result.output)
+    entries = {entry["key"]: entry for entry in data["values"]}
+    assert data["config"] is None
+    assert entries["check_casing_of_paths"]["value"] is True
+    assert entries["check_casing_of_paths"]["origin"] == "default:default"
+
+
+def test_show_missing_explicit_config_fails(runner, tmp_path):
+    result = runner.invoke(
+        config_cli,
+        ["config", "show", "-c", str(tmp_path / "missing.toml")],
+    )
+    assert result.exit_code == 2
+    assert result.output.startswith("Error:")
+
+
+def test_show_unknown_key_filter_fails(runner, tmp_path, monkeypatch):
+    _write_config(tmp_path, "[tool.pytask]\ncheck_casing_of_paths = false\n")
+    monkeypatch.chdir(tmp_path)
+
+    result = runner.invoke(config_cli, ["config", "show", "not_a_key"])
+    assert result.exit_code == 2
+    assert "Unknown configuration key 'not_a_key'." in result.output
+
+
+def test_describe_json_and_table(runner):
+    json_result = runner.invoke(
+        config_cli,
+        ["config", "describe", "task_files", "--format", "json"],
+    )
+    assert json_result.exit_code == 0, json_result.output
+    payload = json.loads(json_result.output)
+    assert len(payload["options"]) == 1
+    option = payload["options"][0]
+    assert option["key"] == "task_files"
+    assert option["type"] == "list"
+    assert option["default"] == ["task_*.py"]
+    assert "commands" in option
+    assert option["aliases"] == []
+
+    table_result = runner.invoke(
+        config_cli,
+        ["config", "describe", "check_casing_of_paths"],
+    )
+    assert table_result.exit_code == 0, table_result.output
+    assert "check_casing_of_paths" in table_result.output
+    assert "type: bool" in table_result.output
+    assert "default: true" in table_result.output
+    assert "help:" in table_result.output
+
+    plugin_result = runner.invoke(
+        config_cli,
+        ["config", "describe", "--plugin", "no-such-plugin", "--format", "json"],
+    )
+    assert plugin_result.exit_code == 0, plugin_result.output
+    assert json.loads(plugin_result.output)["options"] == []
+
+
+def test_validate_success(runner, tmp_path, monkeypatch):
+    _write_config(
+        tmp_path,
+        """
+        [tool.pytask]
+        check_casing_of_paths = false
+        task_files = ["task_*.py"]
+        """,
+    )
+    monkeypatch.chdir(tmp_path)
+
+    result = runner.invoke(config_cli, ["config", "validate"])
+    assert result.exit_code == 0, result.output
+    assert "OK:" in result.output
+    assert "pyproject.toml" in result.output
+
+
+def test_validate_invalid_value_fails(runner, tmp_path, monkeypatch):
+    _write_config(
+        tmp_path,
+        """
+        [tool.pytask]
+        check_casing_of_paths = "maybe"
+        """,
+    )
+    monkeypatch.chdir(tmp_path)
+
+    result = runner.invoke(config_cli, ["config", "validate"])
+    assert result.exit_code == 2
+    assert "Error:" in result.output
+    assert "check_casing_of_paths" in result.output
+
+
+def test_validate_strict_rejects_unknown_key(runner, tmp_path, monkeypatch):
+    _write_config(tmp_path, "[tool.pytask]\nnot_an_option = 1\n")
+    monkeypatch.chdir(tmp_path)
+
+    result = runner.invoke(config_cli, ["config", "validate", "--strict-config"])
+    assert result.exit_code == 2
+    assert "Error:" in result.output
+    assert "Unknown configuration option" in result.output
+
+
+def test_migrate_moves_legacy_table_and_preserves_comments(runner, tmp_path):
+    path = tmp_path / "pyproject.toml"
+    path.write_text(
+        textwrap.dedent(
+            """
+            # Project configuration
+            [project]
+            name = "demo"
+
+            [tool.pytask.ini_options]
+            # keep this comment
+            check_casing_of_paths = false # inline comment
+            task_files = ["task_*.py"]
+            """
+        ),
+        encoding="utf-8",
+    )
+
+    result = runner.invoke(config_cli, ["config", "migrate", "-c", str(path)])
+    assert result.exit_code == 0, result.output
+    assert "Moved [tool.pytask.ini_options] to [tool.pytask]" in result.output
+
+    content = path.read_text(encoding="utf-8")
+    assert "ini_options" not in content
+    assert "[tool.pytask]" in content
+    assert "# Project configuration" in content
+    assert "# keep this comment" in content
+    assert "# inline comment" in content
+    data = tomllib.loads(content)
+    assert data["tool"]["pytask"]["check_casing_of_paths"] is False
+    assert data["tool"]["pytask"]["task_files"] == ["task_*.py"]
+
+    before = path.read_text(encoding="utf-8")
+    second = runner.invoke(config_cli, ["config", "migrate", "-c", str(path)])
+    assert second.exit_code == 0, second.output
+    assert "Nothing to migrate." in second.output
+    assert path.read_text(encoding="utf-8") == before
+
+
+def test_migrate_preserves_unknown_and_reports_it(runner, tmp_path):
+    path = tmp_path / "pyproject.toml"
+    path.write_text(
+        textwrap.dedent(
+            """
+            [tool.pytask.ini_options]
+            check_casing_of_paths = false
+            unknown_thing = 1
+            """
+        ),
+        encoding="utf-8",
+    )
+
+    result = runner.invoke(config_cli, ["config", "migrate", "-c", str(path)])
+    assert result.exit_code == 0, result.output
+    assert "Unknown key left at [tool.pytask]: unknown_thing" in result.output
+    data = tomllib.loads(path.read_text(encoding="utf-8"))
+    assert data["tool"]["pytask"]["unknown_thing"] == 1
+
+
+def test_migrate_alias_key_moves_into_plugins_table(runner, tmp_path, monkeypatch):
+    schema = ConfigSchema()
+    schema.add_option("check_casing_of_paths", default=True, type=bool)
+    schema.add_option(
+        "plugins.parallel.n_workers",
+        default=1,
+        type=int,
+        aliases=("n_workers",),
+    )
+    monkeypatch.setattr(config_command, "build_schema", lambda _pm: schema)
+
+    path = tmp_path / "pyproject.toml"
+    path.write_text(
+        textwrap.dedent(
+            """
+            [tool.pytask]
+            n_workers = 4 # moved comment
+            check_casing_of_paths = false
+
+            [tool.pytask.plugins.existing]
+            foo = "bar"
+            """
+        ),
+        encoding="utf-8",
+    )
+
+    result = runner.invoke(config_cli, ["config", "migrate", "-c", str(path)])
+    assert result.exit_code == 0, result.output
+    assert "plugins.parallel.n_workers" in result.output or "parallel" in result.output
+    content = path.read_text(encoding="utf-8")
+    assert "# moved comment" in content
+    data = tomllib.loads(content)
+    pytask = data["tool"]["pytask"]
+    assert "n_workers" not in pytask
+    assert pytask["check_casing_of_paths"] is False
+    assert pytask["plugins"]["parallel"]["n_workers"] == 4
+    assert pytask["plugins"]["existing"]["foo"] == "bar"
+
+
+def test_migrate_dry_run_check_and_no_write(runner, tmp_path):
+    path = tmp_path / "pyproject.toml"
+    original = textwrap.dedent(
+        """
+        [tool.pytask.ini_options]
+        check_casing_of_paths = false
+        """
+    )
+    path.write_text(original, encoding="utf-8")
+
+    dry_run = runner.invoke(
+        config_cli, ["config", "migrate", "-c", str(path), "--dry-run"]
+    )
+    assert dry_run.exit_code == 0, dry_run.output
+    assert "---" in dry_run.output
+    assert "+++" in dry_run.output
+    assert "[tool.pytask]" in dry_run.output
+    assert path.read_text(encoding="utf-8") == original
+
+    check = runner.invoke(config_cli, ["config", "migrate", "-c", str(path), "--check"])
+    assert check.exit_code == 1
+    assert path.read_text(encoding="utf-8") == original
+
+    no_write = runner.invoke(
+        config_cli, ["config", "migrate", "-c", str(path), "--no-write"]
+    )
+    assert no_write.exit_code == 0, no_write.output
+    assert path.read_text(encoding="utf-8") == original
+
+    write = runner.invoke(config_cli, ["config", "migrate", "-c", str(path)])
+    assert write.exit_code == 0, write.output
+    migrated = path.read_text(encoding="utf-8")
+    assert "[tool.pytask]" in migrated
+
+    clean_check = runner.invoke(
+        config_cli, ["config", "migrate", "-c", str(path), "--check"]
+    )
+    assert clean_check.exit_code == 0, clean_check.output
+    assert "up to date" in clean_check.output.lower()
+
+
+def test_migrate_both_tables_fails(runner, tmp_path):
+    path = tmp_path / "pyproject.toml"
+    original = textwrap.dedent(
+        """
+        [tool.pytask]
+        check_casing_of_paths = false
+
+        [tool.pytask.ini_options]
+        task_files = ["task_*.py"]
+        """
+    )
+    path.write_text(original, encoding="utf-8")
+
+    result = runner.invoke(config_cli, ["config", "migrate", "-c", str(path)])
+    assert result.exit_code == 2
+    assert "Error:" in result.output
+    assert "defines both [tool.pytask] and [tool.pytask.ini_options]" in result.output
+    assert path.read_text(encoding="utf-8") == original
+
+
+def test_migrate_creates_missing_pytask_table(runner, tmp_path):
+    path = tmp_path / "pyproject.toml"
+    path.write_text('[project]\nname = "demo"\n', encoding="utf-8")
+
+    result = runner.invoke(config_cli, ["config", "migrate", "-c", str(path)])
+    assert result.exit_code == 0, result.output
+    data = tomllib.loads(path.read_text(encoding="utf-8"))
+    assert data["tool"]["pytask"] == {}
+
+
+def test_migrate_without_file_fails(runner, tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+
+    result = runner.invoke(config_cli, ["config", "migrate"])
+    assert result.exit_code == 2
+    assert "Error:" in result.output
+    assert "No pyproject.toml found" in result.output
+
+
+def test_migrate_discovers_pyproject_in_cwd(runner, tmp_path, monkeypatch):
+    path = tmp_path / "pyproject.toml"
+    path.write_text(
+        "[tool.pytask.ini_options]\ncheck_casing_of_paths = false\n",
+        encoding="utf-8",
+    )
+    monkeypatch.chdir(tmp_path)
+
+    result = runner.invoke(config_cli, ["config", "migrate"])
+    assert result.exit_code == 0, result.output
+    data = tomllib.loads(path.read_text(encoding="utf-8"))
+    assert data["tool"]["pytask"]["check_casing_of_paths"] is False

@@ -30,6 +30,7 @@ dependencies = [
     "msgspec[toml]>=0.18.6",
     "typing-extensions>=4.8.0",
     "universal-pathlib>=0.2.2",
+    "tomlkit>=0.15.3",
 ]
 
 [project.optional-dependencies]

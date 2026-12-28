@@ -186,8 +186,8 @@ class ExecutorRegistry:
             msg = f"Executor name {COORDINATOR!r} is reserved for task generators."
             raise ValueError(msg)
         if not specs:
-            specs = {"default": {"type": config.get("executor", "sequential")}}
-        elif "default_executor" not in config:
+            specs = {"default": {"type": config.get("executor") or "sequential"}}
+        elif config.get("default_executor") is None:
             if "default" in specs:
                 msg = (
                     "Set default_executor explicitly when naming an executor 'default'."
@@ -195,7 +195,10 @@ class ExecutorRegistry:
                 raise ValueError(msg)
             specs = {**specs, "default": {"type": "threads", "n_workers": 1}}
 
-        default = config.setdefault("default_executor", "default")
+        default = config.get("default_executor")
+        if default is None:
+            default = "default"
+            config["default_executor"] = default
         if not isinstance(default, str) or default not in specs:
             msg = (
                 f"Unknown default_executor {default!r}. Available names: {list(specs)}."

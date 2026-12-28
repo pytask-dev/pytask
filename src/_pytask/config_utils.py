@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import enum
 import os
 import tomllib
 from pathlib import Path
@@ -12,6 +11,10 @@ from typing import cast
 
 import click
 
+from _pytask.config_runtime import build_bootstrap_state
+from _pytask.config_schema import is_unset
+from _pytask.config_schema import read_config_file
+from _pytask.exceptions import ConfigurationError
 from _pytask.shared import parse_paths
 from _pytask.shared import to_list
 
@@ -28,72 +31,71 @@ __all__ = [
 ]
 
 
-def set_defaults_from_config(
+def set_defaults_from_config(  # noqa: C901
     context: click.Context,
     param: click.Parameter,  # noqa: ARG001
     value: Any,
 ) -> Path | None:
-    """Set the defaults for the command-line interface from the configuration."""
-    # pytask will later walk through all configuration hooks, even the ones not related
-    # to this command. They might expect the defaults coming from their related
-    # command-line options during parsing. Here, we add their defaults to the
-    # configuration.
-    command_option_names = {
-        option.name for option in context.command.params if option.name is not None
-    }
-    assert context.parent is not None
-    assert isinstance(context.parent.command, click.Group)
-    commands = context.parent.command.commands
-    all_defaults_from_cli = {
-        option.name: option.default
-        for name, command in commands.items()
-        for option in command.params
-        if name != context.info_name
-        and option.name is not None
-        and option.name not in command_option_names
-    }
-    context.params.update(all_defaults_from_cli)
+    """Bootstrap root, config path and defaults for the command-line interface."""
+    context.params["config"] = value
+    try:
+        state = build_bootstrap_state(context)
+    except ConfigurationError as e:
+        raise click.FileError(filename=str(value or "<config>"), hint=str(e)) from None
 
-    if value:
-        context.params["config"] = value
-        context.params["root"] = context.params["config"].parent
-    else:
-        if not context.params["paths"]:
-            context.params["paths"] = (Path.cwd(),)
+    config_path = state["config_path"]
+    root = state["root"]
 
-        paths = context.params["paths"]
-        if isinstance(paths, tuple):
-            paths = list(paths)
-        if not isinstance(paths, (Path, list)):
-            msg = f"paths must be Path or list, got {type(paths)}"
-            raise TypeError(msg)
-        # Cast is justified - we validated at runtime
-        context.params["paths"] = parse_paths(cast("Path | list[Path]", paths))
-        (
-            context.params["root"],
-            context.params["config"],
-        ) = find_project_root_and_config(context.params["paths"])
+    # Keep context.params populated for the hook-module callback and legacy code.
+    context.params["config"] = config_path
+    context.params["root"] = root
 
-    if context.params["config"] is None:
-        return None
+    if config_path is not None:
+        from _pytask.config_setup import build_schema  # noqa: PLC0415
+        from _pytask.pluginmanager import storage  # noqa: PLC0415
 
-    config_from_file = read_config(context.params["config"])
+        pm = storage.get()
+        schema = build_schema(pm)
+        declared_names = {
+            param.name for param in context.command.params if param.name is not None
+        }
+        file_values = state["file_values"]
+        # Backward compatibility: legacy option callbacks may inspect non-Click
+        # configuration values through ``ctx.params``.
+        expanded = file_values
+        if expanded:
+            from _pytask.config_resolver import _expand_nested_values  # noqa: PLC0415
 
-    if context.default_map is None:
-        context.default_map = {}
-    context.default_map.update(config_from_file)
-    # Click reads declared options from default_map. Pre-filling params as well
-    # can prevent an explicit command-line value from winning over the file.
-    options = {
-        param.name
-        for param in context.command.params
-        if isinstance(param, click.Option) and param.expose_value
-    }
-    context.params.update(
-        {k: v for k, v in config_from_file.items() if k not in options}
-    )
-
-    return context.params["config"]
+            expanded = _expand_nested_values(schema, expanded)
+        for key, value_ in expanded.items():
+            if key not in declared_names and key not in {
+                "config",
+                "root",
+                "command",
+                "pm",
+            }:
+                context.params[key] = value_
+        if context.default_map is None:
+            context.default_map = {}
+        for key, value_ in file_values.items():
+            default_key = key
+            try:
+                canonical, _, _ = schema.resolve_alias(key)
+                spec = schema.get(canonical)
+                if spec is not None and spec.cli_option:
+                    default_key = spec.cli_option
+            except Exception:  # noqa: BLE001  # pragma: no cover
+                default_key = key
+            default_value = value_
+            for command_param in context.command.params:
+                if command_param.name == default_key and getattr(
+                    command_param, "multiple", False
+                ):
+                    if not isinstance(default_value, (list, tuple)):
+                        default_value = [default_value]
+                    break
+            context.default_map[default_key] = default_value
+    return config_path
 
 
 def normalize_programmatic_config(
@@ -102,15 +104,14 @@ def normalize_programmatic_config(
     command: str,
     defaults_from_cli: dict[str, Any],
 ) -> dict[str, Any]:
-    """Normalize programmatic raw_config inputs."""
+    """Normalize programmatic raw_config inputs (legacy compatibility helper)."""
     raw_config = {**defaults_from_cli, **raw_config}
     raw_config["command"] = command
     raw_config["paths"] = _normalize_paths_value(raw_config["paths"])
     _normalize_config_value(raw_config)
 
     if raw_config["config"] is not None:
-        config_from_file = read_config(raw_config["config"])
-
+        config_from_file, _ = read_config_file(Path(raw_config["config"]))
         if "paths" in config_from_file:
             paths = config_from_file["paths"]
             paths = [
@@ -118,8 +119,7 @@ def normalize_programmatic_config(
                 for path in to_list(paths)
             ]
             config_from_file["paths"] = paths
-
-        raw_config = {**raw_config, **config_from_file}
+        raw_config = {**config_from_file, **raw_config}
 
     return raw_config
 
@@ -131,14 +131,13 @@ def _normalize_paths_value(paths_value: Any) -> list[Path]:
     if not isinstance(paths_value, (Path, list)):
         msg = f"paths must be Path or list, got {type(paths_value)}"
         raise TypeError(msg)
-    # Cast is justified - we validated at runtime
     return parse_paths(cast("Path | list[Path]", paths_value))
 
 
 def _normalize_config_value(raw_config: dict[str, Any]) -> None:
     """Normalize config value from programmatic inputs."""
     config_value = raw_config["config"]
-    if _is_click_sentinel(config_value):
+    if is_unset(config_value):
         config_value = None
         raw_config["config"] = None
     if config_value is not None:
@@ -153,31 +152,10 @@ def _normalize_config_value(raw_config: dict[str, Any]) -> None:
         )
 
 
-def _is_click_sentinel(value: Any) -> bool:
-    """Return True if value looks like Click's Sentinel.UNSET."""
-    return (
-        isinstance(value, enum.Enum)
-        and value.name == "UNSET"
-        and value.__class__.__name__ == "Sentinel"
-        and value.__class__.__module__ == "click._utils"
-    )
-
-
 def find_project_root_and_config(
     paths: Sequence[Path] | None,
 ) -> tuple[Path, Path | None]:
-    """Find the project root and configuration file from a list of paths.
-
-    The process is as follows:
-
-    1. Find the common base directory of all paths passed to pytask (default to the
-       current working directory).
-    2. Starting from this directory, look at all parent directories, and return the file
-       if it is found.
-    3. If a directory contains a ``.git`` directory/file, or the ``pyproject.toml``
-       file, stop searching.
-
-    """
+    """Find the project root and configuration file from a list of paths."""
     try:
         common_ancestor = Path(os.path.commonpath(paths or []))
     except ValueError:
@@ -195,19 +173,19 @@ def find_project_root_and_config(
 
         if path.exists():
             try:
-                read_config(path)
+                _, meta = read_config_file(path)
+            except ConfigurationError as e:
+                raise click.FileError(filename=str(path), hint=str(e)) from None
             except (tomllib.TOMLDecodeError, OSError) as e:  # pragma: no cover
                 raise click.FileError(
                     filename=str(path), hint=f"Error reading {path}:\n{e}"
                 ) from None
-            except KeyError:
-                pass
-            else:
+            if meta["table"] is not None:
                 config_path = path
                 root = config_path.parent
                 break
 
-        # If you hit a the top of a repository, stop searching further.
+        # If you hit the top of a repository, stop searching further.
         if parent.joinpath(".git").exists():
             root = parent
             break
@@ -221,32 +199,32 @@ def find_project_root_and_config(
 def read_config(
     path: Path, sections: str = "tool.pytask.ini_options"
 ) -> dict[str, Any]:
-    """Read the configuration from a ``*.toml`` file.
+    """Read pytask configuration from a TOML file.
 
-    Raises
-    ------
-    tomllib.TOMLDecodeError
-        Raised if ``*.toml`` could not be read.
-    KeyError
-        Raised if the specified sections do not exist.
-
+    Supports both the legacy ``[tool.pytask.ini_options]`` and the canonical
+    ``[tool.pytask]`` table.
     """
+    values, meta = read_config_file(path)
+    if meta["table"] is None:
+        sections_ = sections.split(".")
+        config = tomllib.loads(path.read_text(encoding="utf-8"))
+        for section in sections_:
+            config = config[section]
+        return config
+    if meta["table"] != sections and sections == "tool.pytask.ini_options":
+        return values
+    if meta["table"] == sections or sections == "tool.pytask.ini_options":
+        if "paths" in values:
+            paths = values["paths"]
+            if isinstance(paths, str):
+                values["paths"] = [path.parent.joinpath(paths).resolve()]
+            elif isinstance(paths, list) and all(isinstance(p, str) for p in paths):
+                values["paths"] = [path.parent.joinpath(p).resolve() for p in paths]
+        return values
     sections_ = sections.split(".")
-
     config = tomllib.loads(path.read_text(encoding="utf-8"))
-
     for section in sections_:
         config = config[section]
-
-    # Only convert paths when possible. Otherwise, we defer the error until the click
-    # takes over.
-    if (
-        "paths" in config
-        and isinstance(config["paths"], list)
-        and all(isinstance(p, str) for p in config["paths"])
-    ):
-        config["paths"] = [path.parent.joinpath(p).resolve() for p in config["paths"]]
-
     return config
 
 

@@ -52,6 +52,7 @@ nav:
       - Provisional Nodes And Task Generators: how_to_guides/provisional_nodes_and_task_generators.md
       - Writing Custom Nodes: how_to_guides/writing_custom_nodes.md
       - Extending pytask: how_to_guides/extending_pytask.md
+      - Migrate Configuration: how_to_guides/migrating_configuration.md
       - The Data Catalog: how_to_guides/the_data_catalog.md
       - Using Workspaces: how_to_guides/using_workspaces.md
       - Best Practices:

@@ -41,7 +41,7 @@ $ pytask clean --exclude obsolete_folder
 or
 
 ```toml
-[tool.pytask.ini_options]
+[tool.pytask]
 exclude = ["obsolete_folder"]
 ```
 

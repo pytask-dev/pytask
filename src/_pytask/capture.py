@@ -99,7 +99,22 @@ def pytask_parse_config(config: dict[str, Any]) -> None:
     """
     config["capture"] = convert_to_enum(config["capture"], CaptureMethod)
     if config["s"]:
-        config["capture"] = CaptureMethod.NO
+        origins = getattr(config, "origins", {})
+        rank = {
+            "default": 0,
+            "file": 1,
+            "override": 2,
+            "cli": 3,
+            "programmatic": 4,
+            "legacy": 5,
+        }
+        rank_s = rank.get(getattr(origins.get("s"), "layer", "default"), 0)
+        rank_capture = rank.get(getattr(origins.get("capture"), "layer", "default"), 0)
+        if rank_capture <= rank_s:
+            config["capture"] = CaptureMethod.NO
+            origins_map = getattr(config, "origins", None)
+            if isinstance(origins_map, dict):
+                origins_map["capture"] = origins.get("s") if origins else None
     config["show_capture"] = convert_to_enum(config["show_capture"], ShowCapture)
 
 
