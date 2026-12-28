@@ -7,7 +7,6 @@ import io
 import logging
 import platform
 import sys
-from collections import Counter
 from collections import deque
 from pathlib import Path
 from threading import Lock

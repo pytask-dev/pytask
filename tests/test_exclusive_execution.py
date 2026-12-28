@@ -33,7 +33,7 @@ def submitted(monkeypatch):
             pending[task.base_name] = future
             return future
 
-        def shutdown(self):
+        def shutdown(self, _pending):
             assert all(f.done() for f in pending.values())
 
     monkeypatch.setattr(ExecutorRegistry, "resolve", lambda *_: Backend)
@@ -199,7 +199,11 @@ def task_generate():
     def task_write(produces=Path("input.csv")): pass
 """)
     # Discovery must fail before waiting for the outstanding reader.
-    monkeypatch.setattr(execution.CoordinatorInbox, "_wait", lambda *_a, **_kw: pytest.fail("waited"))
+    monkeypatch.setattr(
+        execution.CoordinatorInbox,
+        "_wait",
+        lambda *_a, **_kw: pytest.fail("waited"),
+    )
     session = build(
         paths=tmp_path,
         experimental=OPT_IN,
