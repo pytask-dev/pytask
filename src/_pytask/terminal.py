@@ -40,6 +40,8 @@ SUCCESS = "green"
 ERROR = "red"
 CAUTION = "yellow"
 CONTEXT = "dim"
+SECTION_RULE = "#5f0000"
+ITEM_SEPARATOR = "#5d6878"
 
 
 @dataclass(frozen=True)
@@ -106,6 +108,24 @@ def print_session_info(session: Session) -> None:
             _format_plugin_names_and_versions(plugin_info)
         )
         console.print(f"Plugins: {formatted_plugins_w_versions}")
+
+
+def print_section_heading(label: str) -> None:
+    """Print a compact section heading followed by a muted rule."""
+    rule = "─" * max(1, console.width - len(label) - 1)
+    console.print(
+        Text.assemble(
+            (label, f"bold {ERROR}"),
+            (" ", f"bold {ERROR}"),
+            (rule, SECTION_RULE),
+        )
+    )
+    console.print()
+
+
+def print_item_divider() -> None:
+    """Separate repeated items within a compact error section."""
+    console.print(Text("·" * min(36, max(1, console.width)), style=ITEM_SEPARATOR))
 
 
 def _format_plugin_names_and_versions(
@@ -295,14 +315,16 @@ def print_integrity_errors(session: Session) -> None:
     """Render the session diagnostics while the audit is still available."""
     audit = session._dag_integrity
     scheme = session.config["editor_url_scheme"]
-    for message in session.dag_integrity_errors:
+    for index, message in enumerate(session.dag_integrity_errors):
+        if index and compact(session):
+            print_item_divider()
         diagnostic = audit.diagnostics.get(message) if audit else None
         if diagnostic is None:
             console.print(Text(message, style=ERROR))
             continue
         task, issue = diagnostic
         if compact(session):
-            console.print(Text(issue.title, style=f"bold {ERROR}"))
+            console.print(Text(issue.title, style="bold"))
             console.print()
             console.print(format_task_name(task, scheme))
             subject = issue.subject.removeprefix(f"{session.config['root'].name}/")
@@ -356,11 +378,18 @@ def _print_producer(task: PTask, scheme: str) -> None:
 
 def print_failures(failures: list[ExecutionReport], *, show_traceback: bool) -> None:
     """Keep the compact index in the same order as the detailed reports."""
-    if show_traceback:
-        for report in failures:
+    show_reports = show_traceback and bool(failures)
+    show_index = len(failures) > 1
+    if not show_reports and not show_index:
+        return
+    print_section_heading("Failures")
+    if show_reports:
+        for index, report in enumerate(failures):
+            if index:
+                print_item_divider()
             console.print(report, markup=False, highlight=False)
 
-    if len(failures) <= 1:
+    if not show_index:
         return
     names = [format_task_name(r.task, r.editor_url_scheme) for r in failures]
     short = [name.plain.partition("::")[2] or name.plain for name in names]

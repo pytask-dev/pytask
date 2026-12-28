@@ -114,6 +114,7 @@ def task_remove():
     assert "product" in session.dag_integrity_errors[0]
     assert all(r.outcome == TaskOutcome.SUCCESS for r in session.execution_reports)
     output = capsys.readouterr().out
+    assert "DAG Integrity Errors" in output
     if compact:
         assert "Product disappeared during the build" in output
         assert "task_remove.py::task_write\n  out" in output
@@ -123,8 +124,29 @@ def task_remove():
             .startswith("1 DAG integrity error · 2 succeeded")
         )
     else:
-        assert "DAG Integrity Errors" in output
         assert "DAG integrity error" in output
+
+
+def test_compact_dag_integrity_errors_are_separated(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(console, "is_interactive", True)
+    (tmp_path / "task_multi.py").write_text("""
+from pathlib import Path
+from pytask import DirectoryNode, task
+
+def task_read_one(files=DirectoryNode(pattern="*.csv")): pass
+def task_read_two(files=DirectoryNode(pattern="*.csv")): pass
+def task_write(produces=[Path("a.csv"), Path("b.csv")]):
+    for path in produces:
+        path.touch()
+""")
+    session = build(paths=tmp_path)
+    assert session.exit_code == ExitCode.FAILED
+    assert len(session.dag_integrity_errors) == 2
+    output = capsys.readouterr().out
+    assert "DAG Integrity Errors ─" in output
+    assert output.count("·" * 36) == 1
 
 
 def test_late_directory_writer(

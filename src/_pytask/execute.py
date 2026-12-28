@@ -496,7 +496,9 @@ def _log_task_failures(
 def _log_dag_integrity_errors(session: Session) -> None:
     if not session.dag_integrity_errors:
         return
-    if not terminal.compact(session):
+    if terminal.compact(session):
+        terminal.print_section_heading("DAG Integrity Errors")
+    else:
         console.rule(Text("DAG Integrity Errors", style=TaskOutcome.FAIL.style))
     terminal.print_integrity_errors(session)
 
