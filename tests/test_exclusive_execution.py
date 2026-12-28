@@ -33,7 +33,7 @@ def submitted(monkeypatch):
             pending[task.base_name] = future
             return future
 
-        def shutdown(self, _pending):
+        def shutdown(self):
             assert all(f.done() for f in pending.values())
 
     monkeypatch.setattr(ExecutorRegistry, "resolve", lambda *_: Backend)
