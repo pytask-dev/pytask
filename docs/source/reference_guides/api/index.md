@@ -6,6 +6,7 @@ avoid one long reference document.
 - [CLI Imports](cli_and_programmatic.md)
 - [Functional Interfaces](functional_interfaces.md)
 - [Core Classes and Exceptions](core_classes_and_exceptions.md)
+- [Configuration](configuration.md)
 - [Marks](marks.md)
 - [Nodes and Tasks](nodes_and_tasks.md)
 - [Outcomes, Reports, and Warnings](outcomes_reports_and_warnings.md)
