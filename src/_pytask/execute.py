@@ -17,6 +17,7 @@ from _pytask.config_utils import is_experimental_execution
 from _pytask.console import console
 from _pytask.console import create_summary_panel
 from _pytask.console import create_url_style_for_task
+from _pytask.console import format_file_tasks
 from _pytask.console import format_node_name
 from _pytask.console import format_strings_as_flat_tree
 from _pytask.console import unify_styles
@@ -239,12 +240,23 @@ def check_freshness(session: Session, task: PTask) -> None:  # noqa: C901, PLR09
             )
             if is_required and not node_state:
                 msg = f"{task.name!r} requires missing node {node.name!r}."
+                msg += " Check the input path or declare a task that produces it."
                 if IS_FILE_SYSTEM_CASE_SENSITIVE:
                     msg += (
                         "\n\n(Hint: Your file-system is case-sensitive. Check the "
                         "paths' capitalization carefully.)"
                     )
-                raise NodeNotFoundError(msg)
+                error = NodeNotFoundError(msg)
+                root = session.config["root"]
+                if (
+                    node_signature in predecessors
+                    and isinstance(node, PNode)
+                    and _group_missing_inputs(session)
+                ):
+                    error.missing_input = format_node_name(
+                        node, (root,)
+                    ).plain.removeprefix(f"{root.name}/")
+                raise error
 
             previous = session.config["lockfile_state"].get_recorded_state(task, node)
             if node_state is not None and node_state == previous:
@@ -420,6 +432,7 @@ def pytask_execute_log_end(session: Session, reports: list[ExecutionReport]) -> 
     counts = count_outcomes(reports, TaskOutcome)
 
     compact = terminal.compact(session)
+    reports = _report_missing_inputs(session, reports)
     _log_task_failures(session, reports, compact=compact)
 
     _log_dag_integrity_errors(session)
@@ -481,3 +494,30 @@ def _log_dag_integrity_errors(session: Session) -> None:
         console.rule(Text("DAG Integrity Errors", style=TaskOutcome.FAIL.style))
         for message in session.dag_integrity_errors:
             console.print(Text(message))
+
+
+def _report_missing_inputs(
+    session: Session, reports: list[ExecutionReport]
+) -> list[ExecutionReport]:
+    """Group missing dependencies while preserving other failure details."""
+    if not _group_missing_inputs(session):
+        return reports
+    files: dict[str, list[str]] = {}
+    remaining = []
+    for report in reports:
+        if name := report.missing_input:
+            files.setdefault(name, []).append(report.task.name)
+        else:
+            remaining.append(report)
+    if files:
+        console.print(format_file_tasks(files, missing=True))
+        console.print()
+    return remaining
+
+
+def _group_missing_inputs(session: Session) -> bool:
+    return (
+        terminal.compact(session)
+        and session.config["show_traceback"]
+        and session.config.get("tb", "auto") == "auto"
+    )

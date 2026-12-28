@@ -239,6 +239,7 @@ class _ReportEntry(NamedTuple):
     task: PTask
     duration: float
     position: int
+    grouped: bool = False
 
 
 @dataclass(eq=False, kw_only=True)
@@ -377,7 +378,7 @@ class LiveExecution:
         previous = ""
         running = 0
         entries: list[_ReportEntry | _TaskEntry] = [
-            *reports,
+            *(r for r in reports if live or not r.grouped),
             *self._running_tasks.values(),
         ]
         if live or not self.sort_final_table:
@@ -455,6 +456,7 @@ class LiveExecution:
                 task=new_report.task,
                 duration=duration,
                 position=entry.position,
+                grouped=bool(new_report.missing_input),
             )
         )
         if self.render_immediately:

@@ -14,6 +14,7 @@ from rich.theme import Theme
 
 from _pytask.capture_utils import ShowCapture
 from _pytask.console import format_task_name
+from _pytask.exceptions import NodeNotFoundError
 from _pytask.outcomes import CollectionOutcome
 from _pytask.outcomes import TaskOutcome
 from _pytask.traceback import OptionalExceptionInfo
@@ -54,11 +55,7 @@ class CollectionReport:
         header = "Error" if self.node is None else f"Could not collect {self.node.name}"
         assert self.exc_info is not None
         traceback = Traceback(self.exc_info)
-        yield Rule(
-            Text(header, style=CollectionOutcome.FAIL.style),
-            style=CollectionOutcome.FAIL.style,
-        )
-        yield ""
+        yield Text(header, style="bold red")
         yield traceback
         yield ""
 
@@ -105,6 +102,18 @@ class ExecutionReport:
     show_capture: ClassVar[ShowCapture] = ShowCapture.ALL
     compact: ClassVar[bool] = False
     tb: ClassVar[TracebackMode] = "auto"
+
+    @property
+    def missing_input(self) -> str | None:
+        """Return the input for a grouped diagnostic if no output would be lost."""
+        error = self.exc_info[1] if self.exc_info else None
+        if (
+            self.outcome == TaskOutcome.FAIL
+            and isinstance(error, NodeNotFoundError)
+            and not self.sections
+        ):
+            return error.missing_input
+        return None
 
     @classmethod
     def from_task_and_exception(
