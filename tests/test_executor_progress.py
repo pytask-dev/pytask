@@ -41,7 +41,8 @@ def test_progress_lifetime():
 
 
 @pytest.mark.parametrize("verbose", [0, 1, 2])
-def test_executor_progress(tmp_path, monkeypatch, verbose):
+@pytest.mark.parametrize("wrapped", [False, True])
+def test_executor_progress(tmp_path, monkeypatch, verbose, wrapped):
     (tmp_path / "task_case.py").write_text("def task_fit(): pass")
     displayed = Event()
     capacity_checks = 0
@@ -87,7 +88,9 @@ def test_executor_progress(tmp_path, monkeypatch, verbose):
 
     def register(registry):
         init(registry)
-        registry.register("batch", Backend, progress_notifications=True)
+        registry.register(
+            "batch", _wrap(Backend) if wrapped else Backend, progress_notifications=True
+        )
 
     monkeypatch.setattr(ExecutorRegistry, "__init__", register)
     monkeypatch.setattr(LiveExecution, "update_progress", observe)
@@ -110,3 +113,10 @@ def _check_display(live, verbose):
     assert "queued" in output
     assert "731" in output
     assert ("[Resources]" in output) == (verbose == 2)
+
+
+def _wrap(backend):
+    def factory(session, **kwargs):
+        return backend(session, **kwargs)
+
+    return factory

@@ -183,21 +183,16 @@ class ExecutionLoop:
         try:
             config = self.session.config
             for name, factory in config["_executor_factories"].items():
-                options: dict[str, Any] = {
-                    "notify_capacity_changed": self.inbox.capacity_changed
-                }
-                if name in self.progress_routes:
-                    options["report_progress"] = self.progress.publish
                 # Adapters are cheap. Only submit may provision a worker pool.
                 if config["dry_run"] or config["explain"]:
                     self.executors[name] = SequentialExecutor(self.session)
-                else:
-                    supported = {
-                        key: value
-                        for key, value in options.items()
-                        if _accepts_callback(factory, key)
-                    }
-                    self.executors[name] = factory(self.session, **supported)
+                    continue
+                options: dict[str, Any] = {}
+                if _accepts_callback(factory, "notify_capacity_changed"):
+                    options["notify_capacity_changed"] = self.inbox.capacity_changed
+                if name in self.progress_routes:
+                    options["report_progress"] = self.progress.publish
+                self.executors[name] = factory(self.session, **options)
             self._schedule()
         except BaseException as error:
             self._shutdown(error)
