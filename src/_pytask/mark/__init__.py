@@ -126,7 +126,15 @@ def pytask_post_parse(config: dict[str, Any]) -> None:
 
 @dataclass(slots=True)
 class KeywordMatcher:
-    """Match substrings of stable task IDs, function attributes and marker names."""
+    """A matcher for keywords.
+
+    Given a list of names, matches any substring of one of these names. The string
+    inclusion check is case-insensitive.
+
+    Matches the full task name, including the module path relative to the project
+    root for tasks defined in files. Also matches marker names and the names of
+    attributes assigned to the task function.
+    """
 
     _names: AbstractSet[str]
 

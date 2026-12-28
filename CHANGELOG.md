@@ -7,9 +7,9 @@ releases are available on [PyPI](https://pypi.org/project/pytask) and
 
 ## 0.8.0 - Unreleased
 
-- `-k` and string expressions in `@task(after=...)` now match project-relative task
-  IDs even when pytask shortens the displayed names. Directory names can therefore
-  match additional tasks, including when a generator adds tasks during a build.
+- `-k` and string expressions in `@task(after=...)` now match the full task name,
+  even when pytask shortens it for display. Expressions can now match directory
+  names anywhere in the path relative to the project root.
 
 - [#1112](https://github.com/pytask-dev/pytask/pull/1112) **Breaking change.**
   pytask now stores task state exclusively in `pytask.lock`.
