@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from _pytask.config_utils import find_project_root_and_config
+from _pytask.config.utils import find_project_root_and_config
 
 
 @pytest.mark.parametrize(

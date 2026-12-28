@@ -17,7 +17,7 @@ from typing import Any
 from typing import Protocol
 from typing import cast
 
-from _pytask.config_utils import find_project_root_and_config
+from _pytask.config.utils import find_project_root_and_config
 from _pytask.data_catalog_utils import DATA_CATALOG_NAME_FIELD
 from _pytask.exceptions import NodeNotCollectedError
 from _pytask.models import NodeInfo

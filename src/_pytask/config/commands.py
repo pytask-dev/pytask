@@ -13,17 +13,17 @@ from typing import Any
 import click
 import tomlkit
 
-from _pytask.config_migrate import _format_diff
-from _pytask.config_migrate import _locate_migration_file
-from _pytask.config_migrate import _migrate_document
-from _pytask.config_migrate import _parse_migration_file
-from _pytask.config_runtime import ConfigInvocation
-from _pytask.config_runtime import resolve_invocation
-from _pytask.config_schema import ConfigSchema
-from _pytask.config_schema import OptionSpec
-from _pytask.config_schema import read_config_file
-from _pytask.config_setup import build_schema
-from _pytask.config_utils import find_project_root_and_config
+from _pytask.config.migrate import _format_diff
+from _pytask.config.migrate import _locate_migration_file
+from _pytask.config.migrate import _migrate_document
+from _pytask.config.migrate import _parse_migration_file
+from _pytask.config.runtime import ConfigInvocation
+from _pytask.config.runtime import resolve_invocation
+from _pytask.config.schema import ConfigSchema
+from _pytask.config.schema import OptionSpec
+from _pytask.config.schema import read_config_file
+from _pytask.config.setup import build_schema
+from _pytask.config.utils import find_project_root_and_config
 from _pytask.exceptions import ConfigurationError
 from _pytask.outcomes import ExitCode
 from _pytask.pluginmanager import hookimpl
@@ -33,7 +33,7 @@ from _pytask.warnings_utils import PytaskWarning
 if TYPE_CHECKING:
     from pluggy import PluginManager
 
-    from _pytask.config_resolver import ResolvedConfig
+    from _pytask.config.resolver import ResolvedConfig
 
 
 __all__ = ["config_group", "pytask_extend_command_line_interface"]
@@ -100,7 +100,7 @@ def _drop_consumed_legacy_unknowns(pm: PluginManager, resolved: ResolvedConfig) 
     """Ignore unknown keys that a legacy plugin's parse hook consumes."""
     if not resolved.unknown:
         return
-    from _pytask.config_runtime import LegacyConfigDict  # noqa: PLC0415
+    from _pytask.config.runtime import LegacyConfigDict  # noqa: PLC0415
 
     config = LegacyConfigDict(resolved.to_flat_dict())
     config["pm"] = pm

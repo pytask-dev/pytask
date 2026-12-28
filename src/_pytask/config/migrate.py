@@ -11,11 +11,11 @@ import tomlkit
 from tomlkit.exceptions import TOMLKitError
 from tomlkit.items import Table
 
-from _pytask.config_utils import find_project_root_and_config
+from _pytask.config.utils import find_project_root_and_config
 from _pytask.exceptions import ConfigurationError
 
 if TYPE_CHECKING:
-    from _pytask.config_schema import ConfigSchema
+    from _pytask.config.schema import ConfigSchema
 
 
 def _parse_migration_file(path: Path) -> tuple[str, tomlkit.TOMLDocument]:

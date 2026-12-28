@@ -45,7 +45,7 @@ def pytask_add_hooks(pm: PluginManager) -> None:
         "_pytask.collect",
         "_pytask.collect_command",
         "_pytask.config",
-        "_pytask.config_command",
+        "_pytask.config.commands",
         "_pytask.dag",
         "_pytask.dag_command",
         "_pytask.debugging",

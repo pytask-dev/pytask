@@ -12,13 +12,13 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 from typing import Any
 
-from _pytask.config_schema import UNSET
-from _pytask.config_schema import ConfigSchema
-from _pytask.config_schema import ConfigValue
-from _pytask.config_schema import OptionSpec
-from _pytask.config_schema import Origin
-from _pytask.config_schema import _jsonable
-from _pytask.config_schema import parse_override_value
+from _pytask.config.schema import UNSET
+from _pytask.config.schema import ConfigSchema
+from _pytask.config.schema import ConfigValue
+from _pytask.config.schema import OptionSpec
+from _pytask.config.schema import Origin
+from _pytask.config.schema import _jsonable
+from _pytask.config.schema import parse_override_value
 from _pytask.exceptions import ConfigurationError
 from _pytask.shared import parse_paths
 from _pytask.shared import to_list

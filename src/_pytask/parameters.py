@@ -12,7 +12,7 @@ import click
 from click import Context
 
 from _pytask.click import get_command
-from _pytask.config_utils import set_defaults_from_config
+from _pytask.config.utils import set_defaults_from_config
 from _pytask.path import import_path
 from _pytask.pluginmanager import hookimpl
 from _pytask.pluginmanager import register_hook_impls_from_modules
@@ -171,8 +171,8 @@ def _load_hook_module_names(  # noqa: C901
 
         pm.register(HookModule)
         loaded.update(new_modules)
-        from _pytask.config_setup import get_cli  # noqa: PLC0415
-        from _pytask.config_setup import invalidate_schema  # noqa: PLC0415
+        from _pytask.config.setup import get_cli  # noqa: PLC0415
+        from _pytask.config.setup import invalidate_schema  # noqa: PLC0415
 
         cli = get_cli()
         extended = _EXTENDED_HOOK_CLI_MODULES.setdefault(cli, set())
@@ -229,7 +229,7 @@ def preload_hook_modules(args: list[str]) -> None:  # noqa: C901, PLR0912
     if no_config:
         config_path = None
     elif config_path is None and not hook_modules:
-        from _pytask.config_utils import find_project_root_and_config  # noqa: PLC0415
+        from _pytask.config.utils import find_project_root_and_config  # noqa: PLC0415
 
         path_candidates = [
             Path(arg).resolve()
@@ -247,7 +247,7 @@ def preload_hook_modules(args: list[str]) -> None:  # noqa: C901, PLR0912
 
     if config_path is not None and config_path.exists() and not hook_modules:
         try:
-            from _pytask.config_schema import read_config_file  # noqa: PLC0415
+            from _pytask.config.schema import read_config_file  # noqa: PLC0415
 
             values, _ = read_config_file(config_path)
         except Exception:  # noqa: BLE001

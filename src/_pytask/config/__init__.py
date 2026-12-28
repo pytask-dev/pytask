@@ -8,15 +8,15 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 from typing import Any
 
-from _pytask.config_runtime import ConfigInvocation
-from _pytask.config_runtime import LegacyConfigDict
-from _pytask.config_runtime import get_active_invocation
-from _pytask.config_runtime import prepare_programmatic_invocation
-from _pytask.config_runtime import resolve_invocation
-from _pytask.config_schema import ConfigSchema
-from _pytask.config_schema import is_unset
-from _pytask.config_setup import build_schema
-from _pytask.config_utils import is_experimental_execution
+from _pytask.config.runtime import ConfigInvocation
+from _pytask.config.runtime import LegacyConfigDict
+from _pytask.config.runtime import get_active_invocation
+from _pytask.config.runtime import prepare_programmatic_invocation
+from _pytask.config.runtime import resolve_invocation
+from _pytask.config.schema import ConfigSchema
+from _pytask.config.schema import is_unset
+from _pytask.config.setup import build_schema
+from _pytask.config.utils import is_experimental_execution
 from _pytask.console import console
 from _pytask.exceptions import ConfigurationError
 from _pytask.exclusive import parse_group_limits

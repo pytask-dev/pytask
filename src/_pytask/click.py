@@ -187,10 +187,10 @@ class ColoredCommand(Command):
 
     def invoke(self, ctx: Context) -> Any:
         """Activate the runtime configuration invocation around the callback."""
-        from _pytask.config_runtime import default_cli_invocation  # noqa: PLC0415
-        from _pytask.config_runtime import make_invocation_from_click  # noqa: PLC0415
-        from _pytask.config_runtime import reset_active_invocation  # noqa: PLC0415
-        from _pytask.config_runtime import set_active_invocation  # noqa: PLC0415
+        from _pytask.config.runtime import default_cli_invocation  # noqa: PLC0415
+        from _pytask.config.runtime import make_invocation_from_click  # noqa: PLC0415
+        from _pytask.config.runtime import reset_active_invocation  # noqa: PLC0415
+        from _pytask.config.runtime import set_active_invocation  # noqa: PLC0415
 
         state = ctx.meta.get("pytask_bootstrap")
         if state is not None:

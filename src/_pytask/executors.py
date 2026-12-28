@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING
 from typing import Any
 from typing import Protocol
 
-from _pytask.config_utils import is_experimental_execution
+from _pytask.config.utils import is_experimental_execution
 from _pytask.debugging import debug_result
 from _pytask.debugging import trace_task
 from _pytask.mark_utils import get_marks

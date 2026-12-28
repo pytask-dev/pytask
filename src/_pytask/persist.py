@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 from typing import Any
 
-from _pytask.config_utils import is_experimental_execution
+from _pytask.config.utils import is_experimental_execution
 from _pytask.dag_utils import node_and_neighbors
 from _pytask.mark_utils import has_mark
 from _pytask.node_protocols import PProvisionalNode

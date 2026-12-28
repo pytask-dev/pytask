@@ -12,7 +12,7 @@ from typing import cast
 from rich.text import Text
 
 from _pytask.config import IS_FILE_SYSTEM_CASE_SENSITIVE
-from _pytask.config_utils import is_experimental_execution
+from _pytask.config.utils import is_experimental_execution
 from _pytask.console import console
 from _pytask.console import create_summary_panel
 from _pytask.console import create_url_style_for_task

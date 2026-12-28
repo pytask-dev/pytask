@@ -11,9 +11,9 @@ from typing import cast
 
 import click
 
-from _pytask.config_runtime import build_bootstrap_state
-from _pytask.config_schema import is_unset
-from _pytask.config_schema import read_config_file
+from _pytask.config.runtime import build_bootstrap_state
+from _pytask.config.schema import is_unset
+from _pytask.config.schema import read_config_file
 from _pytask.exceptions import ConfigurationError
 from _pytask.shared import parse_paths
 from _pytask.shared import to_list
@@ -51,7 +51,7 @@ def set_defaults_from_config(  # noqa: C901
     context.params["root"] = root
 
     if config_path is not None:
-        from _pytask.config_setup import build_schema  # noqa: PLC0415
+        from _pytask.config.setup import build_schema  # noqa: PLC0415
         from _pytask.pluginmanager import storage  # noqa: PLC0415
 
         pm = storage.get()
@@ -64,7 +64,7 @@ def set_defaults_from_config(  # noqa: C901
         # configuration values through ``ctx.params``.
         expanded = file_values
         if expanded:
-            from _pytask.config_resolver import _expand_nested_values  # noqa: PLC0415
+            from _pytask.config.resolver import _expand_nested_values  # noqa: PLC0415
 
             expanded = _expand_nested_values(schema, expanded)
         for key, value_ in expanded.items():

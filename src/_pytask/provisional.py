@@ -9,7 +9,7 @@ from typing import Any
 
 from _pytask.collect import _clear_annotation_locals
 from _pytask.config import hookimpl
-from _pytask.config_utils import is_experimental_execution
+from _pytask.config.utils import is_experimental_execution
 from _pytask.exceptions import CollectionError
 from _pytask.execute_utils import execute_task
 from _pytask.lockfile import validate_lockfile_ids

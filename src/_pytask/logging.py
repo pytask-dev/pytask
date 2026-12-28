@@ -20,7 +20,7 @@ from rich.text import Text
 
 import _pytask
 from _pytask.capture_utils import ShowCapture
-from _pytask.config_utils import is_experimental_execution
+from _pytask.config.utils import is_experimental_execution
 from _pytask.console import console
 from _pytask.pluginmanager import hookimpl
 from _pytask.reports import ExecutionReport

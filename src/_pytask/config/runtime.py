@@ -9,15 +9,15 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 from typing import Any
 
-from _pytask.config_resolver import resolve_config
-from _pytask.config_schema import ConfigSchema
-from _pytask.config_schema import read_config_file
+from _pytask.config.resolver import resolve_config
+from _pytask.config.schema import ConfigSchema
+from _pytask.config.schema import read_config_file
 
 if TYPE_CHECKING:
     import click
     from pluggy import PluginManager
 
-    from _pytask.config_resolver import ResolvedConfig
+    from _pytask.config.resolver import ResolvedConfig
 
 
 __all__ = [
@@ -128,7 +128,7 @@ def prepare_programmatic_invocation(  # noqa: C901, PLR0912
     explicit_keys: set[str] | None = None,
 ) -> ConfigInvocation:
     """Prepare a configuration invocation from programmatic arguments."""
-    from _pytask.config_utils import find_project_root_and_config  # noqa: PLC0415
+    from _pytask.config.utils import find_project_root_and_config  # noqa: PLC0415
 
     api_values: dict[str, Any] = {}
     config_value = raw_config.get("config")
@@ -192,7 +192,7 @@ def _resolve_with_invocation(
     invocation: ConfigInvocation,
     schema: ConfigSchema | None,
 ) -> ResolvedConfig:
-    from _pytask.config_setup import build_schema  # noqa: PLC0415
+    from _pytask.config.setup import build_schema  # noqa: PLC0415
 
     if schema is None:
         assert pm is not None
@@ -221,14 +221,14 @@ def resolve_invocation(
 
 
 def _is_unset(value: Any) -> bool:
-    from _pytask.config_schema import is_unset  # noqa: PLC0415
+    from _pytask.config.schema import is_unset  # noqa: PLC0415
 
     return is_unset(value)
 
 
 def build_bootstrap_state(ctx: click.Context) -> dict[str, Any]:
     """Create bootstrap state from the Click context's early parameters."""
-    from _pytask.config_utils import find_project_root_and_config  # noqa: PLC0415
+    from _pytask.config.utils import find_project_root_and_config  # noqa: PLC0415
     from _pytask.shared import parse_paths  # noqa: PLC0415
 
     no_config = bool(ctx.params.get("no_config", False))

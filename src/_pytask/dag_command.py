@@ -16,9 +16,9 @@ from _pytask.click import ColoredCommand
 from _pytask.click import EnumChoice
 from _pytask.compat import check_for_optional_program
 from _pytask.compat import import_optional_dependency
-from _pytask.config_runtime import prepare_programmatic_invocation
-from _pytask.config_runtime import reset_active_invocation
-from _pytask.config_runtime import set_active_invocation
+from _pytask.config.runtime import prepare_programmatic_invocation
+from _pytask.config.runtime import reset_active_invocation
+from _pytask.config.runtime import set_active_invocation
 from _pytask.console import console
 from _pytask.dag import create_dag
 from _pytask.exceptions import CollectionError

@@ -6,9 +6,9 @@ import tomllib
 
 import click
 
-from _pytask import config_command
-from _pytask.config_command import pytask_extend_command_line_interface
-from _pytask.config_schema import ConfigSchema
+from _pytask.config import commands as config_command
+from _pytask.config.commands import pytask_extend_command_line_interface
+from _pytask.config.schema import ConfigSchema
 
 
 @click.group()

@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 from typing import Any
 
-from _pytask.config_utils import is_experimental_execution
+from _pytask.config.utils import is_experimental_execution
 from _pytask.mark_utils import get_marks
 from _pytask.mark_utils import has_mark
 from _pytask.outcomes import Skipped

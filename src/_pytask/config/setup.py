@@ -9,7 +9,7 @@ from typing import Any
 
 import click
 
-from _pytask.config_schema import ConfigSchema
+from _pytask.config.schema import ConfigSchema
 from _pytask.shared import parse_markers
 from _pytask.shared import parse_paths
 from _pytask.shared import to_list
