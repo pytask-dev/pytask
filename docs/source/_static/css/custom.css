@@ -12,10 +12,32 @@
     --md-accent-fg-color--transparent: #56dace17;
 }
 
-.md-nav--primary .md-nav__link--active {
-    border-inline-start: 2px solid var(--md-typeset-a-color);
-    padding-inline-start: 0.4rem;
-    color: var(--md-typeset-a-color);
+/* A section link and its toggle share one highlight and one accent line. */
+.md-nav--primary .md-nav__container {
+    gap: 0;
+    align-items: stretch;
+}
+
+.md-nav--primary .md-nav__container > .md-nav__link {
+    margin-inline: 0;
+}
+
+.md-nav--primary .md-nav__link {
+    border-radius: 0;
+}
+
+.md-nav--primary .md-nav__item > .md-nav__link--active,
+.md-nav--primary .md-nav__container:has(> .md-nav__link--active) {
+    background: var(--md-accent-fg-color--transparent);
+    box-shadow: inset 2px 0 var(--md-typeset-a-color);
+}
+
+.md-nav--primary .md-nav__container > .md-nav__link--active {
+    background: transparent;
+}
+
+.md-nav--primary .md-nav__container > label.md-nav__link--active:hover {
+    color: var(--md-default-fg-color);
 }
 
 .md-typeset :not(pre) > code {
