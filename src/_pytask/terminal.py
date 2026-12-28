@@ -25,6 +25,7 @@ if TYPE_CHECKING:
 
     from pluggy._manager import DistFacade
 
+    from _pytask.dag_integrity import IntegrityIssue
     from _pytask.reports import ExecutionReport
     from _pytask.session import Session
 
@@ -164,12 +165,19 @@ _LABELS = {
 }
 
 
-def summary(counts: Mapping[TaskOutcome, int], *, warnings: int = 0) -> Text:
+def summary(
+    counts: Mapping[TaskOutcome, int], *, warnings: int = 0, integrity_errors: int = 0
+) -> Text:
     parts = [
         Text(f"{counts[outcome]} {label}", style=style)
         for outcome, (label, style) in _LABELS.items()
         if counts.get(outcome)
     ]
+    if integrity_errors:
+        noun = "error" if integrity_errors == 1 else "errors"
+        parts.insert(
+            0, Text(f"{integrity_errors} DAG integrity {noun}", style=f"bold {ERROR}")
+        )
     if not parts:
         parts.append(Text("0 tasks"))
     if warnings:
@@ -279,6 +287,49 @@ def task_row(
         else Text(f"{duration:.2f}s", style=CONTEXT),
     )
     return module
+
+
+def print_integrity_errors(session: Session) -> None:
+    """Render task and file context without parsing public error strings."""
+    audit = session._dag_integrity
+    for message in session.dag_integrity_errors:
+        diagnostic = audit.diagnostics.get(message) if audit else None
+        if diagnostic is None:
+            console.print(Text(message, style=ERROR))
+            console.print()
+            continue
+        task, issue = diagnostic
+        module, _, name = task.partition("::")
+        console.print(Text(issue.title, style=f"bold {ERROR}"))
+        console.print()
+        if name:
+            console.print(Text(module, style=CONTEXT))
+        console.print(Text(f"  {name or task}"))
+        subject = issue.subject.removeprefix(f"{session.config['root'].name}/")
+        console.print(Text(f"    {subject}", style=CONTEXT))
+        if issue.files:
+            _print_directory_changes(issue)
+        if issue.producer:
+            producer_module, _, short = issue.producer.partition("::")
+            producer = short if short and producer_module == module else issue.producer
+            console.print(Text(f"    Produced by {producer}", style=CONTEXT))
+        console.print()
+        if issue.explanation:
+            console.print(Text(issue.explanation))
+            console.print()
+        for hint in issue.advice:
+            console.print(Text(hint, style=INFO))
+        if issue.advice:
+            console.print()
+
+
+def _print_directory_changes(issue: IntegrityIssue) -> None:
+    console.print()
+    marker = "+" if issue.gained else "\u2212"
+    for path in issue.files:
+        console.print(Text.assemble((f"  {marker} ", CAUTION), path))
+    if issue.omitted:
+        console.print(Text(f"    … and {issue.omitted} more", style=CONTEXT))
 
 
 def print_failures(failures: list[ExecutionReport], *, show_traceback: bool) -> None:

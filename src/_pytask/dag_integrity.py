@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
+from dataclasses import dataclass
 from itertools import count
 from typing import TYPE_CHECKING
 from typing import cast
@@ -25,6 +26,21 @@ if TYPE_CHECKING:
 _VALID = {TaskOutcome.SUCCESS, TaskOutcome.SKIP_UNCHANGED, TaskOutcome.PERSISTENCE}
 
 
+@dataclass(frozen=True)
+class IntegrityIssue:
+    """Keep terminal details alongside the plain session diagnostic."""
+
+    message: str
+    title: str
+    subject: str
+    files: tuple[str, ...] = ()
+    gained: bool = False
+    omitted: int = 0
+    producer: str | None = None
+    explanation: str = ""
+    advice: tuple[str, ...] = ()
+
+
 class DAGIntegrity:
     """Track observations at task boundaries independently of persisted states."""
 
@@ -37,7 +53,8 @@ class DAGIntegrity:
         self.states: dict[str, list[tuple[str, str, PNode, str | None]]] = defaultdict(
             list
         )
-        self.errors: dict[str, list[str]] = defaultdict(list)
+        self.errors: dict[str, list[IntegrityIssue]] = defaultdict(list)
+        self.diagnostics: dict[str, tuple[str, IntegrityIssue]] = {}
 
     def snapshot(self, task: PTask, role: str, known: dict[str, str | None]) -> None:
         """Reuse the states read by freshness, persistence or product checks."""
@@ -83,13 +100,24 @@ class DAGIntegrity:
                     if signature not in final:
                         final[signature] = node.state()
                 except Exception as e:  # noqa: BLE001 - custom node state errors
-                    self.errors[key].append(f"Cannot verify {role} {node.name!r}: {e}")
+                    self.errors[key].append(
+                        IntegrityIssue(
+                            f"Cannot verify {role} {node.name!r}: {e}",
+                            f"Cannot verify {role}",
+                            node.name,
+                            explanation=str(e),
+                        )
+                    )
                     continue
                 after = final[signature]
                 if after != before:
                     change = "disappeared" if after is None else "changed"
                     self.errors[key].append(
-                        f"The {role} {node.name!r} {change} during the build."
+                        IntegrityIssue(
+                            f"The {role} {node.name!r} {change} during the build.",
+                            f"{role.capitalize()} {change} during the build",
+                            node.name,
+                        )
                     )
 
     def check_directories(self, session: Session) -> set[tuple[str, str]]:
@@ -103,7 +131,14 @@ class DAGIntegrity:
             try:
                 final = set(node.collect())
             except OSError as e:
-                self.errors[key].append(f"Cannot verify {label}: {e}")
+                self.errors[key].append(
+                    IntegrityIssue(
+                        f"Cannot verify {label}: {e}",
+                        "Cannot verify directory dependency",
+                        label,
+                        explanation=str(e),
+                    )
+                )
                 continue
 
             groups: dict[tuple[str, str | None], list[Path]] = defaultdict(list)
@@ -121,16 +156,39 @@ class DAGIntegrity:
                 groups[change, writer].append(path)
 
             for (change, writer), paths in groups.items():
-                detail = _directory_advice(session, key, writer, change)
+                advice = _directory_advice(session, key, writer, change)
                 noun = "file" if len(paths) == 1 else "files"
                 assert node.root_dir is not None
                 names = [str(path.relative_to(node.root_dir)) for path in paths[:10]]
-                if len(paths) > len(names):
-                    names.append(f"… and {len(paths) - len(names)} more")
+                omitted = len(paths) - len(names)
                 listing = "\n    ".join(names)
+                if omitted:
+                    listing += f"\n    … and {omitted} more"
+                producer = dag.nodes[writer].name if writer is not None else None
+                detail = f"Declared producer: {producer!r}. " if producer else ""
+                explanation = ""
+                if change == "gained":
+                    explanation = "The task did not receive these files as inputs."
+                    detail += f"{explanation} "
+                    if len(paths) == 1:
+                        explanation = "The task did not receive this file as input."
+                detail += " ".join(advice)
+                root = node.root_dir
+                if root.is_relative_to(session.config["root"]):
+                    root = root.relative_to(session.config["root"])
                 self.errors[key].append(
-                    f"{label} {change} {len(paths)} {noun} during the build."
-                    f"\n    {listing}\n{detail}"
+                    IntegrityIssue(
+                        f"{label} {change} {len(paths)} {noun} during the build."
+                        f"\n    {listing}\n{detail}",
+                        "Directory dependency changed",
+                        f"{arg} · {root / node.pattern}",
+                        files=tuple(names),
+                        gained=change == "gained",
+                        omitted=omitted,
+                        producer=producer,
+                        explanation=explanation,
+                        advice=tuple(advice),
+                    )
                 )
         return removed
 
@@ -152,8 +210,13 @@ class DAGIntegrity:
                 ):
                     name = session.dag.nodes[producer].name
                     self.errors[key].append(
-                        f"Setup began before producer {name!r} finished "
-                        f"for dependency {dependency!r}."
+                        IntegrityIssue(
+                            f"Setup began before producer {name!r} finished "
+                            f"for dependency {dependency!r}.",
+                            "Task setup started before its producer finished",
+                            dependency,
+                            producer=name,
+                        )
                     )
 
     def validate(self, session: Session) -> None:
@@ -164,9 +227,10 @@ class DAGIntegrity:
         for report in session.execution_reports:
             messages = self.errors.get(report.task.signature)
             if messages and report.outcome in _VALID:
-                session.dag_integrity_errors.extend(
-                    f"{report.task.name}: {message}" for message in messages
-                )
+                for issue in messages:
+                    message = f"{report.task.name}: {issue.message}"
+                    session.dag_integrity_errors.append(message)
+                    self.diagnostics[message] = (report.task.name, issue)
                 affected.append(report.task)
         if affected:
             invalidate_task_states(session, affected)
@@ -174,19 +238,18 @@ class DAGIntegrity:
 
 def _directory_advice(
     session: Session, consumer: str, writer: str | None, change: str
-) -> str:
+) -> list[str]:
     from _pytask.provisional_utils import ordering_hint  # noqa: PLC0415
 
     dag = session.dag
     producer = cast("PTask", dag.nodes[writer]) if writer is not None else None
-    advice = [f"Declared producer: {producer.name!r}."] if producer else []
+    advice = []
     if change == "lost":
         advice.append(
             "Check whether another task or an external process removed these "
             "inputs. Keep them available throughout the build."
         )
     else:
-        advice.append("The task did not receive these files as inputs.")
         if producer is None:
             advice.append(
                 "If a task creates these inputs, declare them as its products. "
@@ -198,7 +261,7 @@ def _directory_advice(
             "For generated results, use separate input and output directories "
             "or narrow the input pattern."
         )
-    return " ".join(advice)
+    return advice
 
 
 def invalidate_task_states(session: Session, tasks: list[PTask]) -> None:

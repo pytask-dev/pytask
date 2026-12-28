@@ -217,7 +217,11 @@ def pytask_log_session_footer(
         warnings = (
             0 if session.config.get("disable_warnings") else len(session.warnings)
         )
-        result = terminal.summary(counts, warnings=warnings)
+        result = terminal.summary(
+            counts,
+            warnings=warnings,
+            integrity_errors=len(session.dag_integrity_errors),
+        )
         if not (session.config.get("dry_run") or session.config.get("explain")):
             result.append(f" · {duration:.2f}s", style=terminal.CONTEXT)
         console.print(result)

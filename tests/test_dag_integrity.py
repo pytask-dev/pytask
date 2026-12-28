@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from _pytask.console import console
 from _pytask.dag_integrity import DAGIntegrity
 from _pytask.dag_integrity import invalidate_task_states
 from _pytask.lockfile import LockfileState
@@ -88,7 +89,15 @@ def task_modify(data=Path("out"),trigger=Path("trigger")):
     assert all(ref() is None for ref in references)
 
 
-def test_product_removed(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+@pytest.mark.parametrize("compact", [False, True])
+def test_product_removed(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    compact: bool,
+) -> None:
+    monkeypatch.setattr(console, "is_interactive", compact)
     (tmp_path / "task_remove.py").write_text("""
 from pathlib import Path
 from pytask import task
@@ -104,11 +113,23 @@ def task_remove():
     assert "product" in session.dag_integrity_errors[0]
     assert all(r.outcome == TaskOutcome.SUCCESS for r in session.execution_reports)
     output = capsys.readouterr().out
-    assert "DAG Integrity Errors" in output
-    assert "DAG integrity error" in output
+    if compact:
+        assert "Product disappeared during the build" in output
+        assert "task_remove.py\n  task_write\n    out" in output
+        assert (
+            output.strip()
+            .splitlines()[-1]
+            .startswith("1 DAG integrity error · 2 succeeded")
+        )
+    else:
+        assert "DAG Integrity Errors" in output
+        assert "DAG integrity error" in output
 
 
-def test_late_directory_writer(tmp_path: Path) -> None:
+def test_late_directory_writer(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(console, "is_interactive", True)
     (tmp_path / "task_late.py").write_text("""
 from pathlib import Path
 from pytask import DirectoryNode, mark, task
@@ -126,6 +147,11 @@ def task_write(produces=Path("data.csv")):
     message = session.dag_integrity_errors[0]
     for part in ["files", "*.csv", "data.csv", "task_write", "after="]:
         assert part in message
+    output = capsys.readouterr().out
+    assert "Directory dependency changed" in output
+    assert "files · *.csv" in output
+    assert "+ data.csv\n    Produced by task_write" in output
+    assert "@task(after=task_write)" in output
 
 
 def test_generated_writer_hint_works_on_clean_and_repeat_builds(tmp_path: Path) -> None:
@@ -208,8 +234,9 @@ def task_other(produces=Path("other.csv")):
 
 
 def test_group_directory_removals_without_duplicate_state_errors(
-    tmp_path: Path,
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    monkeypatch.setattr(console, "is_interactive", True)
     for name in ("a.csv", "b.csv"):
         (tmp_path / name).touch()
     (tmp_path / "task_replace.py").write_text("""
@@ -238,6 +265,14 @@ def task_replace():
     assert "d.csv" in added
     assert "declare them as its products" in added
     assert "after=" not in added
+    output = capsys.readouterr().out
+    assert "\u2212 a.csv" in output
+    assert "+ c.csv" in output
+    assert (
+        output.strip()
+        .splitlines()[-1]
+        .startswith("2 DAG integrity errors · 2 succeeded")
+    )
 
 
 def test_directory_change_downstream(tmp_path: Path) -> None:
