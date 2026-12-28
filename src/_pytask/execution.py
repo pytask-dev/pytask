@@ -6,8 +6,11 @@ import inspect
 import sys
 import time
 from contextlib import ExitStack
+from dataclasses import dataclass
 from threading import Condition
+from threading import Lock
 from typing import TYPE_CHECKING
+from typing import Any
 
 from _pytask.exceptions import ExecutionStateUnknownError
 from _pytask.execute import decide_task
@@ -30,21 +33,29 @@ if TYPE_CHECKING:
 
     from _pytask.executors import Executor
     from _pytask.logging import LoggingManager
+    from _pytask.logging_utils import TaskProgress
     from _pytask.scheduler import PScheduler
     from _pytask.session import Session
     from _pytask.task_result import TaskResult
 
 
-def _accepts_capacity_notifications(factory: Callable[..., Executor]) -> bool:
+def _accepts_callback(factory: Callable[..., Executor], name: str) -> bool:
     """Keep factories without an explicit callback parameter compatible."""
     try:
-        parameter = inspect.signature(factory).parameters.get("notify_capacity_changed")
+        parameter = inspect.signature(factory).parameters.get(name)
     except (TypeError, ValueError):
         return False
     return parameter is not None and parameter.kind in (
         inspect.Parameter.POSITIONAL_OR_KEYWORD,
         inspect.Parameter.KEYWORD_ONLY,
     )
+
+
+@dataclass(frozen=True, slots=True)
+class InboxSnapshot:
+    completed: list[Future[TaskResult]]
+    schedule: bool
+    output_ready: bool
 
 
 class CoordinatorInbox:
@@ -54,7 +65,7 @@ class CoordinatorInbox:
         self._condition = Condition()
         self._completed: list[Future[TaskResult]] = []
         self._schedule = True
-        self._logs = False
+        self._output = False
 
     def complete(self, future: Future[TaskResult]) -> None:
         with self._condition:
@@ -66,9 +77,9 @@ class CoordinatorInbox:
             self._schedule = True
             self._condition.notify()
 
-    def logs_ready(self) -> None:
+    def output_ready(self) -> None:
         with self._condition:
-            self._logs = True
+            self._output = True
             self._condition.notify()
 
     def has_completions(self) -> bool:
@@ -77,18 +88,56 @@ class CoordinatorInbox:
 
     def _wait(self) -> None:
         self._condition.wait_for(
-            lambda: self._completed or self._schedule or self._logs
+            lambda: self._completed or self._schedule or self._output
         )
 
-    def receive(self) -> tuple[list[Future[TaskResult]], bool, bool]:
+    def receive(self) -> InboxSnapshot:
         """Take one snapshot. Producers can publish while the loop processes it."""
         with self._condition:
-            if not (self._completed or self._schedule or self._logs):
+            if not (self._completed or self._schedule or self._output):
                 self._wait()
             completed, self._completed = self._completed, []
             schedule, self._schedule = self._schedule, False
-            logs, self._logs = self._logs, False
-            return completed, schedule or bool(completed), logs
+            output, self._output = self._output, False
+            return InboxSnapshot(completed, schedule or bool(completed), output)
+
+
+class ProgressBuffer:
+    """Keep at most one snapshot per active task, including between drains."""
+
+    def __init__(self, notify: Callable[[], None]) -> None:
+        self._lock = Lock()
+        self._notify = notify
+        self._latest: dict[str, TaskProgress | None] = {}
+        self._updates: dict[str, TaskProgress] = {}
+
+    def start(self, signature: str) -> None:
+        with self._lock:
+            self._latest[signature] = None
+
+    def publish(self, signature: str, progress: TaskProgress) -> None:
+        with self._lock:
+            if signature not in self._latest or self._latest[signature] == progress:
+                return
+            notify = not self._updates
+            self._latest[signature] = self._updates[signature] = progress
+        if notify:
+            self._notify()
+
+    def drain(self) -> dict[str, TaskProgress]:
+        with self._lock:
+            updates, self._updates = self._updates, {}
+            return updates
+
+    def finish(self, signature: str) -> TaskProgress | None:
+        with self._lock:
+            self._updates.pop(signature, None)
+            return self._latest.pop(signature, None)
+
+    def close(self) -> None:
+        with self._lock:
+            self._latest.clear()
+            self._updates.clear()
 
 
 class ExecutionLoop:
@@ -97,6 +146,8 @@ class ExecutionLoop:
     def __init__(self, session: Session) -> None:
         self.session = session
         self.inbox = CoordinatorInbox()
+        self.progress = ProgressBuffer(self.inbox.output_ready)
+        self.progress_routes: set[str] = set()
         self.live_logs: LoggingManager | None = None
         self.pending: dict[Future[TaskResult], tuple[PTask, float]] = {}
         self.executors: dict[str, Executor] = {}
@@ -111,11 +162,13 @@ class ExecutionLoop:
         """Fill free slots, then wait for a completion without polling workers."""
         config = self.session.config
         with ExitStack() as stack:
+            stack.callback(self.progress.close)
+            self.progress_routes = config.get("_progress_routes", set())
             if "pm" in config and (logs := config["pm"].get_plugin("loggingmanager")):
                 stack.enter_context(session_logs(logs))
                 if logs.live_log_handler is not None:
                     self.live_logs = logs
-                    stack.enter_context(logs.wake_on_log(self.inbox.logs_ready))
+                    stack.enter_context(logs.wake_on_log(self.inbox.output_ready))
             if config.get("_shared_capture") and not (
                 config["dry_run"] or config["explain"]
             ):
@@ -133,13 +186,13 @@ class ExecutionLoop:
                 # Adapters are cheap. Only submit may provision a worker pool.
                 if config["dry_run"] or config["explain"]:
                     self.executors[name] = SequentialExecutor(self.session)
-                elif _accepts_capacity_notifications(factory):
-                    self.executors[name] = factory(
-                        self.session,
-                        notify_capacity_changed=self.inbox.capacity_changed,
-                    )
-                else:
-                    self.executors[name] = factory(self.session)
+                    continue
+                options: dict[str, Any] = {}
+                if _accepts_callback(factory, "notify_capacity_changed"):
+                    options["notify_capacity_changed"] = self.inbox.capacity_changed
+                if name in self.progress_routes:
+                    options["report_progress"] = self.progress.publish
+                self.executors[name] = factory(self.session, **options)
             self._schedule()
         except BaseException as error:
             self._shutdown(error)
@@ -147,14 +200,26 @@ class ExecutionLoop:
         else:
             self._shutdown()
 
+    def _flush_output(self) -> None:
+        if self.live_logs is not None:
+            self.live_logs.drain(limit=100)
+        if self.progress_routes and (updates := self.progress.drain()):
+            live = self.session.config["pm"].get_plugin("live_execution")
+            if live is not None:
+                live.update_progress(updates)
+
     def _schedule(self) -> None:
         while self.queue.is_active() and not self.session.should_stop:
-            completed, schedule, logs = self.inbox.receive()
-            for future in completed:
+            snapshot = self.inbox.receive()
+            for future in snapshot.completed:
                 self._finish(future)
-            if logs and self.live_logs is not None:
-                self.live_logs.drain(limit=100)
-            if not schedule or self.session.should_stop or not self.queue.is_active():
+            if snapshot.output_ready:
+                self._flush_output()
+            if (
+                not snapshot.schedule
+                or self.session.should_stop
+                or not self.queue.is_active()
+            ):
                 continue
             self._dispatch_ready()
 
@@ -248,6 +313,8 @@ class ExecutionLoop:
             if route == COORDINATOR:
                 future = run_generator(session, task, SequentialExecutor(session))
             else:
+                if route in self.progress_routes:
+                    self.progress.start(task.signature)
                 future = self.executors[route].submit(task)
         except BaseException:  # noqa: BLE001
             self._record(ExecutionReport.from_task_and_exception(task, sys.exc_info()))
@@ -300,6 +367,8 @@ class ExecutionLoop:
     def _record(self, report: ExecutionReport) -> None:
         """Publish the processed outcome before releasing dependents."""
         session = self.session
+        if self.progress_routes:
+            report.progress = self.progress.finish(report.task.signature)
         # Stop before report hooks and queue.done can release exclusive claims.
         if report.exc_info and isinstance(
             report.exc_info[1], ExecutionStateUnknownError

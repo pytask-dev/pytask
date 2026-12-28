@@ -138,6 +138,7 @@ class ExecutorRegistry:
 
     def __init__(self) -> None:
         self._factories: dict[str, Callable[..., Executor]] = {}
+        self._progress: set[str] = set()
         self._environments: dict[str, tuple[bool, bool]] = {}
 
     def register(
@@ -147,6 +148,7 @@ class ExecutorRegistry:
         *,
         shared_memory: bool | None = None,
         exclusive_process: bool | None = None,
+        progress_notifications: bool = False,
     ) -> None:
         """Declare both properties to receive a configured worker keyword.
 
@@ -157,6 +159,11 @@ class ExecutorRegistry:
         zero-argument callback. Call it after publishing additional
         capacity while work is pending. Repeated notifications may coalesce.
         Task completions already wake the coordinator.
+
+        Set progress_notifications to receive report_progress(signature, progress).
+        Publish complete TaskProgress snapshots from any thread during submission
+        or execution. Only the latest observation is retained. Progress never
+        signals completion or reserves capacity.
         """
         if not name or name == "none" or name in self._factories:
             msg = f"Executor name {name!r} is reserved or already registered."
@@ -166,6 +173,8 @@ class ExecutorRegistry:
         elif shared_memory is not None or exclusive_process is not None:
             msg = "Declare both shared_memory and exclusive_process."
             raise ValueError(msg)
+        if progress_notifications:
+            self._progress.add(name)
         self._factories[name] = factory
 
     def resolve(self, name: str) -> Callable[..., Executor]:
@@ -228,6 +237,8 @@ class ExecutorRegistry:
                     "Sequential execution is standalone. Use threads with n_workers=1."
                 )
                 raise ValueError(msg)
+            if kind in self._progress:
+                config.setdefault("_progress_routes", set()).add(name)
             if kind in self._environments:
                 shared, exclusive = self._environments[kind]
                 options["worker"] = _make_worker(
