@@ -308,6 +308,7 @@ def build(  # noqa: PLR0913
 
 
 @click.command(cls=ColoredCommand, name="build")
+@click.option("-vv", "very_verbose", is_flag=True, hidden=True)
 @click.option(
     "--debug-pytask",
     is_flag=True,
@@ -357,6 +358,8 @@ def build(  # noqa: PLR0913
 )
 def build_command(**raw_config: Any) -> NoReturn:
     """Collect tasks, execute them and report the results."""
+    if raw_config.pop("very_verbose"):
+        raw_config["verbose"] = 2
     raw_config["command"] = "build"
     session = build(**raw_config)
     sys.exit(session.exit_code)

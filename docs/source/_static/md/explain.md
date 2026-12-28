@@ -22,7 +22,7 @@ Collected 3 tasks.
 <span class="termynal-success">─── Tasks that would be executed ────────────────────────────────────────</span>
 
 <span style="font-weight: bold;">task_analysis.py::task_analyze</span>
-  ↳ Preceding task <span style="font-weight: bold;">task_data.py::task_create_data</span>
+  ↳ <span style="font-weight: bold;">task_data.py::task_create_data</span>
     • task_data.py::task_create_data: Changed
 
 <span class="termynal-skipped">─── Skipped tasks ───────────────────────────────────────────────────────</span>

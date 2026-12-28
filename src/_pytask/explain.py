@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from dataclasses import dataclass
 from dataclasses import field
 from typing import TYPE_CHECKING
@@ -131,6 +132,20 @@ def create_change_reason(
     )
 
 
+def _collapse_chain(
+    key: str, explanations: dict[str, TaskExplanation], consumers: Counter[str]
+) -> tuple[str, int]:
+    """Skip only unshared tasks with a single upstream cause and no local reasons."""
+    skipped = 0
+    while consumers[key] == 1 and len(explanations[key].reasons) == 1:
+        parent = explanations[key].reasons[0].producer
+        if parent is None or parent not in explanations:
+            break
+        key = parent
+        skipped += 1
+    return key, skipped
+
+
 def _causal_explanations(
     reports: list[ExecutionReport], verbose: int, editor_url_scheme: str
 ) -> Iterator[RenderableType]:
@@ -145,14 +160,21 @@ def _causal_explanations(
         explanation.outcome = report.outcome
         explanation.verbose = verbose
         explanation.editor_url_scheme = editor_url_scheme
-    producers = {
-        reason.producer
-        for explanation in explanations.values()
-        for reason in explanation.reasons
-        if reason.producer is not None
+    parents = {
+        key: sorted(
+            (
+                reason.producer
+                for reason in explanation.reasons
+                if reason.producer is not None and reason.producer in tasks
+            ),
+            key=lambda k: tasks[k].name,
+            reverse=True,
+        )
+        for key, explanation in explanations.items()
     }
+    consumers = Counter(parent for group in parents.values() for parent in group)
     expanded = set()
-    for root in sorted(tasks.keys() - producers, key=lambda k: tasks[k].name):
+    for root in sorted(tasks.keys() - consumers.keys(), key=lambda k: tasks[k].name):
         pending = [(root, 0)]
         while pending:
             key, depth = pending.pop()
@@ -160,7 +182,7 @@ def _causal_explanations(
             indent = min(depth * 2, 16)
             label = Text(" " * indent)
             if depth:
-                label.append("↳ Preceding task ")
+                label.append("↳ " if indent == depth * 2 else f"↳ [{depth}] ")
             label.append(format_task_name(tasks[key], editor_url_scheme))
             if key in expanded:
                 label.append(" (shown above)", style="dim")
@@ -168,15 +190,22 @@ def _causal_explanations(
                 continue
             expanded.add(key)
             yield label
-            parents = []
             for reason in explanations[key].reasons:
-                if reason.producer is not None and reason.producer in tasks:
-                    parents.append(reason.producer)
-                else:
+                if reason.producer not in tasks:
                     reason.verbose = verbose
                     yield Padding(reason, (0, 0, 0, indent), expand=False)
-            parents.sort(key=lambda k: tasks[k].name, reverse=True)
-            pending.extend((parent, depth + 1) for parent in parents)
+
+            upstream = parents[key]
+            if depth and verbose < 2 and len(upstream) == 1:  # noqa: PLR2004
+                parent, skipped = _collapse_chain(upstream[0], explanations, consumers)
+                if skipped:
+                    noun = "task" if skipped == 1 else "tasks"
+                    yield Text(
+                        " " * min(indent + 2, 16) + f"⋮ {skipped} intermediate {noun}",
+                        style="dim",
+                    )
+                upstream = [parent]
+            pending.extend((parent, depth + 1) for parent in upstream)
         yield Text()
 
 
