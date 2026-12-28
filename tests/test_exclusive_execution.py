@@ -199,7 +199,7 @@ def task_generate():
     def task_write(produces=Path("input.csv")): pass
 """)
     # Discovery must fail before waiting for the outstanding reader.
-    monkeypatch.setattr(execution, "wait", lambda *_a, **_kw: pytest.fail("waited"))
+    monkeypatch.setattr(execution.CoordinatorInbox, "_wait", lambda *_a, **_kw: pytest.fail("waited"))
     session = build(
         paths=tmp_path,
         experimental=OPT_IN,
