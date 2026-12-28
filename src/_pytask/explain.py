@@ -106,7 +106,7 @@ class TaskExplanation:
                     and reason.node_name == self.task.name
                     and reason.reason == "unrecorded"
                 ):
-                    yield Text("  • No recorded state (first run or reset)")
+                    yield Text("  • Not recorded in pytask.lock")
                     continue
                 reason.verbose = self.verbose
                 yield reason
@@ -259,7 +259,7 @@ def _plan_reasons(session: Session, report: ExecutionReport) -> Iterator[str]:
     if any(r.reason == "unrecorded" for r in reasons) and all(
         r.reason == "unrecorded" for r in reasons
     ):
-        yield "No recorded state."
+        yield "Not recorded in pytask.lock."
     for reason in reasons:
         name = reason.node_name.removeprefix(root).removeprefix(
             session.config["root"].name + "/"
