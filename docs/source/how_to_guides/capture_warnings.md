@@ -62,10 +62,9 @@ configured by the `filterwarnings` configuration option.
 !!! important
 
     Note that the type of warning needs to be importable. For example, `UserWarning` is a
-    built-in warning with no module specified.
-    [`pandas.errors.SettingWithCopyWarning`](https://pandas.pydata.org/docs/reference/api/pandas.errors.SettingWithCopyWarning.html)
-    though needs to be imported from
-    [`pandas.errors`](https://pandas.pydata.org/docs/reference/api/pandas.errors.html).
+    built-in warning with no module specified, whereas
+    [`pandas.errors.ChainedAssignmentError`](https://pandas.pydata.org/docs/reference/api/pandas.errors.ChainedAssignmentError.html)
+    needs to be imported from `pandas.errors`.
 
 ## Disabling warnings summary
 

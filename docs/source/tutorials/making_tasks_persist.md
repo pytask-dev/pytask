@@ -43,10 +43,11 @@ Running pytask will execute the task since the product is missing.
 
 --8<-- "docs/source/_static/md/persist-executed.html"
 
-After that, we accidentally changed the task's source file by formatting the file with
-Black. Without the [`@mark.persist`](../reference_guides/api/marks.md#pytaskmarkpersist)
-decorator, the task would run again since the source has changed. With the decorator,
-the summary shows that the task persisted.
+After that, we accidentally changed the task's source file by formatting it with
+`ruff format`. Without the
+[`@mark.persist`](../reference_guides/api/marks.md#pytaskmarkpersist) decorator, the
+task would run again since the source has changed. With the decorator, the summary shows
+that the task persisted.
 
 --8<-- "docs/source/_static/md/persist-persisted.html"
 

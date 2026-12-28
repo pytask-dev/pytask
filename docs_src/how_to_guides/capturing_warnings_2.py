@@ -13,7 +13,7 @@ def _create_df() -> pd.DataFrame:
     return df
 
 
-@mark.filterwarnings("ignore:.*:pandas.errors.SettingWithCopyWarning")
+@mark.filterwarnings("ignore:.*:pandas.errors.ChainedAssignmentError")
 def task_warning(path: Annotated[Path, Product] = Path("df.pkl")) -> None:
     df = _create_df()
     df.to_pickle(path)

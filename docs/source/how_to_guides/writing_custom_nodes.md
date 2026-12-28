@@ -131,4 +131,4 @@ pytask only implements two node types,
 [`pytask.PythonNode`](../reference_guides/api/nodes_and_tasks.md#pytask.PythonNode), but many more are
 possible. In the future, there should probably be a [plugin](../reference_guides/glossary.md#plugin) that
 implements nodes for many other data sources like AWS S3 or databases. See
-[Kedro datasets](https://docs.kedro.org/en/stable/kedro_datasets.html) for one example.
+[Kedro datasets](https://docs.kedro.org/projects/kedro-datasets/en/stable/) for one example.
