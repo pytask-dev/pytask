@@ -31,6 +31,8 @@ class Session:
     ----------
     config
         Configuration of the session.
+    header_extras
+        Plain-text contributions from session header hooks.
     collection_reports
         Reports for collected items.
     dag
@@ -55,6 +57,7 @@ class Session:
     """
 
     config: dict[str, Any] = field(default_factory=dict)
+    header_extras: list[str] = field(default_factory=list)
     collection_reports: list[CollectionReport] = field(default_factory=list)
     dag: DAG = field(default_factory=DAG)
     hook: HookRelay = field(default_factory=HookRelay)
