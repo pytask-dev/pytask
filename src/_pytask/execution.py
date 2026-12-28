@@ -2,12 +2,16 @@
 
 from __future__ import annotations
 
+import inspect
 import sys
 import time
 from concurrent.futures import FIRST_COMPLETED
+from concurrent.futures import Future
 from concurrent.futures import wait
 from contextlib import ExitStack
+from threading import Lock
 from typing import TYPE_CHECKING
+from typing import Any
 
 from _pytask.execute import decide_task
 from _pytask.executors import COORDINATOR
@@ -24,7 +28,7 @@ from _pytask.warnings_utils import context_aware_warnings
 from _pytask.worker_logging import session_logs
 
 if TYPE_CHECKING:
-    from concurrent.futures import Future
+    from collections.abc import Callable
 
     from _pytask.executors import Executor
     from _pytask.logging import LoggingManager
@@ -33,11 +37,51 @@ if TYPE_CHECKING:
     from _pytask.task_result import TaskResult
 
 
+def _accepts_capacity_notifications(factory: Callable[..., Executor]) -> bool:
+    """Keep factories without an explicit callback parameter compatible."""
+    try:
+        parameter = inspect.signature(factory).parameters.get("notify_capacity_changed")
+    except (TypeError, ValueError):
+        return False
+    return parameter is not None and parameter.kind in (
+        inspect.Parameter.POSITIONAL_OR_KEYWORD,
+        inspect.Parameter.KEYWORD_ONLY,
+    )
+
+
+class Wakeup:
+    """Coalesce log and capacity notifications for one scheduling pass."""
+
+    def __init__(self) -> None:
+        self._lock = Lock()
+        self._signal: Future[None] | None = None
+
+    def subscribe(self) -> Future[None]:
+        """Arm before draining logs or inspecting capacity."""
+        with self._lock:
+            if self._signal is None:
+                self._signal = Future()
+            return self._signal
+
+    def notify(self) -> None:
+        """Wake at most once until the coordinator subscribes again."""
+        with self._lock:
+            signal, self._signal = self._signal, None
+        if signal is not None:
+            signal.set_result(None)
+
+    def close(self) -> None:
+        """Ignore late notifications after the coordinator stops waiting."""
+        with self._lock:
+            self._signal = None
+
+
 class ExecutionLoop:
     """Own task lifecycle and dependency release on the coordinator thread."""
 
     def __init__(self, session: Session) -> None:
         self.session = session
+        self.wakeup = Wakeup()
         self.live_logs: LoggingManager | None = None
         self.pending: dict[Future[TaskResult], tuple[PTask, float]] = {}
         self.executors: dict[str, Executor] = {}
@@ -52,11 +96,12 @@ class ExecutionLoop:
         """Fill free slots, then wait for a completion without polling workers."""
         config = self.session.config
         with ExitStack() as stack:
+            stack.callback(self.wakeup.close)
             if "pm" in config and (logs := config["pm"].get_plugin("loggingmanager")):
                 stack.enter_context(session_logs(logs))
                 if logs.live_log_handler is not None:
                     self.live_logs = logs
-                    stack.callback(logs.drain)
+                    stack.enter_context(logs.wake_on_log(self.wakeup.notify))
             if config.get("_shared_capture") and not (
                 config["dry_run"] or config["explain"]
             ):
@@ -72,11 +117,14 @@ class ExecutionLoop:
             config = self.session.config
             for name, factory in config["_executor_factories"].items():
                 # Adapters are cheap. Only submit may provision a worker pool.
-                self.executors[name] = (
-                    SequentialExecutor(self.session)
-                    if config["dry_run"] or config["explain"]
-                    else factory(self.session)
-                )
+                if config["dry_run"] or config["explain"]:
+                    self.executors[name] = SequentialExecutor(self.session)
+                elif _accepts_capacity_notifications(factory):
+                    self.executors[name] = factory(
+                        self.session, notify_capacity_changed=self.wakeup.notify
+                    )
+                else:
+                    self.executors[name] = factory(self.session)
             self._schedule()
         except BaseException as error:
             self._shutdown(error)
@@ -87,6 +135,10 @@ class ExecutionLoop:
     def _schedule(self) -> None:
         while self.queue.is_active() and not self.session.should_stop:
             scheduler = self.queue
+            # A change between the snapshot and wait must also wake this pass.
+            signal = self.wakeup.subscribe()
+            if self.live_logs is not None:
+                self.live_logs.drain()
             capacities = {
                 name: executor.capacity() for name, executor in self.executors.items()
             }
@@ -108,15 +160,11 @@ class ExecutionLoop:
             if not self.pending:
                 msg = "No worker can accept a ready task and no work is pending."
                 raise RuntimeError(msg)
-            if self.live_logs is None:
-                done, _ = wait(self.pending, return_when=FIRST_COMPLETED)
-            else:
-                ready = self.live_logs.ready
-                completed, _ = wait([*self.pending, ready], return_when=FIRST_COMPLETED)
-                self.live_logs.drain()
-                done = {future for future in self.pending if future in completed}
+            sources: list[Future[Any]] = [*self.pending, signal]
+            done, _ = wait(sources, return_when=FIRST_COMPLETED)
             for future in done:
-                self._finish(future)
+                if future is not signal:
+                    self._finish(future)
 
     def _shutdown(self, primary: BaseException | None = None) -> None:
         """Request cancellation everywhere before any adapter starts waiting."""
