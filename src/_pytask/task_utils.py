@@ -190,12 +190,12 @@ def task(  # noqa: C901, PLR0913
     name
         Use it to override the name of the task that is, by default, the name of the
         task function. Read
-        [customize task names](../tutorials/write_a_task.md#customize-task-names)
+        [customize task names](../../tutorials/write_a_task.md#customize-task-names)
         for more information.
     after
         An expression or a task function or a list of task functions that need to be
         executed before this task can be executed. See
-        [after](../tutorials/defining_dependencies_products.md#after) for more
+        [after](../../tutorials/defining_dependencies_products.md#after) for more
         information.
     executor
         Name of the configured experimental executor for this task.
@@ -205,19 +205,19 @@ def task(  # noqa: C901, PLR0913
         An id for the task if it is part of a repetition. Otherwise, an automatic id
         will be generated. See
         [this section](
-        ../tutorials/repeating_tasks_with_different_inputs.md#how-to-repeat-a-task-with-different-inputs-the-id
+        ../../tutorials/repeating_tasks_with_different_inputs.md#how-to-repeat-a-task-with-different-inputs-the-id
         ) for more information.
     kwargs
         A dictionary containing keyword arguments which are passed to the task function.
         These can be dependencies or products of the task. Read
         [task kwargs](
-        ../how_to_guides/interfaces_for_dependencies_products.md#task-kwargs
+        ../../how_to_guides/interfaces_for_dependencies_products.md#task-kwargs
         ) for more information.
     produces
         Use this argument to parse the return of the task function as a product. See
-        [this how-to guide](../how_to_guides/using_task_returns.md) or
+        [this how-to guide](../../how_to_guides/using_task_returns.md) or
         [task produces](
-        ../how_to_guides/interfaces_for_dependencies_products.md#task-produces
+        ../../how_to_guides/interfaces_for_dependencies_products.md#task-produces
         ) for more information.
 
     Examples
