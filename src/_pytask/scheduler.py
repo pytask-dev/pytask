@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
-from collections import OrderedDict
-from collections import defaultdict
 from collections import deque
 from collections.abc import Mapping
 from dataclasses import dataclass
 from dataclasses import field
+from fractions import Fraction
 from itertools import islice
 from typing import TYPE_CHECKING
 from typing import Protocol
@@ -19,6 +18,7 @@ from _pytask.dag_graph import find_cycle
 from _pytask.dag_utils import immediate_task_predecessors
 from _pytask.mark_utils import has_mark
 from _pytask.node_protocols import PTask
+from _pytask.resource_requests import get_task_resources
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -51,62 +51,91 @@ class PScheduler(Protocol):
 _Group = tuple[str, int]  # Name and resolved limit on this executor.
 
 
+_Amount = int | Fraction
+_Request = tuple[tuple[str, _Amount], ...]
+
+
+def _exact(value: float) -> _Amount:
+    return value if isinstance(value, int) else Fraction(str(value))
+
+
 @dataclass
 class ResourceTracker:
-    """Reservations on one route, including tasks awaiting finalization."""
+    """Account for a single route using exact quantities."""
 
-    running: int = 0
+    limits: dict[str, _Amount]
+    used: dict[str, _Amount] = field(default_factory=dict)
 
-    def fits(self, capacity: Capacity) -> bool:
-        limit = capacity.limit.n_workers
-        return limit is None or self.running < limit
+    def fits(self, request: _Request) -> bool:
+        return all(
+            self.used.get(key, 0) + value <= self.limits[key] for key, value in request
+        )
+
+    def reserve(self, request: _Request) -> None:
+        for key, value in request:
+            self.used[key] = self.used.get(key, 0) + value
+
+    def release(self, request: _Request) -> None:
+        for key, value in request:
+            self.used[key] -= value
 
 
 @dataclass
 class _RouteQueue:
-    """Each ready task belongs to one priority bucket and one group queue."""
+    """Group equal requests within each priority and exclusive group."""
 
-    ready: dict[int, OrderedDict[_Group | None, deque[str]]] = field(
-        default_factory=lambda: defaultdict(OrderedDict)
+    tracker: ResourceTracker
+    ready: dict[int, dict[_Group | None, dict[_Request, deque[str]]]] = field(
+        default_factory=dict
     )
     active: _Group | None = None
-    tracker: ResourceTracker = field(default_factory=ResourceTracker)
+    running: dict[str, _Request] = field(default_factory=dict)
 
-    def push(self, priority: int, group: _Group | None, node: str) -> None:
-        bucket = self.ready[priority]
-        if group not in bucket:
-            bucket[group] = deque()
-        bucket[group].append(node)
+    def push(
+        self, priority: int, group: _Group | None, node: str, request: _Request
+    ) -> None:
+        bucket = self.ready.setdefault(priority, {}).setdefault(group, {})
+        bucket.setdefault(request, deque()).append(node)
 
-    def priority(self) -> int | None:
-        """Only consider the highest ready priority, even while draining."""
-        if not self.ready:
+    def candidate(
+        self, limit: int | None
+    ) -> tuple[int, _Group | None, _Request] | None:
+        """Check each distinct request once at the highest priority."""
+        if not self.ready or (limit is not None and len(self.running) >= limit):
+            return None
+        if self.active is not None and len(self.running) >= self.active[1]:
             return None
         priority = max(self.ready)
-        if self.tracker.running and self.active not in self.ready[priority]:
-            return None
-        if self.active is not None and self.tracker.running >= self.active[1]:
-            return None
-        return priority
-
-    def pop(self, priority: int) -> str:
         bucket = self.ready[priority]
-        group = self.active if self.tracker.running else next(iter(bucket))
-        node = bucket[group].popleft()
-        if not bucket[group]:
+        groups = (self.active,) if self.running else bucket.keys()
+        for group in groups:
+            for request in bucket.get(group, {}):
+                if not request or self.tracker.fits(request):
+                    return priority, group, request
+        return None
+
+    def pop(self, priority: int, group: _Group | None, request: _Request) -> str:
+        bucket = self.ready[priority]
+        requests = bucket[group]
+        nodes = requests[request]
+        node = nodes.popleft()
+        if not nodes:
+            del requests[request]
+        if not requests:
             del bucket[group]
         if not bucket:
             del self.ready[priority]
-        self.start(group)
+        self.start(group, node, request)
         return node
 
-    def start(self, group: _Group | None) -> None:
+    def start(self, group: _Group | None, node: str, request: _Request) -> None:
         self.active = group
-        self.tracker.running += 1
+        self.running[node] = request
+        self.tracker.reserve(request)
 
-    def finish(self) -> None:
-        self.tracker.running -= 1
-        if not self.tracker.running:
+    def finish(self, node: str) -> None:
+        self.tracker.release(self.running.pop(node))
+        if not self.running:
             self.active = None
 
 
@@ -119,9 +148,29 @@ class SimpleScheduler:
     _nodes_processing: set[str] = field(default_factory=set)
     _nodes_done: set[str] = field(default_factory=set)
 
-    _routes: dict[str, _RouteQueue] = field(
-        init=False, default_factory=lambda: defaultdict(_RouteQueue)
-    )
+    resource_limits: dict[str, dict[str, int | float]] = field(default_factory=dict)
+    _routes: dict[str, _RouteQueue] = field(init=False, default_factory=dict)
+
+    def _queue_request(self, route: str, node: str) -> tuple[_RouteQueue, _Request]:
+        if route not in self._routes:
+            limits = {
+                k: _exact(v) for k, v in self.resource_limits.get(route, {}).items()
+            }
+            self._routes[route] = _RouteQueue(ResourceTracker(limits))
+        queue = self._routes[route]
+        if not queue.tracker.limits:
+            return queue, ()
+        task = self.dag.nodes[node]
+        assert isinstance(task, PTask)
+        values = get_task_resources(task)
+        request = tuple(
+            sorted(
+                (k, _exact(v))
+                for k, v in values.items()
+                if v and k in queue.tracker.limits
+            )
+        )
+        return queue, request
 
     def __post_init__(self) -> None:
         # Restore claims before queueing anything so a DAG rebuild never
@@ -130,7 +179,8 @@ class SimpleScheduler:
         for node, degree in self.dag.in_degree():
             if node in self._nodes_processing:
                 route, group = self._placement(node)
-                self._routes[route].start(group)
+                queue, request = self._queue_request(route, node)
+                queue.start(group, node, request)
             elif not degree:
                 self._enqueue(node)
 
@@ -140,11 +190,16 @@ class SimpleScheduler:
 
     def _enqueue(self, node: str) -> None:
         route, group = self._placement(node)
-        self._routes[route].push(self.priorities.get(node, 0), group, node)
+        queue, request = self._queue_request(route, node)
+        queue.push(self.priorities.get(node, 0), group, node, request)
 
     @classmethod
     def from_dag(
-        cls, dag: DAG, *, previous: SimpleScheduler | None = None
+        cls,
+        dag: DAG,
+        *,
+        previous: SimpleScheduler | None = None,
+        resource_limits: dict[str, dict[str, int | float]] | None = None,
     ) -> SimpleScheduler:
         """Instantiate from a DAG, retaining execution state during rebuilds."""
         cls.check_dag(dag)
@@ -158,6 +213,9 @@ class SimpleScheduler:
 
         return cls(
             dag=task_dag,
+            resource_limits=previous.resource_limits
+            if previous
+            else resource_limits or {},
             priorities=_extract_priorities_from_tasks(tasks),
             _nodes_processing=previous._nodes_processing.copy() if previous else set(),
             _nodes_done=previous._nodes_done.copy() if previous else set(),
@@ -202,18 +260,24 @@ class SimpleScheduler:
         while True:
             candidate = max(
                 (
-                    (priority, name)
+                    (choice, name)
                     for name, queue in self._routes.items()
-                    if (capacities is None or queue.tracker.fits(capacities[name]))
-                    and (priority := queue.priority()) is not None
+                    if (
+                        choice := queue.candidate(
+                            None
+                            if capacities is None
+                            else capacities[name].limit.n_workers
+                        )
+                    )
+                    is not None
                 ),
-                key=lambda item: item[0],
+                key=lambda item: item[0][0],
                 default=None,
             )
             if candidate is None:
                 return
-            priority, route = candidate
-            node = self._routes[route].pop(priority)
+            selected, route = candidate
+            node = self._routes[route].pop(*selected)
             self._nodes_processing.add(node)
             yield node
 
@@ -232,7 +296,7 @@ class SimpleScheduler:
         for node in nodes:
             if node in self._nodes_processing:
                 route, _ = self._placement(node)
-                self._routes[route].finish()
+                self._routes[route].finish(node)
                 self._nodes_processing.remove(node)
         self.dag.remove_nodes_from(nodes)
         self._nodes_done.update(nodes)

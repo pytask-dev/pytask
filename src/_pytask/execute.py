@@ -80,7 +80,11 @@ def _track_dag_integrity(session: Session) -> Generator[None, Any, Any]:
 def pytask_execute(session: Session) -> None:
     """Execute tasks."""
     session.hook.pytask_execute_log_start(session=session)
-    session.scheduler = SimpleScheduler.from_dag(session.dag)
+    limits = {
+        name: settings[0]
+        for name, settings in session.config.get("_resource_settings", {}).items()
+    }
+    session.scheduler = SimpleScheduler.from_dag(session.dag, resource_limits=limits)
     if is_experimental_execution(session.config):
         from _pytask.execution import ExecutionLoop  # noqa: PLC0415
 

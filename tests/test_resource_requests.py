@@ -73,3 +73,9 @@ def test_public_resource_request():
     request = get_task_resources(task)
     request.clear()
     assert get_task_resources(task) == {"cpus": 2, "memory": 1024}
+
+
+def test_impossible_request():
+    config = {"_resource_settings": {"local": ({"gpus": 0}, {})}}
+    with pytest.raises(ValueError, match="gpus exceeds executor 'local' limit"):
+        resolve_resources({"resources": {"gpus": 1}}, config, "local")
