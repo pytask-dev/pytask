@@ -86,3 +86,21 @@ another starts, express that dependency through inputs and products or use
 
 The limit controls how many tasks pytask submits at once. It cannot increase the
 executor's capacity or enforce a memory limit inside a task.
+
+## Schedule tasks with different resource needs
+
+With the experimental execution engine, use
+`@task(resources={"cpus": 4, "memory": "8GiB", "licenses": 1})` to request resources.
+Set `resources` on a named executor to limit the sum of its outstanding requests. Set
+`default_resources` there to provide per-task defaults. A task overrides each field
+independently, including with zero. Every task still needs one worker slot.
+
+CPU and GPU counts (`cpus` and `gpus`) are nonnegative integers. Memory accepts whole
+bytes or integer sizes such as `8GB` and `512MiB`. Custom names accept nonnegative
+numbers. An omitted limit leaves a resource unconstrained. A zero limit prevents
+positive requests. Requests above a declared limit fail during route resolution.
+
+Each executor considers its highest ready priority first. A smaller task at that
+priority can run while a larger one waits. Lower priorities wait. Exclusive groups still
+apply. Reservations last through result handling. They do not enforce operating system
+limits or assign GPU devices.

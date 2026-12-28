@@ -387,7 +387,7 @@ def test_capturing_outerr(tmp_path, runner):
     assert "│ F" in result.output
     assert "│ ." in result.output
     for content in (
-        "───────────────────────────────── Failures ──────────────────────────────────",
+        "─────────────────────────────── Task failures ───────────────────────────────",
         "task_capturing_error failed",
         "ValueError",
         "──────────────────────── Captured stdout during call ────────────────────────",

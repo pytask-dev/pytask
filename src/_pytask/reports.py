@@ -27,6 +27,7 @@ if TYPE_CHECKING:
     from rich.console import ConsoleOptions
     from rich.console import RenderResult
 
+    from _pytask.logging_utils import TaskProgress
     from _pytask.node_protocols import PNode
     from _pytask.node_protocols import PProvisionalNode
     from _pytask.node_protocols import PTask
@@ -96,6 +97,7 @@ class ExecutionReport:
     outcome: TaskOutcome
     exc_info: OptionalExceptionInfo | None = None
     sections: list[tuple[str, str, str]] = field(default_factory=list)
+    progress: TaskProgress | None = None
 
     editor_url_scheme: ClassVar[str] = "file"
     show_locals: ClassVar[bool] = False

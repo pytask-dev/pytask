@@ -86,7 +86,11 @@ def _track_dag_integrity(session: Session) -> Generator[None, Any, Any]:
 def pytask_execute(session: Session) -> None:
     """Execute tasks."""
     session.hook.pytask_execute_log_start(session=session)
-    session.scheduler = SimpleScheduler.from_dag(session.dag)
+    limits = {
+        name: settings[0]
+        for name, settings in session.config.get("_resource_settings", {}).items()
+    }
+    session.scheduler = SimpleScheduler.from_dag(session.dag, resource_limits=limits)
     if is_experimental_execution(session.config):
         from _pytask.execution import ExecutionLoop  # noqa: PLC0415
 
@@ -480,7 +484,7 @@ def _log_task_failures(
         console.print()
         if failures:
             console.rule(
-                Text("Failures", style=TaskOutcome.FAIL.style),
+                Text("Task failures", style=TaskOutcome.FAIL.style),
                 style=TaskOutcome.FAIL.style,
             )
             console.print()
@@ -497,9 +501,9 @@ def _log_dag_integrity_errors(session: Session) -> None:
     if not session.dag_integrity_errors:
         return
     if terminal.compact(session):
-        terminal.print_section_heading("DAG Integrity Errors")
+        terminal.print_section_heading("DAG integrity errors")
     else:
-        console.rule(Text("DAG Integrity Errors", style=TaskOutcome.FAIL.style))
+        console.rule(Text("DAG integrity errors", style=TaskOutcome.FAIL.style))
     terminal.print_integrity_errors(session)
 
 

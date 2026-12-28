@@ -1,13 +1,15 @@
-<div class="pytask-replay" style="--rows: 12">
+<div class="pytask-replay" style="--rows: 14">
 <pre class="transcript">$ pytask
-<span class="fg-cyan">pytask</span><span class="fg-brightblack"> 0.8.0 · my_project · 1 task</span>
+<strong><span class="fg-cyan">pytask</span></strong><span class="fg-brightblack"> 0.8.0 · my_project · 1 task</span>
 
 <span class="fg-brightblack">task_plot_data.py</span>
 <span class="fg-green"><span class="sym">✓</span> </span>task_plot_data                                                           <span class="fg-brightblack">0.00s</span>
 
-<span class="fg-brown">PytaskWarning</span><span class="fg-brightblack">  task_plot_data.py:4 · </span>task_plot_data
-  The expression after=&#x27;random_date&#x27; did not match any other tasks. This
-  expression adds no ordering constraint.
+<strong><span class="fg-brown">Warnings </span></strong><span class="fg-87875f">───────────────────────────────────────────────────────────────────────</span>
+
+<strong><span class="fg-brown">PytaskWarning</span></strong><span class="fg-brightblack">  task_plot_data.py:4 · </span>task_plot_data
+  <strong>The expression after=&#x27;random_date&#x27; did not match any other tasks. This</strong>
+  <strong>expression adds no ordering constraint.</strong>
 <span class="fg-brightblack">  4 │ @task(after=&quot;random_date&quot;)</span>
 
 <span class="fg-green">1 succeeded</span><span class="fg-brightblack"> · </span><span class="fg-brown">1 warning</span><span class="fg-brightblack"> · 0.01s</span></pre>

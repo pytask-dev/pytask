@@ -79,7 +79,7 @@ def test_external_backend_and_out_of_order_completion(tmp_path, runner):
                 self.first = None
 
             def capacity(self):
-                return Capacity(Resources(2), Resources(2 if self.first is None else 1))
+                return Capacity(Resources(2), Resources(2))
 
             def submit(self, task):
                 future = Future()
@@ -91,7 +91,7 @@ def test_external_backend_and_out_of_order_completion(tmp_path, runner):
                     self.first.set_exception(ValueError("first task failed"))
                 return future
 
-            def shutdown(self):
+            def shutdown(self, _pending):
                 print("executor closed")
 
         @hookimpl(tryfirst=True)

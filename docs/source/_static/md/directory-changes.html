@@ -1,14 +1,14 @@
 <div class="pytask-replay" style="--rows: 25">
 <pre class="transcript">$ pytask
-<span class="fg-cyan">pytask</span><span class="fg-brightblack"> 0.8.0 · my_project · 2 tasks</span>
+<strong><span class="fg-cyan">pytask</span></strong><span class="fg-brightblack"> 0.8.0 · my_project · 2 tasks</span>
 
 <span class="fg-brightblack">task_files.py</span>
 <span class="fg-green"><span class="sym">✓</span> </span>task_read                                                                <span class="fg-brightblack">0.00s</span>
 <span class="fg-green"><span class="sym">✓</span> </span>task_rename                                                              <span class="fg-brightblack">0.00s</span>
 
-<span class="fg-red">DAG Integrity Errors </span><span class="fg-5f0000">───────────────────────────────────────────────────────────</span>
+<strong><span class="fg-red">DAG integrity errors </span></strong><span class="fg-875f5f">───────────────────────────────────────────────────────────</span>
 
-Directory dependency changed
+<strong>Directory dependency changed</strong>
 
 <span class="fg-brightblack">task_files.py::</span>task_read
 <span class="fg-brightblack">  files · *.csv</span>
@@ -23,6 +23,6 @@ Directory dependency changed
   • If the new file is not an input, separate input and output directories or
     narrow the input pattern.
 
-<span class="fg-red">1 DAG integrity error</span><span class="fg-brightblack"> · </span><span class="fg-green">2 succeeded</span><span class="fg-brightblack"> · 0.02s</span></pre>
+<strong><span class="fg-red">1 DAG integrity error</span></strong><span class="fg-brightblack"> · </span><span class="fg-green">2 succeeded</span><span class="fg-brightblack"> · 0.01s</span></pre>
 <template data-timeline="[[50,1,[[0,0,2]]],[50,1,[[0,0,3]]],[50,1,[[0,0,4]]],[50,1,[[0,0,5]]],[50,1,[[0,0,6]]],[50,1,[[0,0,7]]],[500,1,[[0,0]]]]"><pre>$ pytask</pre></template>
 </div>

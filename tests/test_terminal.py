@@ -248,11 +248,11 @@ def test_failure_index(tmp_path, runner, monkeypatch, show_traceback):
     result = runner.invoke(cli, args)
     assert result.exit_code == 1, result.output
     assert "3 failed" in result.output
-    assert "Failures ─" in result.output
+    assert "Task failures ─" in result.output
     if show_traceback:
-        assert result.output.count("·" * 36) == 2
+        assert result.output.count("·" * console.width + "\n\n") == 2
     else:
-        assert "·" * 36 not in result.output
+        assert "·" * console.width + "\n\n" not in result.output
     lines = [
         " ".join(line.split()) for line in result.output.splitlines() if line.strip()
     ]

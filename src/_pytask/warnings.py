@@ -90,7 +90,9 @@ class WarningsNameSpace:
         """Log warnings at the end of a session."""
         if session.warnings:
             compact = terminal.compact(session)
-            if not compact:
+            if compact:
+                terminal.print_section_heading("Warnings", warning=True)
+            else:
                 console.print()
                 console.print(
                     Text(

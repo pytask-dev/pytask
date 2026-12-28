@@ -253,18 +253,20 @@ def render(screen: pyte.Screen) -> str:
         end = max((x + 1 for x in row if row[x].data.strip()), default=0)
         cells = (row[x] for x in range(end))
         parts = []
-        for color, group in groupby(cells, key=lambda cell: cell.fg):
+        for (color, bold), group in groupby(
+            cells, key=lambda cell: (cell.fg, cell.bold)
+        ):
             text = html.escape("".join(cell.data for cell in group))
             text = re.sub(
                 r"([\u2713\u2717\u2771\u2800-\u28ff])",
                 r'<span class="sym">\1</span>',
                 text,
             )
-            parts.append(
-                text
-                if color == "default"
-                else f'<span class="fg-{color}">{text}</span>'
-            )
+            if color != "default":
+                text = f'<span class="fg-{color}">{text}</span>'
+            if bold:
+                text = f"<strong>{text}</strong>"
+            parts.append(text)
         lines.append("".join(parts).rstrip())
     return "\n".join(lines).rstrip()
 
@@ -273,6 +275,9 @@ def save_readme(frames: list[tuple[int, str]], rows: int) -> None:
     """Render the same terminal frames for GitHub, which cannot run the replay JS."""
     font = ImageFont.truetype(
         str(Path(get_data_path()) / "fonts/ttf/DejaVuSansMono.ttf"), 22
+    )
+    bold_font = ImageFont.truetype(
+        str(Path(get_data_path()) / "fonts/ttf/DejaVuSansMono-Bold.ttf"), 22
     )
     colors = {"cyan": "#56dace", "green": "#80d49a", "brightblack": "#a4afbf"}
     images = []
@@ -283,15 +288,20 @@ def save_readme(frames: list[tuple[int, str]], rows: int) -> None:
         for row, line in enumerate(frame.splitlines()):
             x = 36
             color = "#e6ebf0"
+            face = font
             stripped_line = re.sub(r'<span class="sym">([^<])</span>', r"\1", line)
-            for part in re.split(r'(<span class="fg-[^"]+">|</span>)', stripped_line):
+            for part in re.split(
+                r'(<span class="fg-[^"]+">|</span>|</?strong>)', stripped_line
+            ):
                 if part.startswith("<span"):
                     color = colors.get(part[16:-2], "#e6ebf0")
+                elif part in {"<strong>", "</strong>"}:
+                    face = bold_font if part == "<strong>" else font
                 elif part == "</span>":
                     color = "#e6ebf0"
                 else:
                     for char in html.unescape(part):
-                        draw.text((x, 30 + row * 34), char, font=font, fill=color)
+                        draw.text((x, 30 + row * 34), char, font=face, fill=color)
                         x += 14
         images.append(image)
         durations.append(duration)

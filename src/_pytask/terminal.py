@@ -40,7 +40,8 @@ SUCCESS = "green"
 ERROR = "red"
 CAUTION = "yellow"
 CONTEXT = "dim"
-SECTION_RULE = "#5f0000"
+SECTION_RULE = "#995f68"
+WARNING_RULE = "#997541"
 ITEM_SEPARATOR = "#5d6878"
 
 
@@ -110,14 +111,14 @@ def print_session_info(session: Session) -> None:
         console.print(f"Plugins: {formatted_plugins_w_versions}")
 
 
-def print_section_heading(label: str) -> None:
+def print_section_heading(label: str, *, warning: bool = False) -> None:
     """Print a compact section heading followed by a muted rule."""
+    color = CAUTION if warning else ERROR
     rule = "─" * max(1, console.width - len(label) - 1)
     console.print(
         Text.assemble(
-            (label, f"bold {ERROR}"),
-            (" ", f"bold {ERROR}"),
-            (rule, SECTION_RULE),
+            (f"{label} ", f"bold {color}"),
+            (rule, WARNING_RULE if warning else SECTION_RULE),
         )
     )
     console.print()
@@ -125,7 +126,8 @@ def print_section_heading(label: str) -> None:
 
 def print_item_divider() -> None:
     """Separate repeated items within a compact error section."""
-    console.print(Text("·" * min(36, max(1, console.width)), style=ITEM_SEPARATOR))
+    console.print(Text("·" * console.width, style=ITEM_SEPARATOR))
+    console.print()
 
 
 def _format_plugin_names_and_versions(
@@ -382,7 +384,7 @@ def print_failures(failures: list[ExecutionReport], *, show_traceback: bool) -> 
     show_index = len(failures) > 1
     if not show_reports and not show_index:
         return
-    print_section_heading("Failures")
+    print_section_heading("Task failures")
     if show_reports:
         for index, report in enumerate(failures):
             if index:

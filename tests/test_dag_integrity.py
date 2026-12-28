@@ -114,7 +114,7 @@ def task_remove():
     assert "product" in session.dag_integrity_errors[0]
     assert all(r.outcome == TaskOutcome.SUCCESS for r in session.execution_reports)
     output = capsys.readouterr().out
-    assert "DAG Integrity Errors" in output
+    assert "DAG integrity errors" in output
     if compact:
         assert "Product disappeared during the build" in output
         assert "task_remove.py::task_write\n  out" in output
@@ -145,8 +145,8 @@ def task_write(produces=[Path("a.csv"), Path("b.csv")]):
     assert session.exit_code == ExitCode.FAILED
     assert len(session.dag_integrity_errors) == 2
     output = capsys.readouterr().out
-    assert "DAG Integrity Errors ─" in output
-    assert output.count("·" * 36) == 1
+    assert "DAG integrity errors ─" in output
+    assert output.count("·" * console.width + "\n\n") == 1
 
 
 def test_late_directory_writer(
