@@ -25,6 +25,7 @@ from _pytask.outcomes import TaskOutcome
 from _pytask.pluginmanager import hookimpl
 from _pytask.reports import ExecutionReport
 from _pytask.shared import convert_to_enum
+from _pytask.traceback import TRACEBACK_MODES
 from _pytask.traceback import Traceback
 
 if TYPE_CHECKING:
@@ -143,6 +144,13 @@ def pytask_extend_command_line_interface(cli: click.Group) -> None:
 
 @hookimpl
 def pytask_parse_config(config: dict[str, Any]) -> None:
+    mode = config.get("tb", "auto")
+    if mode not in TRACEBACK_MODES:
+        choices = ", ".join(TRACEBACK_MODES)
+        msg = f"Unknown traceback format {mode!r}. Choose from {choices}."
+        raise ValueError(msg)
+    config["tb"] = mode if config["show_traceback"] else "no"
+    config["show_traceback"] = config["tb"] != "no"
     config["show_capture"] = convert_to_enum(config["show_capture"], ShowCapture)
     config["log_cli_level"] = _parse_log_level(
         config["log_cli_level"], option_name="log_cli_level"
@@ -170,6 +178,7 @@ def pytask_post_parse(config: dict[str, Any]) -> None:
     ExecutionReport.editor_url_scheme = config["editor_url_scheme"]
     ExecutionReport.show_capture = config["show_capture"]
     ExecutionReport.show_locals = config["show_locals"]
+    ExecutionReport.tb = config["tb"]
 
     config["pm"].register(LoggingManager.from_config(config), "loggingmanager")
 
@@ -241,6 +250,7 @@ def pytask_unconfigure() -> None:
     ExecutionReport.show_capture = ShowCapture.ALL
     ExecutionReport.show_locals = False
     ExecutionReport.compact = False
+    ExecutionReport.tb = "auto"
 
 
 _TIME_UNITS: list[_TimeUnit] = [

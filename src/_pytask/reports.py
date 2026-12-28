@@ -10,6 +10,7 @@ from typing import Self
 
 from rich.rule import Rule
 from rich.text import Text
+from rich.theme import Theme
 
 from _pytask.capture_utils import ShowCapture
 from _pytask.console import format_task_name
@@ -17,6 +18,8 @@ from _pytask.outcomes import CollectionOutcome
 from _pytask.outcomes import TaskOutcome
 from _pytask.traceback import OptionalExceptionInfo
 from _pytask.traceback import Traceback
+from _pytask.traceback import TracebackMode
+from _pytask.traceback import exception_summary
 
 if TYPE_CHECKING:
     from rich.console import Console
@@ -77,6 +80,17 @@ class DagReport:
         yield traceback
 
 
+_COMPACT_TRACEBACK = Theme(
+    {
+        "traceback.border": "dim",
+        "traceback.border.syntax_error": "dim",
+        "traceback.group.border": "dim",
+        "traceback.title": "dim",
+    },
+    inherit=False,
+)
+
+
 @dataclass
 class ExecutionReport:
     """A report for an executed task."""
@@ -90,6 +104,7 @@ class ExecutionReport:
     show_locals: ClassVar[bool] = False
     show_capture: ClassVar[ShowCapture] = ShowCapture.ALL
     compact: ClassVar[bool] = False
+    tb: ClassVar[TracebackMode] = "auto"
 
     @classmethod
     def from_task_and_exception(
@@ -111,14 +126,25 @@ class ExecutionReport:
         )
         text = Text.assemble("Task ", task_name, " failed", style="failed")
         assert self.exc_info is not None
-        traceback = Traceback(self.exc_info)
+        if self.tb == "no":
+            return
+        if self.tb == "line":
+            yield Text.assemble(
+                task_name, " - ", (exception_summary(self.exc_info), "red")
+            )
+            return
+        traceback = Traceback(self.exc_info, mode=self.tb)
 
         if self.compact:
             yield Text.assemble(("✗  ", "bold red"), task_name)
         else:
             yield Rule(text, style=self.outcome.style)
         yield ""
-        yield traceback
+        if self.compact:
+            with console.use_theme(_COMPACT_TRACEBACK):
+                yield traceback
+        else:
+            yield traceback
         yield ""
 
         for when, key, content in self.sections:

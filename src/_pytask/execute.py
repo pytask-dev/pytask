@@ -62,7 +62,7 @@ if TYPE_CHECKING:
 @hookimpl
 def pytask_post_parse(config: dict[str, Any]) -> None:
     """Adjust the configuration after intermediate values have been parsed."""
-    if config["show_errors_immediately"]:
+    if config["show_errors_immediately"] and config["tb"] not in ("no", "line"):
         config["pm"].register(ShowErrorsImmediatelyPlugin)
 
 
@@ -420,22 +420,7 @@ def pytask_execute_log_end(session: Session, reports: list[ExecutionReport]) -> 
     counts = count_outcomes(reports, TaskOutcome)
 
     compact = terminal.compact(session)
-    if session.config["show_traceback"]:
-        if not compact:
-            console.print()
-        if counts[TaskOutcome.FAIL] and not compact:
-            console.rule(
-                Text("Failures", style=TaskOutcome.FAIL.style),
-                style=TaskOutcome.FAIL.style,
-            )
-            console.print()
-
-        for report in reports:
-            if report.outcome == TaskOutcome.FAIL or (
-                report.outcome == TaskOutcome.SKIP_PREVIOUS_FAILED
-                and session.config["verbose"] >= 2  # noqa: PLR2004
-            ):
-                console.print(report)
+    _log_task_failures(session, reports, compact=compact)
 
     _log_dag_integrity_errors(session)
 
@@ -459,8 +444,36 @@ def pytask_execute_log_end(session: Session, reports: list[ExecutionReport]) -> 
 
     if failed:
         raise ExecutionError
-
     return True
+
+
+def _log_task_failures(
+    session: Session, reports: list[ExecutionReport], *, compact: bool
+) -> None:
+    failures = [report for report in reports if report.outcome == TaskOutcome.FAIL]
+    if session.config["tb"] == "line":
+        for report in failures:
+            console.print(report, no_wrap=True, overflow="ellipsis")
+    elif compact:
+        terminal.print_failures(
+            failures,
+            show_traceback=session.config["show_traceback"],
+        )
+    elif session.config["show_traceback"]:
+        console.print()
+        if failures:
+            console.rule(
+                Text("Failures", style=TaskOutcome.FAIL.style),
+                style=TaskOutcome.FAIL.style,
+            )
+            console.print()
+
+        for report in reports:
+            if report.outcome == TaskOutcome.FAIL or (
+                report.outcome == TaskOutcome.SKIP_PREVIOUS_FAILED
+                and session.config["verbose"] >= 2  # noqa: PLR2004
+            ):
+                console.print(report)
 
 
 def _log_dag_integrity_errors(session: Session) -> None:
