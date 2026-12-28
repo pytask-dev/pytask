@@ -458,7 +458,9 @@ def save_recording(
         "</div>",
         "",
     ]
-    (DOCS / f"_static/md/{name}.html").write_text("\n".join(output), encoding="utf-8")
+    # Stretch vertical box strokes independently of the replay's text spacing.
+    markup = "\n".join(output).replace("│", '<span class="pipe">│</span>')
+    (DOCS / f"_static/md/{name}.html").write_text(markup, encoding="utf-8")
 
 
 if __name__ == "__main__":

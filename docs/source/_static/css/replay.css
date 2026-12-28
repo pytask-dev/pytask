@@ -1,5 +1,4 @@
 .pytask-replay {
-    --row-height: 1.08em;
     position: relative;
     margin: 1.5em 0;
     background: #14181f;
@@ -12,10 +11,11 @@
     margin: 0;
     overflow-x: auto;
     overflow-y: hidden;
-    font: clamp(11px, 2cqi, 15px)/var(--row-height) Consolas, "Liberation Mono", monospace;
+    font: clamp(11px, 2cqi, 15px)/1.25 Consolas, "Liberation Mono", monospace;
     letter-spacing: normal;
     font-variant-ligatures: none;
-    min-height: calc(var(--rows) * var(--row-height));
+    /* Reserve space for both fractional and browser-rounded line boxes. */
+    min-height: calc(var(--rows) * max(1.25em, 1lh));
     white-space: pre;
     color: inherit;
     background: transparent;
@@ -49,7 +49,12 @@
 .pytask-replay .fg-5d6878, .pytask-replay .fg-626262 { color: #5d6878; }
 .pytask-replay pre[aria-hidden] > span {
     display: block;
-    height: var(--row-height);
+    height: 1lh;
+}
+/* Bridge the extra leading without changing the terminal grid. */
+.pytask-replay .pipe {
+    display: inline-block;
+    transform: scaleY(1.27);
 }
 .pytask-replay .sym {
     display: inline-block;
