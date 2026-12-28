@@ -48,8 +48,8 @@ $ pytask build -O markers.slow='"Slow tests"'
 
 Dedicated flags beat `-O` for the same option. Unknown override keys are errors. Unknown
 keys in configuration files warn by default; pass `--strict-config` to turn
-configuration warnings into errors. Use `--no-config` (or `--isolated`) to ignore
-configuration files entirely.
+configuration warnings into errors. Use `--no-config` to ignore configuration files
+entirely.
 
 Inspect and validate configuration with:
 

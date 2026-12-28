@@ -52,7 +52,7 @@ _CONFIG_OPTION = click.Option(
 
 
 _NO_CONFIG_OPTION = click.Option(
-    ["--no-config", "--isolated"],
+    ["--no-config"],
     is_flag=True,
     default=False,
     is_eager=True,
@@ -206,7 +206,7 @@ def preload_hook_modules(args: list[str]) -> None:  # noqa: C901, PLR0912
     hook_modules: list[str] = []
     config_path: Path | None = None
     raw_args = [str(a) for a in args]
-    no_config = "--no-config" in raw_args or "--isolated" in raw_args
+    no_config = "--no-config" in raw_args
     i = 0
     while i < len(raw_args):
         arg = raw_args[i]

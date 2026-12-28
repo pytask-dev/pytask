@@ -333,7 +333,6 @@ def config_group() -> None:
 )
 @click.option(
     "--no-config",
-    "--isolated",
     is_flag=True,
     default=False,
     help="Ignore configuration files and show defaults and overrides only.",
@@ -506,7 +505,6 @@ def describe_command(
 )
 @click.option(
     "--no-config",
-    "--isolated",
     is_flag=True,
     default=False,
     help="Validate defaults and overrides without reading a configuration file.",
