@@ -21,6 +21,7 @@ from rich.text import Text
 from _pytask.console import console
 from _pytask.console import format_task_name
 from _pytask.logging_utils import TaskExecutionStatus
+from _pytask.logging_utils import TaskProgress
 from _pytask.outcomes import CollectionOutcome
 from _pytask.outcomes import Exit
 from _pytask.outcomes import TaskOutcome
@@ -87,6 +88,9 @@ def pytask_execute(session: Session) -> Generator[None, None, None]:
     if session.config["verbose"] >= 1:
         live_execution = session.config["pm"].get_plugin("live_execution")
         if live_execution:
+            live_execution.progress_routes = session.config.get(
+                "_progress_routes", set()
+            )
             live_execution.n_tasks = len(session.tasks)
     return (yield)
 
@@ -173,6 +177,7 @@ class LiveManager:
 class _TaskEntry:
     task: PTask
     status: TaskExecutionStatus
+    progress: TaskProgress | None = None
 
 
 class _ReportEntry(NamedTuple):
@@ -189,6 +194,7 @@ class LiveExecution:
     n_entries_in_table: int
     verbose: int
     editor_url_scheme: str
+    progress_routes: set[str] = field(default_factory=set)
     initial_status: TaskExecutionStatus = TaskExecutionStatus.RUNNING
     sort_final_table: bool = False
     render_immediately: bool = True
@@ -209,6 +215,8 @@ class LiveExecution:
         try:
             yield
         finally:
+            # Cancelled futures can leave the loop without a task report.
+            self._running_tasks.clear()
             self.live_manager.stop(transient=True)
             table = self._generate_table(
                 reduce_table=False, sort_table=self.sort_final_table, add_caption=False
@@ -219,7 +227,13 @@ class LiveExecution:
     @hookimpl(tryfirst=True)
     def pytask_execute_task_log_start(self, task: PTask) -> bool:
         """Mark a new task as running."""
-        self.add_task(new_running_task=task, status=self.initial_status)
+        status = self.initial_status
+        if (
+            self.progress_routes
+            and task.attributes.get("_executor") in self.progress_routes
+        ):
+            status = TaskExecutionStatus.PENDING
+        self.add_task(new_running_task=task, status=status)
         return True
 
     @hookimpl
@@ -292,7 +306,7 @@ class LiveExecution:
                 format_task_name(
                     task_entry.task, editor_url_scheme=self.editor_url_scheme
                 ),
-                task_entry.status.value,
+                self._status_text(task_entry),
             )
 
         # If the table is empty, do not display anything.
@@ -320,9 +334,26 @@ class LiveExecution:
         if self.render_immediately:
             self._update_table()
 
+    def _status_text(self, entry: _TaskEntry) -> Text:
+        parts = [entry.status.value]
+        progress = entry.progress
+        if progress is not None:
+            if progress.external_id:
+                parts.append(progress.external_id)
+            if self.verbose >= 2 and progress.detail:  # noqa: PLR2004
+                parts.append(progress.detail)
+        return Text(" · ".join(parts))
+
     def update_task(self, signature: str, status: TaskExecutionStatus) -> None:
-        """Update the status of a running task."""
-        self._running_tasks[signature].status = status
+        """Update a single task's status."""
+        self.update_progress({signature: TaskProgress(status)})
+
+    def update_progress(self, updates: dict[str, TaskProgress]) -> None:
+        """Apply a batch on the coordinator and refresh at most once."""
+        for signature, progress in updates.items():
+            if entry := self._running_tasks.get(signature):
+                entry.status = progress.status
+                entry.progress = progress
         if self.render_immediately:
             self._update_table()
 

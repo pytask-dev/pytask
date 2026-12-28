@@ -20,16 +20,16 @@ from pytask import build
 
 def test_coalesce_notifications():
     inbox = CoordinatorInbox()
-    assert inbox.receive() == ([], True, False)
-    inbox.logs_ready()
-    assert inbox.receive() == ([], False, True)
+    assert inbox.receive() == execution.InboxSnapshot([], True, False)
+    inbox.output_ready()
+    assert inbox.receive() == execution.InboxSnapshot([], False, True)
     first, second = Future(), Future()
     inbox.complete(first)
     for _ in range(10):
         inbox.capacity_changed()
-        inbox.logs_ready()
+        inbox.output_ready()
     inbox.complete(second)
-    assert inbox.receive() == ([first, second], True, True)
+    assert inbox.receive() == execution.InboxSnapshot([first, second], True, True)
     assert not inbox.has_completions()
 
 
@@ -91,7 +91,7 @@ def test_wake_before_first_completion(tmp_path, monkeypatch, live, during_snapsh
             waiting_again.set()
         waiting.set()
         assert inbox._condition.wait_for(
-            lambda: inbox._completed or inbox._logs or inbox._schedule, timeout=5
+            lambda: inbox._completed or inbox._output or inbox._schedule, timeout=5
         )
 
     original = ExecutorRegistry.__init__
