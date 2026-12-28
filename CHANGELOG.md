@@ -19,6 +19,12 @@ releases are available on [PyPI](https://pypi.org/project/pytask) and
   `profile` commands summarize how many tasks, paths, or entries were affected.
 - Plugin authors can return plain text from `pytask_log_session_header` to display
   it beside the project name. Older pytask versions ignore the return value.
+- `-k` and string expressions in `@task(after=...)` now match the full task name,
+  even when pytask shortens it for display. Expressions can now match directory
+  names anywhere in the path relative to the project root.
+
+- Warn when a string passed to `@task(after=...)` matches no other task at setup.
+
 - [#1112](https://github.com/pytask-dev/pytask/pull/1112) **Breaking change.**
   pytask now stores task state exclusively in `pytask.lock`.
   It no longer reads or updates legacy databases. For database-only projects, run

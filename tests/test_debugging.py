@@ -616,26 +616,6 @@ def test_pdb_with_task_that_returns(tmp_path, runner):
     assert tmp_path.joinpath("data.txt").read_text() == "1"
 
 
-@pytest.mark.skipif(not IS_PEXPECT_INSTALLED, reason="pexpect is not installed.")
-@pytest.mark.skipif(sys.platform == "win32", reason="pexpect cannot spawn on Windows.")
-def test_trace_with_task_that_returns(tmp_path):
-    source = """
-    from typing import Annotated
-    from pathlib import Path
-
-    def task_example() -> Annotated[str, Path("data.txt")]:
-        return "1"
-    """
-    tmp_path.joinpath("task_module.py").write_text(textwrap.dedent(source))
-
-    child = pexpect.spawn(f"pytask {tmp_path.as_posix()}")
-    child.sendline("c")
-    rest = child.read().decode("utf8")
-    assert "1 succeeded" in _escape_ansi(rest)
-    assert tmp_path.joinpath("data.txt").read_text() == "1"
-    _flush(child)
-
-
 def test_trace_restores_function_on_error(monkeypatch):
     task = SimpleNamespace(function=print)
     session = SimpleNamespace(config={"trace": True})
@@ -647,17 +627,32 @@ def test_trace_restores_function_on_error(monkeypatch):
     assert task.function is print
 
 
-def test_async_trace_stops_on_first_task_line(tmp_path):
+@pytest.mark.parametrize(
+    ("experimental", "is_async"),
+    [(False, False), (True, False), (True, True)],
+    ids=["legacy-sync", "experimental-sync", "experimental-async"],
+)
+def test_trace_stops_on_first_task_line(tmp_path, experimental, is_async):
     (tmp_path / "pyproject.toml").write_text(
-        "[tool.pytask.ini_options.experimental]\nexecution-engine = true"
+        "[tool.pytask.ini_options.experimental]\n"
+        f"execution-engine = {str(experimental).lower()}"
     )
-    (tmp_path / "task_trace.py").write_text(
-        "import asyncio\n"
-        "async def task_example():\n"
-        "    value = 42\n"
-        "    await asyncio.sleep(0)\n"
-        "    print('captured after continue')\n"
-    )
+    prefix = "async " if is_async else ""
+    suspend = "await asyncio.sleep(0)" if is_async else ""
+    source = f"""
+    import asyncio
+    from pathlib import Path
+    from typing import Annotated
+
+    {prefix}def task_example() -> Annotated[str, Path("data.txt")]:
+        value = 42
+        {suspend}
+        with open("calls.txt", "a", encoding="utf-8") as file:
+            file.write(str(value))
+        print("captured after continue")
+        return str(value)
+    """
+    (tmp_path / "task_trace.py").write_text(textwrap.dedent(source))
     result = subprocess.run(
         ("pytask", "--trace"),
         cwd=tmp_path,
@@ -674,3 +669,5 @@ def test_async_trace_stops_on_first_task_line(tmp_path):
     assert "value = 42" in output.split("(Pdb)", 1)[0], output
     assert "(Pdb) 42" in output
     assert "captured after continue" not in output
+    assert (tmp_path / "calls.txt").read_text() == "42"
+    assert (tmp_path / "data.txt").read_text() == "42"

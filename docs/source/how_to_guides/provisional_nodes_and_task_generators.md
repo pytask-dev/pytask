@@ -135,3 +135,32 @@ For a directory input such as `DirectoryNode(pattern="*.csv")`, the reader can s
 the directory before a newly discovered writer creates its file. In that case,
 `@task(after="task_generate or task_write")` selects both tasks. The reader waits
 for the generator first and for the writer once it has been discovered.
+
+### When a directory changes during a build
+
+Suppose a new project contains an empty `old.csv` and the following module.
+The reader scans the directory before the second task renames the file.
+
+```py title="task_files.py"
+from pathlib import Path
+
+from pytask import DirectoryNode, mark
+
+
+@mark.try_first
+def task_read(files=DirectoryNode(pattern="*.csv")):
+    for path in files:
+        path.read_text()
+
+
+def task_rename(produces=Path("new.csv")):
+    produces.with_name("old.csv").rename(produces)
+```
+
+--8<-- "docs/source/_static/md/directory-changes.html"
+
+Both tasks succeeded, but the build failed because the set of inputs changed.
+The report groups the missing and added files under the same directory dependency.
+If the reader needs the renamed file, add `@task(after="task_rename")` to
+`task_read` and import `task` from `pytask`. If the renamed file is an output
+only, write it outside the input directory and keep the original input available.

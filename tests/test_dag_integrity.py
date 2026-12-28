@@ -329,38 +329,6 @@ def task_sub(files=DirectoryNode(pattern="*.txt"),produces=Path("sub/result.txt"
     assert build(paths=tmp_path).exit_code == ExitCode.OK
 
 
-@pytest.mark.parametrize("experimental", [False, True])
-def test_generator_changes_after_match(tmp_path: Path, *, experimental: bool) -> None:
-    """A name collision can make a directory keyword match a finished producer."""
-    for folder in ("left", "right"):
-        (tmp_path / folder).mkdir()
-    (tmp_path / "left/task_data.py").write_text("""
-from pathlib import Path
-def task_write(produces=Path("data")):
-    produces.touch()
-""")
-    (tmp_path / "right/task_data.py").write_text("""
-from pytask import task, mark
-@mark.try_last
-@task(is_generator=True)
-def task_generate():
-    @task
-    def task_write(): pass
-""")
-    (tmp_path / "task_read.py").write_text("""
-from pytask import mark, task
-@mark.try_first
-@task(after="left")
-def task_read(): pass
-""")
-    session = build(paths=tmp_path, experimental={"execution-engine": experimental})
-    assert session.exit_code == ExitCode.FAILED
-    assert all(r.outcome == TaskOutcome.SUCCESS for r in session.execution_reports)
-    (message,) = session.dag_integrity_errors
-    assert "Setup began before producer 'left/task_data.py::task_write'" in message
-    assert "task_read" in message
-
-
 @pytest.mark.parametrize("mode", ["auto", "short", "long", "line", "native", "no"])
 def test_verification_exception(
     tmp_path: Path,

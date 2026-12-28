@@ -75,7 +75,7 @@ def test_external_backend_and_out_of_order_completion(tmp_path, runner):
             config["executors"].register("external", Backend)
 
         class Backend:
-            def __init__(self, session):
+            def __init__(self, session, *, notify_capacity_changed):
                 self.first = None
 
             def capacity(self):

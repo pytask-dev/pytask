@@ -70,6 +70,17 @@ def prepare_guide(project: Path, name: str) -> None:
         (project / "task_hello.py").write_text(
             snippet(ROOT / "README.md", "```python\n# Content of task_hello.py.")
         )
+    elif name == "unmatched-after":
+        source = DOCS / "tutorials/defining_dependencies_products.md"
+        (project / "task_plot_data.py").write_text(
+            snippet(source, 'py title="task_plot_data.py"')
+        )
+    elif name == "directory-changes":
+        source = guides / "provisional_nodes_and_task_generators.md"
+        (project / "old.csv").touch()
+        (project / "task_files.py").write_text(
+            snippet(source, 'py title="task_files.py"')
+        )
     elif name.startswith("try-"):
         source = guides / "how_to_influence_build_order.md"
         (project / "task_example.py").write_text(
@@ -156,9 +167,9 @@ def prepare_commands(project: Path, name: str) -> None:
             '    produces.write_text("data")\n'
             'def task_analyze(depends_on=Path("data.txt")):\n'
             "    print(depends_on.read_text())\n"
-            "@pytask.mark.skip\n"
             "def task_plot(): pass\n"
         )
+        run(project, "pytask -k task_plot", 0)
     elif name in {"markers", "help-page"}:
         return
     elif name == "parallel":
@@ -343,7 +354,16 @@ def record(name: str, commands: list[str], checks: list[str]) -> None:
             events = run(
                 project,
                 command,
-                int(name in {"capture", "logging-live", "pdb", "show-locals"}),
+                int(
+                    name
+                    in {
+                        "capture",
+                        "logging-live",
+                        "pdb",
+                        "show-locals",
+                        "directory-changes",
+                    }
+                ),
             )
             start = events[0][0]
             for stamp, chunk in events:
@@ -433,8 +453,12 @@ if __name__ == "__main__":
     )
     record("collect", ["pytask collect"], ["task_write_file"])
     record("collect-nodes", ["pytask collect --nodes"], ["in.txt", "out.txt"])
-    record("dry-run", ["pytask --dry-run"], ["task_create_data"])
-    record("explain", ["pytask --explain"], ["task_analyze"])
+    record("dry-run", ["pytask --dry-run"], ["task_create_data", "1 unchanged"])
+    record("explain", ["pytask --explain"], ["task_analyze", "No changes detected"])
+    record("unmatched-after", ["pytask"], ["PytaskWarning", "random_date"])
+    record(
+        "directory-changes", ["pytask"], ["old.csv", "new.csv", "1 DAG integrity error"]
+    )
     record("help-page", ["pytask --help"], ["Usage"])
     record("markers", ["pytask markers"], ["persist"])
     record(

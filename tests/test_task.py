@@ -590,6 +590,41 @@ def test_error_when_function_is_defined_outside_loop_body_with_id(runner, tmp_pa
     assert "id=b.txt" in result.output
 
 
+@pytest.mark.parametrize("experimental", [False, True])
+def test_after_matches_directory_before_generated_name_collision(
+    tmp_path, *, experimental
+):
+    (tmp_path / "pyproject.toml").write_text("[tool.pytask.ini_options]")
+    for folder in ("left", "right"):
+        (tmp_path / folder).mkdir()
+    (tmp_path / "left/task_data.py").write_text("""
+from pathlib import Path
+def task_write(produces=Path("data")):
+    produces.touch()
+""")
+    (tmp_path / "right/task_data.py").write_text("""
+from pytask import task, mark
+@mark.try_last
+@task(is_generator=True)
+def task_generate():
+    @task
+    def task_write(): pass
+""")
+    (tmp_path / "task_read.py").write_text("""
+from pytask import mark, task
+@mark.try_first
+@task(after="left")
+def task_read(): pass
+""")
+    session = build(paths=tmp_path, experimental={"execution-engine": experimental})
+    assert session.exit_code == ExitCode.OK
+    assert not session.dag_integrity_errors
+    assert [report.task.name for report in session.execution_reports][:2] == [
+        "left/task_data.py::task_write",
+        "task_read.py::task_read",
+    ]
+
+
 def test_task_will_be_executed_after_another_one_with_string(runner, tmp_path):
     source = """
     from pytask import task

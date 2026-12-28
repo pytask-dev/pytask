@@ -24,6 +24,7 @@ from _pytask.data_catalog import DataCatalog
 from _pytask.exceptions import CollectionError
 from _pytask.exceptions import ConfigurationError
 from _pytask.exceptions import ExecutionError
+from _pytask.exceptions import ExecutionStateUnknownError
 from _pytask.exceptions import ImportPathMismatchError
 from _pytask.exceptions import NodeNotCollectedError
 from _pytask.exceptions import NodeLoadError
@@ -84,6 +85,7 @@ from _pytask.typing import Product
 from _pytask.typing import TaskFunction
 from _pytask.typing import is_task_function
 from _pytask.warnings_utils import WarningReport
+from _pytask.warnings_utils import PytaskWarning
 from _pytask.warnings_utils import parse_warning_filter
 from _pytask.warnings_utils import warning_record_to_str
 
@@ -109,6 +111,7 @@ __all__ = [
     "EnumChoice",
     "ExecutionError",
     "ExecutionReport",
+    "ExecutionStateUnknownError",
     "Executor",
     "ExecutorRegistry",
     "Exit",
@@ -131,6 +134,7 @@ __all__ = [
     "PickleNode",
     "Product",
     "PytaskError",
+    "PytaskWarning",
     "PythonNode",
     "ResolvingDependenciesError",
     "Resources",

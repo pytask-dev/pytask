@@ -107,7 +107,8 @@ def task_waiting(): pass
     monkeypatch.setattr("_pytask.execution.wait", wait_for_completed)
 
     class Backend:
-        def __init__(self, _session, *, label):
+        def __init__(self, _session, *, label, notify_capacity_changed):
+            assert callable(notify_capacity_changed)
             self.label = label
             events.append(label)
 

@@ -8,6 +8,8 @@ import logging
 import sys
 from collections import Counter
 from pathlib import Path
+from threading import Lock
+from threading import get_ident
 from typing import TYPE_CHECKING
 from typing import Any
 from typing import NamedTuple
@@ -29,12 +31,14 @@ from _pytask.traceback import Traceback
 from _pytask.worker_logging import capture_logs
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
     from collections.abc import Generator
 
     from _pytask.capture import CaptureManager
     from _pytask.live import LiveManager
     from _pytask.node_protocols import PTask
     from _pytask.session import Session
+    from _pytask.worker_logging import WorkerLog
 
 
 with contextlib.suppress(ImportError):
@@ -385,6 +389,16 @@ class LiveLogHandler(logging.Handler):
                 live_manager.resume()
 
 
+def _deliver(handler: logging.Handler, record: logging.LogRecord) -> None:
+    """Keep a broken destination from suppressing other logs or task outcomes."""
+    try:
+        if record.levelno >= handler.level:
+            handler.handle(record)
+    except Exception:  # noqa: BLE001
+        with contextlib.suppress(Exception):
+            handler.handleError(record)
+
+
 class LoggingManager:
     """Capture task logs for reports and optional log files.
 
@@ -420,6 +434,10 @@ class LoggingManager:
         self.report_handler.setFormatter(formatter)
         self.log_file_handler = log_file_handler
         self.experimental = False
+        self._coordinator = get_ident()
+        self._lock = Lock()
+        self._pending: list[logging.LogRecord] = []
+        self._notify: Callable[[], None] | None = None
         self.report_handler.setLevel(
             log_level if log_level is not None else logging.getLogger().level
         )
@@ -434,14 +452,70 @@ class LoggingManager:
             default=logging.getLogger().level,
         )
 
-    def replay(self, task: PTask, when: str, records: list[dict[str, Any]]) -> None:
+    def emit(self, record: logging.LogRecord) -> None:
+        """Publish session logs without attaching them to a task report."""
+        if self.log_file_handler is not None:
+            _deliver(self.log_file_handler, record)
+        if (
+            self.live_log_handler is None
+            or record.levelno < self.live_log_handler.level
+        ):
+            return
+        if get_ident() == self._coordinator:
+            _deliver(self.live_log_handler, record)
+        else:
+            # Wake the coordinator without polling or touching Rich on a worker.
+            with self._lock:
+                self._pending.append(record)
+                notify = self._notify
+            if notify is not None:
+                notify()
+
+    @contextlib.contextmanager
+    def wake_on_log(self, notify: Callable[[], None]) -> Generator[None, None, None]:
+        """Wake the coordinator for queued records until worker shutdown."""
+        with self._lock:
+            self._notify = notify
+        try:
+            yield
+        finally:
+            with self._lock:
+                self._notify = None
+            self.drain()
+
+    def drain(self) -> None:
+        """Flush a batch outside the lock so workers can continue logging."""
+        with self._lock:
+            if not self._pending:
+                return
+            batch, self._pending = self._pending, []
+        assert self.live_log_handler is not None
+        for record in batch:
+            _deliver(self.live_log_handler, record)
+
+    def replay(self, task: PTask, when: str, records: list[WorkerLog]) -> None:
         """Format records once on the coordinator using each destination's level."""
         self.report_handler.reset()
         for data in records:
-            record = logging.makeLogRecord(data)
-            for handler in self.handlers:
-                if record.levelno >= handler.level:
-                    handler.handle(record)
+            try:
+                record = (
+                    data
+                    if isinstance(data, logging.LogRecord)
+                    else logging.makeLogRecord(data)
+                )
+            except Exception as error:  # noqa: BLE001
+                task.report_sections.append(
+                    (
+                        when,
+                        "log",
+                        f"Log record creation failed ({type(error).__name__})",
+                    )
+                )
+                continue
+            # Native records already reached live and file handlers at emission.
+            _deliver(self.report_handler, record)
+            if not isinstance(data, logging.LogRecord):
+                self.emit(record)
         if log := self.report_handler.get_text():
             task.report_sections.append((when, "log", log))
 
@@ -524,9 +598,9 @@ class LoggingManager:
     @contextlib.contextmanager
     def _task_logging(self, when: str, task: PTask) -> Generator[None, None, None]:
         if self.experimental:
-            records: list[dict[str, Any]] = []
+            records: list[WorkerLog] = []
             try:
-                with capture_logs(records, self.worker_level):
+                with capture_logs(records, self.worker_level, local=True):
                     yield
             finally:
                 self.replay(task, when, records)

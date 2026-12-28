@@ -100,7 +100,12 @@ def _make_worker(
 class SequentialExecutor:
     """Bind the session capture manager only on the coordinator."""
 
-    def __init__(self, session: Session) -> None:
+    def __init__(
+        self,
+        session: Session,
+        *,
+        notify_capacity_changed: Callable[[], None] | None = None,  # noqa: ARG002
+    ) -> None:
         self.session = session
         config = session.config
         worker = _make_worker(
@@ -147,6 +152,11 @@ class ExecutorRegistry:
 
         Shared memory lets a call update the coordinator's Python nodes directly.
         Exclusive process access allows redirecting process-wide descriptors.
+
+        Declare a notify_capacity_changed parameter to receive a thread-safe,
+        zero-argument callback. Call it after publishing additional
+        capacity while work is pending. Repeated notifications may coalesce.
+        Task completions already wake the coordinator.
         """
         if not name or name == "none" or name in self._factories:
             msg = f"Executor name {name!r} is reserved or already registered."
@@ -166,7 +176,7 @@ class ExecutorRegistry:
             raise ValueError(msg)
         return self._factories[name]
 
-    def bind(self, config: dict[str, Any]) -> dict[str, Callable[[Session], Executor]]:
+    def bind(self, config: dict[str, Any]) -> dict[str, Callable[..., Executor]]:
         """Bind instance-specific options without starting workers."""
         specs = config["_named_executors"]
         if not isinstance(specs, dict):
@@ -202,7 +212,7 @@ class ExecutorRegistry:
 
     def _bind_instances(
         self, specs: dict[str, Any], config: dict[str, Any]
-    ) -> dict[str, Callable[[Session], Executor]]:
+    ) -> dict[str, Callable[..., Executor]]:
         factories = {}
         for name, spec in specs.items():
             if not isinstance(name, str) or not name or not isinstance(spec, dict):

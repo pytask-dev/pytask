@@ -59,9 +59,12 @@ and document them.
 
 ## Expressions
 
-Expressions are similar to markers and offer the same syntax but target the task ids
-with [`pytask build -k`](../reference_guides/commands.md#pytask-build--k). Assume you
-have the following tasks.
+[`pytask build -k`](../reference_guides/commands.md#pytask-build--k) matches
+case-insensitive substrings of the full task name, marker names and function attribute
+names. For tasks defined in files, the full task name includes the module path relative
+to the project root. Use forward slashes on all platforms.
+
+Assume you have the following tasks.
 
 ```python
 def task_1():

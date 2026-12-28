@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import inspect
+import warnings
 from typing import TYPE_CHECKING
 from typing import Any
 
@@ -11,6 +13,7 @@ from _pytask.config_utils import is_experimental_execution
 from _pytask.exceptions import CollectionError
 from _pytask.execute_utils import execute_task
 from _pytask.lockfile import validate_lockfile_ids
+from _pytask.mark import select_by_after_keyword
 from _pytask.node_protocols import PTask
 from _pytask.node_protocols import PTaskWithPath
 from _pytask.outcomes import CollectionOutcome
@@ -23,6 +26,8 @@ from _pytask.task_utils import parse_collected_tasks_with_task_marker
 from _pytask.task_utils import validate_unique_task_signatures
 from _pytask.tree_util import tree_map_with_path
 from _pytask.typing import is_task_generator
+from _pytask.warnings_utils import PytaskWarning
+from _pytask.warnings_utils import catch_warnings_for_item
 from pytask import TaskOutcome
 
 if TYPE_CHECKING:
@@ -52,6 +57,7 @@ def resolve_provisional_dependencies(session: Session, task: PTask) -> None:
     Provisional nodes need to be resolved before the same hook in persist.
 
     """
+    _warn_unmatched_after(session, task)
     previous = task.depends_on
     task.depends_on = tree_map_with_path(
         lambda p, x: collect_provisional_nodes(session, task, x, p),
@@ -68,6 +74,28 @@ def resolve_provisional_dependencies(session: Session, task: PTask) -> None:
     if session._dag_integrity:
         audit = session._dag_integrity
         audit.started[task.signature] = next(audit.events)
+
+
+def _warn_unmatched_after(session: Session, task: PTask) -> None:
+    """Check string selectors when the task enters setup, including cached tasks."""
+    after = task.attributes.get("after")
+    if not isinstance(after, str) or session.config["disable_warnings"]:
+        return
+    if select_by_after_keyword(session, after) - {task.signature}:
+        return
+    try:
+        filename = inspect.getsourcefile(task.function) or "<unknown>"
+        _, lineno = inspect.getsourcelines(task.function)
+    except (OSError, TypeError):
+        filename, lineno = "<unknown>", 1
+    with catch_warnings_for_item(session, task):
+        warnings.warn_explicit(
+            f"The expression after={after!r} did not match any other tasks. "
+            "This expression adds no ordering constraint.",
+            PytaskWarning,
+            filename=filename,
+            lineno=lineno,
+        )
 
 
 @hookimpl

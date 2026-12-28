@@ -1,18 +1,23 @@
 from __future__ import annotations
 
+import logging
 import sys
 import textwrap
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack as does_not_raise  # noqa: N813
+from threading import Event
 from typing import NamedTuple
 
 import pytest
 
+from _pytask.logging import LoggingManager
 from _pytask.logging import _humanize_time
 from _pytask.logging import pytask_log_session_footer
 from _pytask.session import Session
 from _pytask.terminal import _format_plugin_names_and_versions
 from pytask import ExitCode
 from pytask import TaskOutcome
+from pytask import build
 from pytask import cli
 from tests.conftest import run_in_subprocess
 
@@ -331,3 +336,80 @@ def test_show_traceback(runner, tmp_path, flag):
     assert ("Failures" in result.output) is has_traceback
     assert ("Traceback" in result.output) is has_traceback
     assert ("raise Exception" in result.output) is has_traceback
+
+
+@pytest.mark.parametrize("fail", [False, True])
+def test_bad_live_formatter_preserves_outcome(tmp_path, fail):
+    (tmp_path / "task_bad_format.py").write_text(
+        "import logging\ndef task_run():\n    logging.warning('kept')\n"
+        + ("    raise ValueError('original')\n" if fail else "")
+    )
+    session = build(
+        paths=tmp_path,
+        experimental={"execution-engine": True},
+        log_cli=True,
+        log_cli_format="%(missing)s",
+        log_file=tmp_path / "out.log",
+        log_file_format="%(message)s",
+    )
+    assert session.exit_code == (ExitCode.FAILED if fail else ExitCode.OK)
+    if fail:
+        exc_info = session.execution_reports[0].exc_info
+        assert exc_info is not None
+        assert str(exc_info[1]) == "original"
+    assert (tmp_path / "out.log").read_text().splitlines() == ["kept"]
+
+
+def test_sequential_log_file_is_live(tmp_path):
+    path = tmp_path / "live.log"
+    (tmp_path / "task_live.py").write_text(
+        "import logging\nfrom pathlib import Path\n"
+        "def task_live():\n"
+        "    logging.warning('before')\n"
+        f"    assert Path({str(path)!r}).read_text().splitlines() == ['before']\n"
+    )
+    for _ in range(2):
+        session = build(
+            paths=tmp_path,
+            force=True,
+            experimental={"execution-engine": True},
+            log_file=path,
+            log_file_format="%(message)s",
+            log_file_mode="w",
+        )
+        assert session.exit_code == ExitCode.OK
+        assert path.read_text().splitlines() == ["before"]
+
+
+def test_file_only_records_do_not_wake_coordinator(tmp_path):
+    path = tmp_path / "session.log"
+    console = logging.StreamHandler()
+    console.setLevel(logging.WARNING)
+    file = logging.FileHandler(path)
+    file.setLevel(logging.DEBUG)
+    try:
+        manager = LoggingManager(
+            formatter=logging.Formatter(),
+            live_log_handler=console,
+            log_cli_level=logging.WARNING,
+            log_level=None,
+            log_file_handler=file,
+            log_file_level=logging.DEBUG,
+        )
+        notified = Event()
+        with (
+            manager.wake_on_log(notified.set),
+            ThreadPoolExecutor(max_workers=1) as pool,
+        ):
+            debug = logging.makeLogRecord({"levelno": logging.DEBUG, "msg": "detail"})
+            pool.submit(manager.emit, debug).result()
+            assert path.read_text().strip() == "detail"
+            assert not notified.is_set()
+
+            warning = logging.makeLogRecord(
+                {"levelno": logging.WARNING, "msg": "alert"}
+            )
+            pool.submit(manager.emit, warning).result()
+            assert notified.is_set()
+    finally:
+        file.close()

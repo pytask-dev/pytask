@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import asyncio
 import warnings
+from concurrent.futures import ThreadPoolExecutor
+from contextvars import copy_context
 
 import pytest
 
@@ -73,3 +75,24 @@ def test_overlapping_warning_filters():
     assert ignored.exc_info is None
     assert failed.exc_info is not None
     assert failed.exc_info[0] is UserWarning
+
+
+@pytest.mark.parametrize("exclusive", [True, False])
+def test_unattributed_warning(exclusive):
+    def warn():
+        warnings.warn("child", UserWarning, stacklevel=1)
+
+    with warnings.catch_warnings(record=True) as ambient, ThreadPoolExecutor(1) as pool:
+        warnings.simplefilter("always")
+        context = copy_context()
+
+        def run():
+            pool.submit(context.run, warn).result()
+
+        result = TaskWorker(exclusive_process=exclusive).run(
+            TaskWithoutPath(name="run", function=run)
+        )
+    assert result.exc_info is None
+    captured = exclusive and not warnings_utils.context_aware_warnings()
+    assert len(result.warning_reports) == int(captured)
+    assert len(ambient) == int(not captured)

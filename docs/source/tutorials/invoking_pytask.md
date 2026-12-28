@@ -101,13 +101,11 @@ pytask skipped them.
 
 --8<-- "docs/source/_static/md/explain.html"
 
-The explanation output respects the
-[`--verbose`](../reference_guides/commands.md#pytask-build--verbose) flag:
-
-- Default verbosity: Shows tasks that would be executed and skipped tasks
-- `-v` or `--verbose 1`: Same as default, with summary for persisted and unchanged tasks
-- `--verbose 2`: Shows detailed information including persisted and unchanged tasks with
-    change reasons
+At the default verbosity, an interactive terminal groups tasks by module and shows the
+reason below each task. When you redirect the output, pytask summarizes unchanged and
+persisted tasks by count. Use
+[`--verbose 2`](../reference_guides/commands.md#pytask-build--verbose) to include their
+details in redirected output.
 
 !!! seealso
 

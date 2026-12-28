@@ -339,6 +339,21 @@ def test_selecting_task_with_marker_should_run_predecessor(runner, tmp_path):
     assert "Warnings" in result.output
 
 
+@pytest.mark.parametrize("expression", ["LEFT", "left/task_data.py::task_write"])
+def test_keyword_matches_project_relative_path(runner, tmp_path, expression):
+    (tmp_path / "pyproject.toml").write_text("[tool.pytask.ini_options]")
+    (tmp_path / "left").mkdir()
+    (tmp_path / "left/task_data.py").write_text("""
+from pathlib import Path
+def task_write(produces=Path("out")):
+    produces.touch()
+""")
+    (tmp_path / "task_other.py").write_text("def task_other(): raise AssertionError")
+    result = runner.invoke(cli, ["-k", expression, str(tmp_path)])
+    assert result.exit_code == ExitCode.OK, result.output
+    assert (tmp_path / "left/out").exists()
+
+
 def test_selecting_task_with_keyword_ignores_other_task(runner, tmp_path):
     source = """
     from pathlib import Path

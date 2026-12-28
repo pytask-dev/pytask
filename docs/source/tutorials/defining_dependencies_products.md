@@ -185,15 +185,30 @@ def task_plot_data(): ...
 
 You can also pass a list of task functions.
 
-The second mode is to pass an expression, a substring of the name of the dependent
-tasks. Here, we can pass the function name or a significant part of the function name.
+The second mode is to pass a keyword expression. As with `-k`, you can match any
+part of the full task name, including a directory name or the function name.
 
 ```python
 @task(after="random_data")
 def task_plot_data(): ...
 ```
 
-You will learn more about expressions in [selecting tasks](selecting_tasks.md).
+When the task enters setup, pytask checks whether the expression matches another task,
+including any tasks generated so far. A typo such as `random_date` leaves the task
+without the intended ordering constraint.
+
+```py title="task_plot_data.py"
+from pytask import task
+
+
+@task(after="random_date")
+def task_plot_data(): ...
+```
+
+--8<-- "docs/source/_static/md/unmatched-after.html"
+
+Correct the expression to `random_data` or pass the task function directly. See
+[selecting tasks](selecting_tasks.md) for more on keyword expressions.
 
 ## Further reading
 

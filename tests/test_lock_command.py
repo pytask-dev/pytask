@@ -289,6 +289,18 @@ def test_lock_accept_uses_intersection_of_keyword_and_marker_selection(
     )
 
 
+def test_lock_keyword_matches_project_relative_path(runner, tmp_path):
+    (tmp_path / "pyproject.toml").write_text("[tool.pytask.ini_options]")
+    (tmp_path / "left").mkdir()
+    (tmp_path / "left/task_data.py").write_text("def task_write(): pass")
+    (tmp_path / "task_other.py").write_text("def task_other(): pass")
+    result = runner.invoke(
+        cli, ["lock", "accept", "-k", "left", "--yes", str(tmp_path)]
+    )
+    assert result.exit_code == ExitCode.OK, result.output
+    assert _task_ids(tmp_path) == {"left/task_data.py::task_write"}
+
+
 def test_lock_keyword_selection_rejects_call_parameters(runner, tmp_path):
     _write_chain_project(tmp_path)
 

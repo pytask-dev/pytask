@@ -97,7 +97,10 @@ def _select_tasks_exact(session: Session) -> list[PTask]:
     expression = session.config.get("expression")
     if expression:
         selected &= _expression_filter(
-            session.tasks, expression, "-k", KeywordMatcher.from_task
+            session.tasks,
+            expression,
+            "-k",
+            lambda task: KeywordMatcher.from_task(task, session.config["root"]),
         )
 
     marker_expression = session.config.get("marker_expression")
