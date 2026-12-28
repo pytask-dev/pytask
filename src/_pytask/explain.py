@@ -104,7 +104,7 @@ class TaskExplanation:
                 if (
                     self.task
                     and reason.node_name == self.task.name
-                    and reason.reason == "not_in_db"
+                    and reason.reason == "unrecorded"
                 ):
                     yield Text("  • No recorded state (first run or reset)")
                     continue
@@ -256,8 +256,8 @@ def _plan_reasons(session: Session, report: ExecutionReport) -> Iterator[str]:
         return
     reasons = explanation.reasons
     root = session.config["root"].as_posix() + "/"
-    if any(r.reason == "not_in_db" for r in reasons) and all(
-        r.reason == "not_in_db" for r in reasons
+    if any(r.reason == "unrecorded" for r in reasons) and all(
+        r.reason == "unrecorded" for r in reasons
     ):
         yield "No recorded state."
     for reason in reasons:
