@@ -112,8 +112,7 @@ def task_waiting(): pass
 
         def capacity(self):
             snapshots.append(self.label)
-            busy = self.label == "a" and "task_first" in events and not first.done()
-            return Capacity(Resources(1), Resources(0 if busy else 1))
+            return Capacity(Resources(1), Resources(1))
 
         def submit(self, task):
             events.append(task.base_name)
@@ -132,7 +131,7 @@ def task_waiting(): pass
             future.set_result(result)
             return future
 
-        def shutdown(self):
+        def shutdown(self, _pending):
             events.append(f"shutdown {self.label}")
 
     monkeypatch.setattr(ExecutorRegistry, "resolve", lambda *_: Backend)

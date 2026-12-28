@@ -267,9 +267,10 @@ class ExecutionLoop:
                     error.add_note(f"While cancelling {task.name!r}")
                     errors.append(error)
 
+        by_route = self._pending_by_route()
         for name, executor in reversed(self.executors.items()):
             try:
-                executor.shutdown()
+                executor.shutdown(by_route.get(name, ()))
             except BaseException as error:  # noqa: BLE001
                 error.add_note(f"While shutting down executor {name!r}")
                 errors.append(error)
@@ -281,6 +282,15 @@ class ExecutionLoop:
                 raise BaseExceptionGroup(msg, errors)
             for error in errors:
                 primary.add_note(f"Additional cleanup error: {error!r}")
+
+    def _pending_by_route(self) -> dict[str, list[Future[TaskResult]]]:
+        """Group unfinished submissions once after requesting cancellation."""
+        by_route: dict[str, list[Future[TaskResult]]] = {}
+        for future, (task, _) in self.pending.items():
+            if not future.done():
+                route = task.attributes.get("_executor", "default")
+                by_route.setdefault(route, []).append(future)
+        return by_route
 
     def _reconcile(self, errors: list[BaseException]) -> None:
         # A worker may have finished during shutdown despite cancellation.

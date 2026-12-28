@@ -19,6 +19,7 @@ from _pytask.typing import is_task_generator
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+    from collections.abc import Collection
 
     from _pytask.node_protocols import PTask
     from _pytask.session import Session
@@ -42,19 +43,29 @@ class Resources:
 
 @dataclass(frozen=True)
 class Capacity:
-    """A consistent snapshot accounting for all accepted submissions."""
+    """Maximum and current admission ceilings, including outstanding tasks."""
 
     total: Resources
-    available: Resources
+    limit: Resources
 
     def __post_init__(self) -> None:
-        available = self.available.n_workers
+        limit = self.limit.n_workers
         total = self.total.n_workers
-        if (available is not None and available < 0) or (
-            total is not None and (available is None or available > total)
+        if (limit is not None and limit < 0) or (
+            total is not None and (limit is None or limit > total)
         ):
-            msg = f"Invalid worker capacity: {available} available out of {total}."
+            msg = f"Invalid worker capacity: {limit} limit out of {total}."
             raise ValueError(msg)
+
+    @classmethod
+    def fixed(cls, n_workers: int) -> Capacity:
+        """Admit up to a constant number of tasks."""
+        return cls(Resources(n_workers), Resources(n_workers))
+
+    @classmethod
+    def unlimited(cls) -> Capacity:
+        """Let the backend manage its own queue."""
+        return cls(Resources(None), Resources(None))
 
 
 COORDINATOR = "__pytask_coordinator__"
@@ -78,8 +89,8 @@ class Executor(Protocol):
         If cancellation fails, keep the eventual result available.
         """
 
-    def shutdown(self) -> None:
-        """Wait for outstanding work to settle and release owned resources."""
+    def shutdown(self, pending: Collection[Future[TaskResult]], /) -> None:
+        """Drain this route's unfinished futures and release owned resources."""
 
 
 def _make_worker(
@@ -129,7 +140,7 @@ class SequentialExecutor:
         future.set_result(result)
         return future
 
-    def shutdown(self) -> None:
+    def shutdown(self, pending: Collection[Future[TaskResult]], /) -> None:
         """There are no background workers to stop."""
 
 

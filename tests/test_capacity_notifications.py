@@ -83,7 +83,7 @@ def test_wake_before_first_completion(tmp_path, monkeypatch, live, during_snapsh
             first.set_result(worker.run(submissions[0]))
             return result
 
-        def shutdown(self):
+        def shutdown(self, _pending):
             self.pool.shutdown()
 
     def bounded_wait(inbox):
@@ -141,7 +141,7 @@ def test_lost_job_interrupts_dispatch(tmp_path, monkeypatch, during_capacity):
                 first.set_exception(ExecutionStateUnknownError("lost"))
             return Future()
 
-        def shutdown(self):
+        def shutdown(self, _pending):
             pass
 
     monkeypatch.setattr(ExecutorRegistry, "resolve", lambda *_: Backend)
