@@ -35,5 +35,15 @@ class ExecutionError(PytaskError):
     """Exception during execution."""
 
 
+class ExecutionStateUnknownError(ExecutionError):
+    """An executor lost track of work that may still run.
+
+    Raise on submission or complete the future with this exception when safe
+    tracking is no longer possible. Include any external job identity in the
+    message. The experimental scheduler stops admission regardless of the
+    failure limit. Keep the future pending during transient outages.
+    """
+
+
 class ImportPathMismatchError(ImportError):
     """Exception for a cached module imported from a different path."""
