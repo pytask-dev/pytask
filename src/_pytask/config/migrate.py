@@ -2,7 +2,11 @@
 
 from __future__ import annotations
 
+import copy
 import difflib
+import os
+import tempfile
+import tomllib
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -88,40 +92,28 @@ def _migrate_document(  # noqa: C901, PLR0912, PLR0915
     """Mutate a TOML document in place and return messages and unknown keys."""
     messages: list[str] = []
 
-    if "tool" in doc:
-        tool = doc.item("tool")
-        if not isinstance(tool, Table):
-            msg = f"{path}: [tool] is not a table."
-            raise ConfigurationError(msg)
-    else:
-        tool = tomlkit.table()
-        doc["tool"] = tool
+    if "tool" not in doc:
+        return messages, []
+    tool = doc.item("tool")
+    if not isinstance(tool, Table):
+        msg = f"{path}: [tool] is not a table."
+        raise ConfigurationError(msg)
+    if "pytask" not in tool:
+        return messages, []
+    pytask_item = tool.item("pytask")
+    if not isinstance(pytask_item, Table):
+        msg = f"{path}: [tool.pytask] is not a table."
+        raise ConfigurationError(msg)
+    pytask: Table = pytask_item
 
-    pytask: Table | None
-    if "pytask" in tool:
-        pytask_item = tool.item("pytask")
-        if not isinstance(pytask_item, Table):
-            msg = f"{path}: [tool.pytask] is not a table."
-            raise ConfigurationError(msg)
-        pytask = pytask_item
-    else:
-        pytask = None
-
-    has_ini = pytask is not None and "ini_options" in pytask
-    other_keys = (
-        [key for key in pytask if key != "ini_options"] if pytask is not None else []
-    )
+    has_ini = "ini_options" in pytask
+    other_keys = [key for key in pytask if key != "ini_options"]
     if has_ini and other_keys:
         msg = (
             f"{path} defines both [tool.pytask] and [tool.pytask.ini_options]. "
             "Move all options into one table before running 'pytask config migrate'."
         )
         raise ConfigurationError(msg)
-
-    if pytask is None:
-        pytask = tomlkit.table()
-        tool["pytask"] = pytask
-        messages.append("Created [tool.pytask].")
 
     if has_ini:
         assert pytask is not None
@@ -136,8 +128,6 @@ def _migrate_document(  # noqa: C901, PLR0912, PLR0915
         pytask = ini_item
         moved = ", ".join(ini_keys) if ini_keys else "(empty)"
         messages.append(f"Moved [tool.pytask.ini_options] to [tool.pytask]: {moved}")
-
-    assert pytask is not None
 
     existing_plugins: Table | None = None
     if "plugins" in pytask:
@@ -233,6 +223,55 @@ def _migrate_document(  # noqa: C901, PLR0912, PLR0915
         if key != "plugins" and schema.get(schema.resolve_alias(key)[0]) is None
     ]
     return messages, unknown_keys
+
+
+def _without_pytask_table(data: dict[str, object]) -> dict[str, object]:
+    """Return parsed TOML without pytask's [tool.pytask] subtree."""
+    result = copy.deepcopy(data)
+    tool = result.get("tool")
+    if isinstance(tool, dict):
+        tool.pop("pytask", None)
+        if not tool:
+            result.pop("tool", None)
+    return result
+
+
+def _validate_migrated_text(path: Path, original: str, new_text: str) -> None:
+    """Ensure migration only changed pytask's subtree and stays valid TOML."""
+    try:
+        old_data = tomllib.loads(original)
+        new_data = tomllib.loads(new_text)
+    except tomllib.TOMLDecodeError as exc:
+        msg = f"Refusing to write invalid migrated configuration for {path}: {exc}"
+        raise ConfigurationError(msg) from None
+    if _without_pytask_table(old_data) != _without_pytask_table(new_data):
+        msg = (
+            f"Refusing to write {path}: migration would change content outside "
+            "[tool.pytask]."
+        )
+        raise ConfigurationError(msg)
+
+
+def _atomic_write_text(path: Path, text: str, *, original: str) -> None:
+    """Write text atomically while preserving existing permissions."""
+    newline = "\r\n" if "\r\n" in original else "\n"
+    output = text.replace("\r\n", "\n").replace("\n", newline)
+    mode = path.stat().st_mode
+    fd, tmp_name = tempfile.mkstemp(
+        dir=path.parent, prefix=f".{path.name}.", suffix=".tmp"
+    )
+    tmp_path = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="") as handle:
+            handle.write(output)
+            handle.flush()
+            os.fsync(handle.fileno())
+        tmp_path.chmod(mode)
+        tmp_path.replace(path)
+    except BaseException:
+        if tmp_path.exists():
+            tmp_path.unlink(missing_ok=True)
+        raise
 
 
 def _format_diff(path: Path, before: str, after: str) -> str:

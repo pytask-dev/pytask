@@ -443,14 +443,15 @@ def test_migrate_both_tables_fails(runner, tmp_path):
     assert path.read_text(encoding="utf-8") == original
 
 
-def test_migrate_creates_missing_pytask_table(runner, tmp_path):
+def test_migrate_leaves_unrelated_pyproject_unchanged(runner, tmp_path):
     path = tmp_path / "pyproject.toml"
-    path.write_text('[project]\nname = "demo"\n', encoding="utf-8")
+    original = '[project]\nname = "demo"\n'
+    path.write_text(original, encoding="utf-8")
 
     result = runner.invoke(config_cli, ["config", "migrate", "-c", str(path)])
     assert result.exit_code == 0, result.output
-    data = tomllib.loads(path.read_text(encoding="utf-8"))
-    assert data["tool"]["pytask"] == {}
+    assert "Nothing to migrate." in result.output
+    assert path.read_text(encoding="utf-8") == original
 
 
 def test_migrate_without_file_fails(runner, tmp_path, monkeypatch):
@@ -510,3 +511,43 @@ def test_migrate_root_alias_target_conflict_fails(runner, tmp_path):
     assert result.exit_code == 2
     assert "already defined" in result.output
     assert path.read_text(encoding="utf-8") == original
+
+
+def test_migrate_preserves_unrelated_tool_tables_and_section_order(runner, tmp_path):
+    path = tmp_path / "pyproject.toml"
+    path.write_text(
+        textwrap.dedent(
+            """\
+            # top comment
+            [build-system]
+            requires = ["hatchling"]
+            build-backend = "hatchling.build"
+
+            [project]
+            name = "demo"
+            version = "1.0"
+
+            [tool.ruff]
+            line-length = 100 # keep ruff
+
+            [tool.pytask.ini_options]
+            force = true # keep pytask comment
+
+            [tool.mypy]
+            strict = true
+            """
+        ),
+        encoding="utf-8",
+    )
+    result = runner.invoke(config_cli, ["config", "migrate", "-c", str(path)])
+    assert result.exit_code == 0, result.output
+    text = path.read_text(encoding="utf-8")
+    assert "# top comment" in text
+    assert "# keep ruff" in text
+    assert "# keep pytask comment" in text
+    data = tomllib.loads(text)
+    assert data["build-system"]["requires"] == ["hatchling"]
+    assert data["project"] == {"name": "demo", "version": "1.0"}
+    assert data["tool"]["ruff"]["line-length"] == 100
+    assert data["tool"]["mypy"]["strict"] is True
+    assert data["tool"]["pytask"]["force"] is True

@@ -13,10 +13,12 @@ from typing import Any
 import click
 import tomlkit
 
+from _pytask.config.migrate import _atomic_write_text
 from _pytask.config.migrate import _format_diff
 from _pytask.config.migrate import _locate_migration_file
 from _pytask.config.migrate import _migrate_document
 from _pytask.config.migrate import _parse_migration_file
+from _pytask.config.migrate import _validate_migrated_text
 from _pytask.config.runtime import ConfigInvocation
 from _pytask.config.runtime import resolve_invocation
 from _pytask.config.schema import ConfigSchema
@@ -603,6 +605,8 @@ def migrate_command(
         schema = build_schema(pm)
         messages, unknown_keys = _migrate_document(doc, schema, path)
         new_text = tomlkit.dumps(doc)
+        if new_text != original:
+            _validate_migrated_text(path, original, new_text)
     except Exception as exc:  # noqa: BLE001
         _fail_from_exception(exc)
         return
@@ -633,7 +637,7 @@ def migrate_command(
         return
 
     try:
-        path.write_text(new_text, encoding="utf-8")
+        _atomic_write_text(path, new_text, original=original)
     except OSError as exc:
         _fail(f"Could not write configuration file {path}: {exc}")
         return
