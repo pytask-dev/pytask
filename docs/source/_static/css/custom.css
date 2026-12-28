@@ -40,12 +40,32 @@
     color: var(--md-default-fg-color);
 }
 
+.md-typeset table:not([class]),
+.md-typeset .tabbed-set,
+.md-typeset .tabbed-labels > label {
+    border-radius: 0;
+}
+
 .md-typeset :not(pre) > code {
+    border-radius: 3px;
     color: var(--md-default-fg-color);
 }
 
 .md-typeset a > code {
     color: inherit;
+}
+
+.md-typeset pre > code,
+.md-typeset .admonition,
+.md-typeset details {
+    border-radius: 4px;
+}
+
+.md-search__button,
+.md-content__button,
+.md-typeset .md-button,
+.md-typeset .grid.cards.home-card-grid > ul > li {
+    border-radius: 6px;
 }
 
 .home-card-grid {
