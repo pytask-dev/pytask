@@ -179,21 +179,34 @@ def decide_task(session: Session, task: PTask) -> None:
         raise WouldBeExecuted
 
 
+def _check_predecessors(session: Session, task: PTask) -> None:
+    """Stop at the first dry-run cause unless the user requested all explanations."""
+    explanation = (
+        task.attributes.get("explanation") if session.config["explain"] else None
+    )
+    would_run = False
+    for report in session._predecessor_reports(task):
+        if report.outcome != TaskOutcome.WOULD_BE_EXECUTED:
+            continue
+        if explanation is None:
+            raise WouldBeExecuted
+        would_run = True
+        explanation.reasons.append(
+            ChangeReason(
+                node_name=report.task.name,
+                node_type="task",
+                reason="cascade",
+                producer=report.task.signature,
+            )
+        )
+    if would_run:
+        raise WouldBeExecuted
+
+
 def check_freshness(session: Session, task: PTask) -> None:  # noqa: C901, PLR0912, PLR0915
     """Check required inputs and whether the task needs to run."""
     if session.config["dry_run"] or session.config["explain"]:
-        for report in session._predecessor_reports(task):
-            if report.outcome == TaskOutcome.WOULD_BE_EXECUTED:
-                if session.config["explain"] and "explanation" in task.attributes:
-                    task.attributes["explanation"].reasons.append(
-                        ChangeReason(
-                            node_name=report.task.name,
-                            node_type="task",
-                            reason="cascade",
-                            details={},
-                        )
-                    )
-                raise WouldBeExecuted
+        _check_predecessors(session, task)
 
     dag = session.dag
     change_reasons = []
