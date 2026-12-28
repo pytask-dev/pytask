@@ -12,6 +12,7 @@ from pytask import ExitCode
 from pytask import Resources
 from pytask import TaskResult
 from pytask import build
+from pytask import get_task_resources
 
 OPT_IN = {"execution-engine": True}
 
@@ -126,6 +127,7 @@ def task_waiting(): pass
                 stderr="",
             )
             if task.base_name == "task_other":
+                assert get_task_resources(task) == {"cpus": 2}
                 first.set_result(result)
             future = Future()
             future.set_result(result)
@@ -140,7 +142,13 @@ def task_waiting(): pass
         experimental=OPT_IN,
         default_executor="a" if generate else "b",
         executors={
-            name: {"type": "fake", "label": name} for name in ("a", "b", "unused")
+            name: {
+                "type": "fake",
+                "label": name,
+                "resources": {"cpus": 2},
+                "default_resources": {"cpus": 2 if name == "b" else 1},
+            }
+            for name in ("a", "b", "unused")
         },
     )
     assert session.exit_code == ExitCode.OK

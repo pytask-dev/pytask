@@ -74,8 +74,16 @@ def resolve_resources(
     limits, defaults = config.get("_resource_settings", {}).get(name, ({}, {}))
     request = defaults | normalize(attributes.get("resources", {}))
     if not request:
+        attributes.pop("_resources", None)
         return
     attributes["_resources"] = request
+    for key in request.keys() & limits.keys():
+        if request[key] > limits[key]:
+            msg = (
+                f"Request for {request[key]} {key} exceeds executor "
+                f"{name!r} limit of {limits[key]}."
+            )
+            raise ValueError(msg)
     warned = config.setdefault("_resource_warnings", set())
     for key in request.keys() - limits.keys():
         if key in {"cpus", "memory", "gpus"} or (name, key) in warned:
