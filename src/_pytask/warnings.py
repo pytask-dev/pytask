@@ -89,9 +89,9 @@ class WarningsNameSpace:
     def pytask_log_session_footer(session: Session) -> None:
         """Log warnings at the end of a session."""
         if session.warnings:
-            console.print()
             compact = terminal.compact(session)
             if not compact:
+                console.print()
                 console.print(
                     Text(
                         f"Warnings · {len(session.warnings)}",

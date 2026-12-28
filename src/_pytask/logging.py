@@ -198,7 +198,7 @@ def pytask_log_session_header(
     return contributions
 
 
-@hookimpl
+@hookimpl(trylast=True)
 def pytask_log_session_footer(
     session: Session,
     duration: float,
@@ -215,11 +215,10 @@ def pytask_log_session_footer(
         warnings = (
             0 if session.config.get("disable_warnings") else len(session.warnings)
         )
-        console.print(
-            terminal.line(
-                terminal.summary(counts, warnings=warnings), f"{duration:.2f}s"
-            )
-        )
+        result = terminal.summary(counts, warnings=warnings)
+        if not (session.config.get("dry_run") or session.config.get("explain")):
+            result.append(f" · {duration:.2f}s", style=terminal.CONTEXT)
+        console.print(result)
         return
     formatted_duration = _format_duration(duration)
     message = Text(

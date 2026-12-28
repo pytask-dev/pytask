@@ -265,14 +265,14 @@ def _print_groups(groups: dict[Path, list[PTaskWithPath]], session: Session) -> 
         for task in tasks:
             name = format_task_name(task, scheme)
             name = name[name.plain.find("::") + 2 :] if "::" in name.plain else name
-            console.print(Text.assemble("  ", name, style="bold"))
+            console.print(Text.assemble("  ", name))
             if session.config["nodes"]:
                 for label, style, tree in (
-                    (" in", "cyan", task.depends_on),
-                    ("out", "green", task.produces),
+                    ("in ", terminal.INFO, task.depends_on),
+                    ("out", terminal.INFO, task.produces),
                 ):
                     leaves: list[Any] = list(tree_leaves(tree))
                     paths = [format_node_name(node, (root,)) for node in leaves]
                     for node_name in sorted(paths, key=lambda x: x.plain):
                         path = node_name.plain.removeprefix(f"{root.name}/")
-                        console.print(Text.assemble("    ", (label, style), "  ", path))
+                        console.print(Text.assemble("    ", (label, style), " ", path))

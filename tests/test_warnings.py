@@ -353,3 +353,5 @@ def test_compact_warnings_before_summary(tmp_path, runner, monkeypatch, fail):
     outcome = "failed" if fail else "succeeded"
     assert "Duplicate rows" in result.output
     assert f"1 {outcome} · 1 warning" in result.output.strip().splitlines()[-1]
+    if not fail:
+        assert "\n\n\nUserWarning" not in result.output

@@ -456,7 +456,7 @@ if __name__ == "__main__":
     record("persist-executed", ["pytask"], ["succeeded"])
     record("persist-persisted", ["pytask"], ["1 persisted"])
     record("persist-skipped", ["pytask --verbose 2"], ["unchanged"])
-    record("profiling-tasks", ["pytask profile"], ["Duration"])
+    record("profiling-tasks", ["pytask profile"], ["task_plot_data", "KB"])
     record("repeating-tasks", ["pytask"], ["10 succeeded"])
     record("try-first", ["pytask -s"], ["first.", "second."])
     record("try-last", ["pytask -s"], ["first.", "second."])

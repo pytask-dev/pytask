@@ -330,9 +330,11 @@ def _preview_paths(paths: list[Path], root: Path) -> None:
     for title, names in groups.items():
         if names:
             console.print()
-            console.print(Text(title, style="cyan"))
+            console.print(Text(title, style=terminal.CONTEXT))
             for name in sorted(names):
-                console.print(Text(f"  {name}"))
+                console.print(Text.assemble(("\u2013 ", terminal.CAUTION), name))
+    console.print()
+    console.print(Text("No paths removed", style=terminal.CONTEXT))
 
 
 def _clean_paths(

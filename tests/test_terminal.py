@@ -51,7 +51,10 @@ def test_collection_header(monkeypatch, total, collecting, errors, label):
     assert " · project" in row
     assert row.endswith(label)
     assert any(frame in row for frame in spinner.frames) is collecting
-    assert len(row) == 100
+    if collecting:
+        assert len(row) == 100
+    else:
+        assert row.endswith(f"project · {label}")
 
 
 @pytest.mark.parametrize("fail", [False, True])
@@ -76,6 +79,29 @@ def test_compact_build(tmp_path, runner, monkeypatch, fail):
         assert "1 succeeded" in result.output
         rerun = runner.invoke(cli, [str(tmp_path)])
         assert "1 unchanged" in rerun.output, rerun.output
+        assert "task_model.py" not in rerun.output
+        assert "task_build" not in rerun.output
+
+
+@pytest.mark.parametrize("flag", ["--dry-run", "--explain"])
+def test_preview_keeps_unchanged_only_in_explain(tmp_path, runner, monkeypatch, flag):
+    monkeypatch.setattr(console, "is_interactive", True)
+    (tmp_path / "task_old.py").write_text("def task_cached(): pass")
+    assert runner.invoke(cli, [str(tmp_path)]).exit_code == 0
+    (tmp_path / "task_new.py").write_text("def task_new(): pass")
+    result = runner.invoke(cli, [flag, str(tmp_path)])
+    assert result.exit_code == 0, result.output
+    assert "\u203a task_new" in result.output
+    assert "Dry run" not in result.output
+    assert "0.00s" not in result.output
+    assert result.output.strip().endswith("1 would run · 1 unchanged")
+    if flag == "--explain":
+        assert (
+            "task_old.py\n\u2013 task_cached\n  No changes detected." in result.output
+        )
+    else:
+        assert "task_old.py" not in result.output
+        assert "task_cached" not in result.output
 
 
 @pytest.mark.parametrize("width", [40, 80, 120])
@@ -305,7 +331,7 @@ def test_compact_collect_nodes(tmp_path, runner, monkeypatch):
     assert result.exit_code == 0, result.output
     assert "task_copy" in result.output
     assert "in  in.txt" in result.output
-    assert "out  out.txt" in result.output
+    assert "out out.txt" in result.output
     assert "task shown" not in result.output
     assert "<Function" not in result.output
 

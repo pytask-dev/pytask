@@ -216,7 +216,8 @@ def _review_changes(
         title = f"{action.capitalize()} recorded state?"
     else:
         title = f"{action.capitalize()} recorded state"
-    console.print(Text(title))
+    noun = "task" if len(changes) == 1 else "tasks"
+    console.print(Text.assemble(title, (f" · {len(changes)} {noun}", terminal.CONTEXT)))
     previous = None
     width = min(
         max(len(item.task_id.rpartition("::")[2]) for item in changes),
@@ -231,7 +232,13 @@ def _review_changes(
                 console.print(Text(module, style="dim"))
             previous = module
         label = name.ljust(width) if prompt else name
-        console.print(Text(f"  {label}", style="bold"), end="" if prompt else "\n")
+        symbol = "+" if accept else "\u2013"
+        console.print(
+            Text.assemble(
+                (f"{symbol} ", terminal.INFO if accept else terminal.CAUTION), label
+            ),
+            end="" if prompt else "\n",
+        )
         if not prompt or click.confirm("", default=False, prompt_suffix=" "):
             accepted.append(change)
     return accepted

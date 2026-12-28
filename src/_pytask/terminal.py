@@ -60,7 +60,7 @@ def compact(session: Session) -> bool:
         console.is_interactive
         and console.encoding.lower().replace("-", "") == "utf8"
         and session.config.get("command")
-        in {"build", "collect", "profile", "lock", "clean"}
+        in {"build", "collect", "profile", "lock", "clean", "dag", "markers"}
         and session.config.get("verbose", 1) == 1
     )
 
@@ -140,6 +140,9 @@ def header(
         return line(title, "")
     count = "1 task" if total == 1 else f"{total} tasks"
     if spinner is None:
+        if title.cell_len + len(count) + 4 <= console.width:
+            title.append(f" · {count}", style=CONTEXT)
+            return line(title, "")
         return line(title, count)
     label = Text(count if total else "collecting")
     if errors:
@@ -153,11 +156,11 @@ def header(
 _LABELS = {
     TaskOutcome.FAIL: ("failed", f"bold {ERROR}"),
     TaskOutcome.SUCCESS: ("succeeded", SUCCESS),
+    TaskOutcome.WOULD_BE_EXECUTED: ("would run", INFO),
     TaskOutcome.SKIP_UNCHANGED: ("unchanged", CONTEXT),
     TaskOutcome.SKIP: ("skipped", CAUTION),
     TaskOutcome.SKIP_PREVIOUS_FAILED: ("blocked", CAUTION),
     TaskOutcome.PERSISTENCE: ("persisted", CONTEXT),
-    TaskOutcome.WOULD_BE_EXECUTED: ("would run", INFO),
 }
 
 
@@ -238,12 +241,22 @@ def progress(
     return line(Text.assemble(detail, "  ", bar), clock)
 
 
+def task_marker(outcome: TaskOutcome) -> tuple[str, str]:
+    if outcome == TaskOutcome.SUCCESS:
+        return "✓", SUCCESS
+    if outcome == TaskOutcome.FAIL:
+        return "✗", f"bold {ERROR}"
+    if outcome == TaskOutcome.WOULD_BE_EXECUTED:
+        return "\u203a", INFO
+    return "\u2013", _LABELS[outcome][1]
+
+
 def task_row(
     table: Table,
     name: Text,
     previous: str,
     marker: tuple[str, str] | None,
-    duration: float | Elapsed,
+    duration: float | Elapsed | None,
 ) -> str:
     module, _, _ = name.plain.partition("::")
     if "::" not in name.plain:
@@ -260,9 +273,9 @@ def task_row(
     table.add_row(
         Spinner("dots", text=Text.assemble(" ", name), style=INFO)
         if marker is None
-        else Text.assemble((marker[0] + "  ", marker[1]), name),
+        else Text.assemble((marker[0] + " ", marker[1]), name),
         duration
-        if isinstance(duration, Elapsed)
+        if duration is None or isinstance(duration, Elapsed)
         else Text(f"{duration:.2f}s", style=CONTEXT),
     )
     return module

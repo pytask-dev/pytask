@@ -197,6 +197,10 @@ def _print_profile_table(
             padding=(0, 1),
             pad_edge=False,
             expand=grouped,
+            show_header=not grouped
+            or any(
+                key not in {"Duration (in s)", "Size of Products"} for key in info_names
+            ),
         )
         table.add_column("Task", ratio=1 if grouped else None, overflow="fold")
         for name in info_names:
@@ -216,10 +220,10 @@ def _print_profile_table(
                 module, sep, _ = task_name.partition("::")
                 if sep:
                     if previous != module:
+                        if table.rows:
+                            table.add_row()
                         table.add_row(Text(module, style="dim", overflow="fold"))
-                    task_id = Text.assemble(
-                        "  ", task_id[len(module) + 2 :], style="bold"
-                    )
+                    task_id = Text.assemble("  ", task_id[len(module) + 2 :])
                 previous = module if sep else ""
             task_id.overflow = "fold"
             infos = [

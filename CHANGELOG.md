@@ -13,7 +13,9 @@ releases are available on [PyPI](https://pypi.org/project/pytask) and
   Multiple failures have a summary that helps locate the relevant traceback.
 - Collection and dependency errors identify conflicting outputs and dependency cycles.
   Repeated warnings show the number of occurrences and distinct locations.
-- `pytask --explain` groups tasks by outcome. The `collect`, `clean`, `lock`, and
+- Interactive builds and dry runs summarize unchanged tasks by count. Use
+  `pytask --explain` to see each task and its reason, including unchanged tasks.
+  The `collect`, `clean`, `lock`, and
   `profile` commands summarize how many tasks, paths, or entries were affected.
 - Plugin authors can return plain text from `pytask_log_session_header` to display
   it beside the project name. Older pytask versions ignore the return value.

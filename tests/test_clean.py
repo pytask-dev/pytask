@@ -271,6 +271,7 @@ def test_compact_preview(project, runner, monkeypatch):
     result = runner.invoke(cli, ["clean", "--directories", str(project)])
     assert result.exit_code == 0, result.output
     assert result.output.count("Would remove") == 1
-    assert "  to_be_deleted_folder_1/" in result.output.split("Directories\n")[1]
-    assert "Files\n  to_be_deleted_file_1.txt" in result.output
+    assert "\u2013 to_be_deleted_folder_1/" in result.output.split("Directories\n")[1]
+    assert "Files\n\u2013 to_be_deleted_file_1.txt" in result.output
+    assert result.output.strip().endswith("No paths removed")
     assert (project / "to_be_deleted_file_1.txt").exists()

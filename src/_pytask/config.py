@@ -137,8 +137,8 @@ def pytask_parse_config(config: dict[str, Any]) -> None:
     config["paths"] = parse_paths(config["paths"])
 
     config["markers"] = {
-        "try_first": "Try to execute a task a early as possible.",
-        "try_last": "Try to execute a task a late as possible.",
+        "try_first": "Try to execute a task as early as possible.",
+        "try_last": "Try to execute a task as late as possible.",
         **config["markers"],
     }
 

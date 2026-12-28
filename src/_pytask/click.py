@@ -104,7 +104,7 @@ class ColoredGroup(DefaultGroup):
         """Format the help text."""
         highlighter = _OptionHighlighter()
 
-        console.print(f"[bold cyan]pytask[/] [dim]v{version}[/]\n", highlight=False)
+        console.print(f"[bold cyan]pytask[/] [dim]{version}[/]\n", highlight=False)
 
         console.print(
             "Usage: [b]pytask[/b] [b][OPTIONS][/b] [b][COMMAND][/b] [b][PATHS][/b]\n"
@@ -113,7 +113,7 @@ class ColoredGroup(DefaultGroup):
         console.print(self.help, style="dim")
         console.print()
 
-        commands_table = Table(highlight=True, box=None, show_header=False)
+        commands_table = Table(box=None, show_header=False, pad_edge=False)
 
         for command_name in sorted(self.commands):
             command = self.commands[command_name]
@@ -125,7 +125,7 @@ class ColoredGroup(DefaultGroup):
                 description.append("  (default)", style="dim")
             commands_table.add_row(formatted_name, description)
 
-        console.print("Commands", style="bold cyan")
+        console.print("Commands", style="dim")
         console.print(commands_table)
         console.print()
 
@@ -195,7 +195,7 @@ class ColoredCommand(Command):
         formatter: Any,  # noqa: ARG002
     ) -> None:
         """Format the help text."""
-        console.print(f"[bold cyan]pytask[/] [dim]v{version}[/]\n", highlight=False)
+        console.print(f"[bold cyan]pytask[/] [dim]{version}[/]\n", highlight=False)
 
         console.print(
             f"Usage: [b]pytask[/b] [b]{self.name}[/b] [b][OPTIONS][/b] [b][PATHS][/b]\n"
@@ -214,7 +214,7 @@ def _print_options(group_or_command: Command | DefaultGroup, ctx: Context) -> No
     """Print the available options and their descriptions."""
     highlighter = _OptionHighlighter()
 
-    options_table = Table(highlight=True, box=None, show_header=False)
+    options_table = Table(box=None, show_header=False, pad_edge=False)
 
     for param in group_or_command.get_params(ctx):
         if isinstance(param, click.Argument):
@@ -251,7 +251,7 @@ def _print_options(group_or_command: Command | DefaultGroup, ctx: Context) -> No
 
         options_table.add_row(opt1, opt2, highlighter(help_text))
 
-    console.print("Options", style="bold cyan")
+    console.print("Options", style="dim")
     console.print(options_table)
 
 

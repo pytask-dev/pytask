@@ -4,6 +4,7 @@ import textwrap
 
 import pytest
 
+from _pytask.console import console
 from pytask import ExitCode
 from pytask import build
 from pytask import cli
@@ -23,6 +24,22 @@ def test_show_markers(runner):
             "try_last",
         )
     )
+
+
+def test_compact_markers(tmp_path, runner, monkeypatch):
+    monkeypatch.setattr(console, "is_interactive", True)
+    monkeypatch.setattr(console, "width", 32)
+    config = tmp_path / "pyproject.toml"
+    config.write_text(
+        '[tool.pytask.ini_options.markers]\nslow = "This task runs for many minutes."'
+    )
+    result = runner.invoke(cli, ["markers", "-c", str(config)])
+    assert result.exit_code == ExitCode.OK, result.output
+    lines = result.output.splitlines()
+    assert "[link " not in result.output
+    start = lines.index("slow")
+    assert lines[start + 1].startswith("  This task")
+    assert lines[start + 2].startswith("  ")
 
 
 def test_markers_option(tmp_path, runner):

@@ -85,7 +85,9 @@ and [`--max-failures`](../reference_guides/commands.md#pytask-build--max-failure
 ### Performing a dry-run
 
 Do a dry run with [`--dry-run`](../reference_guides/commands.md#pytask-build--dry-run)
-to see which tasks will be executed without executing them.
+to see which tasks would run without executing them. In an interactive terminal, pytask
+lists those tasks and summarizes unchanged tasks by count. The preview omits timings
+because the tasks have not run.
 
 --8<-- "docs/source/_static/md/dry-run.html"
 
@@ -94,7 +96,8 @@ to see which tasks will be executed without executing them.
 Use the [`--explain`](../reference_guides/commands.md#pytask-build--explain) flag to
 understand why tasks need to be executed. This shows what changed (source files,
 dependencies, products, previous tasks) and helps you understand pytask's execution
-decisions.
+decisions. Unlike a dry run, the explanation also lists unchanged tasks and shows why
+pytask skipped them.
 
 --8<-- "docs/source/_static/md/explain.html"
 

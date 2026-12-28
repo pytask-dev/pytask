@@ -8,8 +8,11 @@ from typing import TYPE_CHECKING
 from typing import Any
 
 import click
+from rich.padding import Padding
 from rich.table import Table
+from rich.text import Text
 
+from _pytask import terminal
 from _pytask.click import ColoredCommand
 from _pytask.click import get_command
 from _pytask.console import console
@@ -62,12 +65,17 @@ def markers(**raw_config: Any) -> NoReturn:
         session = Session(exit_code=ExitCode.CONFIGURATION_FAILED)
 
     else:
-        table = Table("Marker", "Description", leading=1)
-
-        for name, description in config["markers"].items():
-            table.add_row(f"pytask.mark.{name}", description)
-
-        console.print(table)
+        if terminal.compact(session):
+            for name, description in config["markers"].items():
+                console.print(Text(name, style=terminal.INFO))
+                if description:
+                    console.print(Padding.indent(Text.from_markup(description), 2))
+                console.print()
+        else:
+            table = Table("Marker", "Description", leading=1)
+            for name, description in config["markers"].items():
+                table.add_row(f"pytask.mark.{name}", description)
+            console.print(table)
 
     session.hook.pytask_unconfigure(session=session)
     sys.exit(session.exit_code)

@@ -12,6 +12,7 @@ from typing import cast
 import click
 from rich.text import Text
 
+from _pytask import terminal
 from _pytask.click import ColoredCommand
 from _pytask.click import EnumChoice
 from _pytask.compat import check_for_optional_program
@@ -85,6 +86,7 @@ _HELP_TEXT_RANK_DIRECTION: str = (
 )
 def dag(**raw_config: Any) -> int:
     """Create a visualization of the directed acyclic graph."""
+    raw_config["command"] = "dag"
     try:
         pm = storage.get()
         config = pm.hook.pytask_configure(pm=pm, raw_config=raw_config)
@@ -107,7 +109,13 @@ def dag(**raw_config: Any) -> int:
             session.hook.pytask_collect(session=session)
             session.dag = create_dag(session=session)
             dag = _to_visualization_graph(session)
-            _write_graph(dag, session.config["output_path"], session.config["layout"])
+            path = session.config["output_path"]
+            _write_graph(dag, path, session.config["layout"])
+            console.print()
+            if terminal.compact(session):
+                console.print(Text.assemble(("✓ ", terminal.SUCCESS), f"Wrote {path}"))
+            else:
+                console.print(f"Written to {path}.")
 
         except CollectionError:  # pragma: no cover
             session.exit_code = ExitCode.COLLECTION_FAILED
@@ -216,5 +224,3 @@ def _write_graph(dag: nx.DiGraph, path: Path, layout: str) -> None:
     path.parent.mkdir(exist_ok=True, parents=True)
     graph = nx.nx_agraph.to_agraph(dag)
     graph.draw(path, prog=layout)
-    console.print()
-    console.print(f"Written to {path}.")

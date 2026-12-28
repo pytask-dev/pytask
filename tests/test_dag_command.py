@@ -8,6 +8,8 @@ import textwrap
 
 import pytest
 
+from _pytask import dag_command
+from _pytask.console import console
 from _pytask.dag_command import _RankDirection
 from pytask import ExitCode
 from pytask import cli
@@ -26,6 +28,27 @@ _TEST_SHOULD_RUN = _IS_PYGRAPHVIZ_INSTALLED or (
 )
 _GRAPH_LAYOUTS = ["dot"]
 _TEST_FORMATS = ["dot", "pdf", "png", "jpeg", "svg"]
+
+
+def test_compact_graph_output(tmp_path, runner, monkeypatch):
+    monkeypatch.setattr(console, "is_interactive", True)
+    monkeypatch.setattr(dag_command, "import_optional_dependency", lambda _name: None)
+    monkeypatch.setattr(
+        dag_command, "check_for_optional_program", lambda *_args, **_kwargs: None
+    )
+    monkeypatch.setattr(
+        dag_command, "_to_visualization_graph", lambda session: session.dag
+    )
+    monkeypatch.setattr(
+        dag_command, "_write_graph", lambda _graph, path, _layout: path.touch()
+    )
+    (tmp_path / "task_data.py").write_text("def task_load(): pass")
+    path = tmp_path / "dag.pdf"
+    result = runner.invoke(cli, ["dag", str(tmp_path), "-o", str(path)])
+    assert result.exit_code == ExitCode.OK, result.output
+    assert "1 task" in result.output
+    assert "✓ Wrote" in result.output
+    assert path.exists()
 
 
 @pytest.mark.skipif(not _TEST_SHOULD_RUN, reason="pygraphviz is required")

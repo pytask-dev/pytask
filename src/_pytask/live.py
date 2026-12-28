@@ -395,12 +395,12 @@ class LiveExecution:
             entries.sort(key=lambda entry: entry.position)
         for entry in entries:
             if isinstance(entry, _ReportEntry):
-                marker = {
-                    TaskOutcome.SUCCESS: ("✓", terminal.SUCCESS),
-                    TaskOutcome.FAIL: ("✗", f"bold {terminal.ERROR}"),
-                    TaskOutcome.WOULD_BE_EXECUTED: (">", terminal.INFO),
-                }[entry.outcome]
-                duration = entry.duration
+                marker = terminal.task_marker(entry.outcome)
+                duration = (
+                    None
+                    if entry.outcome == TaskOutcome.WOULD_BE_EXECUTED
+                    else entry.duration
+                )
             else:
                 active = entry.status == TaskExecutionStatus.RUNNING
                 running += active

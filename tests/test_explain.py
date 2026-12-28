@@ -384,7 +384,7 @@ def test_compact_plan(tmp_path, runner, monkeypatch):
     result = runner.invoke(cli, ["--explain", str(tmp_path)])
     assert result.exit_code == 0, result.output
     assert result.output.count("task_plan.py") == 1
-    assert "Run   task_build" in result.output
+    assert "\u203a task_build" in result.output
     assert "out.txt is missing." in result.output
-    assert "Run   task_use\n        task_build will run." in result.output
+    assert "\u203a task_use\n  task_build would run." in result.output
     assert "::" not in result.output
