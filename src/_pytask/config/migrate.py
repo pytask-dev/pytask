@@ -10,16 +10,23 @@ import tempfile
 import tomllib
 from pathlib import Path
 from typing import TYPE_CHECKING
+from typing import Any
 
 import click
 import tomlkit
 from tomlkit.exceptions import TOMLKitError
+from tomlkit.items import Comment
+from tomlkit.items import Item
+from tomlkit.items import Key
 from tomlkit.items import Table
+from tomlkit.items import Whitespace
 
 from _pytask.config.utils import find_project_root_and_config
 from _pytask.exceptions import ConfigurationError
 
 if TYPE_CHECKING:
+    from tomlkit.container import Container
+
     from _pytask.config.schema import ConfigSchema
 
 
@@ -83,6 +90,45 @@ def _rebase_table_display_names(table: Table, prefix: str) -> None:
         item = table.item(key)
         if isinstance(item, Table):
             _rebase_table_display_names(item, f"{prefix}.{key}")
+
+
+def _split_trailing_trivia(
+    container: Container,
+) -> list[tuple[Key | None, Item]]:
+    """Detach trailing comments and whitespace from a table container."""
+    body = container.body
+    index = len(body)
+    while index > 0:
+        _, item = body[index - 1]
+        if isinstance(item, (Comment, Whitespace)):
+            index -= 1
+        else:
+            break
+    trailer = list(body[index:])
+    del body[index:]
+    return trailer
+
+
+def _append_trivia(
+    container: Container,
+    trailer: list[tuple[Key | None, Item]],
+) -> None:
+    container.body.extend(trailer)
+
+
+def _last_leaf_table(table: Table) -> Table:
+    """Return the last nested table that renders as part of ``table``."""
+    for _, item in reversed(table.value.body):
+        if isinstance(item, Table):
+            return _last_leaf_table(item)
+    return table
+
+
+def _set_table_item(table: Table, key: str, item: Any) -> None:
+    """Add an item to a table before trailing section comments and spacing."""
+    trailer = _split_trailing_trivia(table.value)
+    table[key] = item
+    _append_trivia(table.value, trailer)
 
 
 def _migrate_document(  # noqa: C901, PLR0912, PLR0915
@@ -153,8 +199,18 @@ def _migrate_document(  # noqa: C901, PLR0912, PLR0915
             to_rename.append((key, canonical))
 
     plugins_table = existing_plugins
-    if to_move and plugins_table is None:
-        plugins_table = tomlkit.table()
+    section_trailer: list[tuple[Key | None, Item]] = []
+    if to_move:
+        if plugins_table is None:
+            plugins_table = tomlkit.table()
+        last_leaf = _last_leaf_table(pytask)
+        section_trailer = _split_trailing_trivia(last_leaf.value)
+        if (
+            section_trailer
+            and isinstance(section_trailer[-1][1], Whitespace)
+            and any(isinstance(item, Comment) for _, item in section_trailer[:-1])
+        ):
+            section_trailer.pop()
 
     for root_key, canonical in to_move:
         assert plugins_table is not None
@@ -175,7 +231,7 @@ def _migrate_document(  # noqa: C901, PLR0912, PLR0915
                     raise ConfigurationError(msg)
             else:
                 child = tomlkit.table()
-                target[part] = child
+                _set_table_item(target, part, child)
             target = child
 
         leaf = parts[-1]
@@ -188,7 +244,7 @@ def _migrate_document(  # noqa: C901, PLR0912, PLR0915
 
         item = pytask.item(root_key)
         del pytask[root_key]
-        target[leaf] = item
+        _set_table_item(target, leaf, item)
         table_path = "tool.pytask.plugins" + (
             "." + ".".join(parts[:-1]) if len(parts) > 1 else ""
         )
@@ -198,7 +254,9 @@ def _migrate_document(  # noqa: C901, PLR0912, PLR0915
 
     if to_move and existing_plugins is None:
         assert plugins_table is not None
-        pytask["plugins"] = plugins_table
+        _set_table_item(pytask, "plugins", plugins_table)
+    if to_move:
+        _append_trivia(_last_leaf_table(pytask).value, section_trailer)
 
     for old_key, canonical in to_rename:
         if "." in canonical:

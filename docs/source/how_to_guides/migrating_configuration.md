@@ -29,8 +29,9 @@ before upgrading to pytask 0.9.
 moves recognized flat plugin keys into `[tool.pytask.plugins.<namespace>]`. It preserves
 comments, inline comments, blank lines, quote style, multiline arrays, and existing
 section order. A standalone comment directly above a moved flat plugin key stays in
-`[tool.pytask]` rather than moving with the key, and newly created plugin tables are
-appended at the end of the file. Unrecognized keys are left untouched and reported.
+`[tool.pytask]` rather than moving with the key. Newly created plugin tables are
+inserted inside the `[tool.pytask]` section, after existing plugin tables and before any
+following sections or their comments. Unrecognized keys are left untouched and reported.
 
 Before rewriting a file, migration validates that the result is valid TOML and that
 nothing outside `[tool.pytask]` changed. It then writes atomically and keeps the

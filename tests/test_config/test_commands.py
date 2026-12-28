@@ -626,3 +626,92 @@ def test_migrate_preserves_comments_formatting_and_quote_styles(runner, tmp_path
     assert data["tool"]["pytask"]["check_casing_of_paths"] is False
     assert data["tool"]["pytask"]["ignore"] == ["build/*", "dist/*"]
     assert path.with_name("pyproject.toml.bak").read_text(encoding="utf-8") == original
+
+
+def test_migrate_inserts_plugin_table_before_following_section(
+    runner, tmp_path, monkeypatch
+):
+    schema = ConfigSchema()
+    schema.add_option("check_casing_of_paths", default=True, type=bool)
+    schema.add_option(
+        "plugins.parallel.n_workers",
+        default=1,
+        type=int,
+        aliases=("n_workers",),
+    )
+    monkeypatch.setattr(config_command, "build_schema", lambda _pm: schema)
+
+    path = tmp_path / "pyproject.toml"
+    path.write_text(
+        textwrap.dedent(
+            """\
+            [tool.pytask.ini_options]
+            # comment before n_workers
+            n_workers = 4
+
+            # comment before mypy
+            [tool.mypy]
+            strict = true
+            """
+        ),
+        encoding="utf-8",
+    )
+
+    result = runner.invoke(config_cli, ["config", "migrate", "-c", str(path)])
+    assert result.exit_code == 0, result.output
+    content = path.read_text(encoding="utf-8")
+    assert content.index("[tool.pytask]") < content.index(
+        "[tool.pytask.plugins.parallel]"
+    )
+    assert content.index("[tool.pytask.plugins.parallel]") < content.index(
+        "# comment before mypy"
+    )
+    assert content.index("# comment before mypy") < content.index("[tool.mypy]")
+    assert "n_workers = 4\n\n# comment before mypy\n[tool.mypy]" in content
+    data = tomllib.loads(content)
+    assert data["tool"]["pytask"]["plugins"]["parallel"]["n_workers"] == 4
+    assert data["tool"]["mypy"]["strict"] is True
+
+
+def test_migrate_inserts_new_plugin_table_after_existing_plugins(
+    runner, tmp_path, monkeypatch
+):
+    schema = ConfigSchema()
+    schema.add_option(
+        "plugins.parallel.n_workers", default=1, type=int, aliases=("n_workers",)
+    )
+    schema.add_option("plugins.existing.foo", default="", type=str)
+    monkeypatch.setattr(config_command, "build_schema", lambda _pm: schema)
+
+    path = tmp_path / "pyproject.toml"
+    path.write_text(
+        textwrap.dedent(
+            """\
+            [tool.pytask]
+            n_workers = 4
+
+            [tool.pytask.plugins.existing]
+            foo = "bar"
+
+            # comment before mypy
+            [tool.mypy]
+            strict = true
+            """
+        ),
+        encoding="utf-8",
+    )
+
+    result = runner.invoke(config_cli, ["config", "migrate", "-c", str(path)])
+    assert result.exit_code == 0, result.output
+    content = path.read_text(encoding="utf-8")
+    assert "[tool.pytask.plugins.existing]" in content
+    assert content.index("[tool.pytask.plugins.existing]") < content.index(
+        "[tool.pytask.plugins.parallel]"
+    )
+    assert content.index("[tool.pytask.plugins.parallel]") < content.index(
+        "# comment before mypy"
+    )
+    assert content.index("# comment before mypy") < content.index("[tool.mypy]")
+    data = tomllib.loads(content)
+    assert data["tool"]["pytask"]["plugins"]["parallel"]["n_workers"] == 4
+    assert data["tool"]["pytask"]["plugins"]["existing"]["foo"] == "bar"
