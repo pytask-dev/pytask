@@ -55,8 +55,10 @@ def get_command(cli: click.Group, name: str) -> click.Command:
 class EnumChoice(Choice):
     """An enum-based choice type.
 
-    The implementation is copied from https://github.com/pallets/click/pull/2210 and
-    related discussion can be found in https://github.com/pallets/click/issues/605.
+    The implementation is copied from
+    [pallets/click#2210](https://github.com/pallets/click/pull/2210) and related
+    discussion can be found in
+    [pallets/click#605](https://github.com/pallets/click/issues/605).
 
     In contrast to using
     [click.Choice](https://click.palletsprojects.com/en/stable/api/#click.Choice),

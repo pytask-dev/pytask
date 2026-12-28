@@ -336,7 +336,8 @@ releases are available on [PyPI](https://pypi.org/project/pytask) and
 - [#590](https://github.com/pytask-dev/pytask/pull/590) fixes an error introduced in [#588](https://github.com/pytask-dev/pytask/pull/588).
 - [#591](https://github.com/pytask-dev/pytask/pull/591) invalidates the cache of fsspec when checking whether a remote file
   exists. Otherwise, a remote file might be reported as missing although it was just
-  created. See https://github.com/fsspec/s3fs/issues/851 for more info.
+  created. See [fsspec/s3fs#851](https://github.com/fsspec/s3fs/issues/851) for more
+  info.
 - [#593](https://github.com/pytask-dev/pytask/pull/593) recreate `PythonNode`s every run since they carry the `_NoDefault` enum as
   the value whose state is `None`.
 - [#594](https://github.com/pytask-dev/pytask/pull/594) publishes `NodeLoadError`.

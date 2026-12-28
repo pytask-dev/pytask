@@ -2,6 +2,7 @@ site_name: pytask
 site_url: https://pytask-dev.readthedocs.io/en/stable
 repo_url: https://github.com/pytask-dev/pytask
 repo_name: pytask-dev/pytask
+edit_uri: edit/main/docs/source
 site_description: pytask is a workflow management system that facilitates reproducible data analyses.
 
 use_directory_urls: false
@@ -90,17 +91,27 @@ theme:
   logo: _static/images/pytask.svg
   favicon: _static/images/pytask.svg
   features:
-    - content.code.copy
+    - content.action.copy
+    - content.action.edit
+    - content.action.view
     - content.code.annotate
+    - content.code.copy
+    - content.code.select
+    - content.footnote.tooltips
     - content.tabs.link
-    - navigation.top
+    - content.tooltips
     - navigation.footer
-    - navigation.path
+    - navigation.indexes
     - navigation.instant
     - navigation.instant.prefetch
+    - navigation.instant.preview
     - navigation.instant.progress
+    - navigation.path
     - navigation.top
+    - navigation.tracking
     - search.highlight
+    - search.share
+    - toc.follow
   palette:
     # Palette toggle for automatic mode
     - media: "(prefers-color-scheme)"
@@ -135,6 +146,21 @@ extra:
 plugins:
   - search
   - autorefs
+  - llmstxt:
+      sections:
+        Home:
+          - index.md
+        Tutorials:
+          - tutorials/*.md
+        How-To Guides:
+          - how_to_guides/*.md
+        Explanations:
+          - explanations/*.md
+        Reference Guides:
+          - reference_guides/*.md
+        Other:
+          - plugin_list.md
+          - changes.md
   - mkdocstrings:
       handlers:
         python:
@@ -180,5 +206,4 @@ extra_css:
   - _static/css/replay.css
 
 extra_javascript:
-  - _static/js/custom.js
   - _static/js/replay.js
