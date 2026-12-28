@@ -1,31 +1,28 @@
-<div class="pytask-replay" style="--rows: 28">
+<div class="pytask-replay" style="--rows: 25">
 <pre class="transcript">$ pytask markers
+<strong><span class="fg-cyan">pytask</span></strong><span class="fg-brightblack"> 0.8.0 · 7 markers</span>
 
-<span class="fg-cyan">filterwarnings</span><span class="fg-brightblack">(filter)</span>
+<strong><span class="fg-cyan">filterwarnings</span></strong><span class="fg-brightblack">(filter)</span>
   Add a filter for a warning to a task.
 
-<span class="fg-cyan">persist</span>
-  Prevent execution of a task if all products exist and even if something has
-  changed (dependencies, source file, products). This decorator might be useful
-  for expensive tasks where only the formatting of the file has changed. The
-  state of the files which have changed will also be remembered and another run
-  will skip the task with success.
+<strong><span class="fg-cyan">persist</span></strong>
+  Skip a task when all products exist, even if its inputs, code or products have
+  changed. Remember the new state.
 
-<span class="fg-cyan">skip</span><span class="fg-brightblack">(reason)</span>
+<strong><span class="fg-cyan">skip</span></strong><span class="fg-brightblack">(reason)</span>
   Skip a task and all its dependent tasks, optionally with a reason.
 
-<span class="fg-cyan">skipif</span><span class="fg-brightblack">(condition, *, reason)</span>
+<strong><span class="fg-cyan">skipif</span></strong><span class="fg-brightblack">(condition, *, reason)</span>
   Skip a task and all its dependent tasks if a condition is met.
 
-<span class="fg-cyan">task</span>
-  Mark a function as a task. Also marks tasks which are repeated in a loop.
-  Applied automatically by &#x27;@task&#x27;; use &#x27;from pytask import task&#x27; instead of
-  &#x27;@pytask.mark.task&#x27;. See https://bit.ly/3DWrXS3 for more information.
+<strong><span class="fg-cyan">task</span></strong>
+  Mark a function as a task, including tasks defined in a loop. Use <span class="fg-cyan">@task</span> from
+  <span class="fg-cyan">pytask</span> to apply this marker.
 
-<span class="fg-cyan">try_first</span>
+<strong><span class="fg-cyan">try_first</span></strong>
   Try to execute a task as early as possible.
 
-<span class="fg-cyan">try_last</span>
+<strong><span class="fg-cyan">try_last</span></strong>
   Try to execute a task as late as possible.</pre>
 <template data-timeline="[[50,1,[[0,0,2]]],[50,1,[[0,0,3]]],[50,1,[[0,0,4]]],[50,1,[[0,0,5]]],[50,1,[[0,0,6]]],[50,1,[[0,0,7]]],[50,1,[[0,0,8]]],[50,1,[[0,0,9]]],[50,1,[[0,0,10]]],[50,1,[[0,0,11]]],[50,1,[[0,0,12]]],[50,1,[[0,0,13]]],[50,1,[[0,0,14]]],[50,1,[[0,0,15]]],[500,1,[[0,0]]]]"><pre>$ pytask markers</pre></template>
 </div>

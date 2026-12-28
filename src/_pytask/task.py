@@ -23,9 +23,8 @@ if TYPE_CHECKING:
 def pytask_parse_config(config: dict[str, Any]) -> None:
     """Parse the configuration."""
     config["markers"]["task"] = (
-        "Mark a function as a task. Also marks tasks which are repeated in a loop. "
-        "Applied automatically by '@task'; use 'from pytask import task' instead of "
-        "'@pytask.mark.task'. See https://bit.ly/3DWrXS3 for more information."
+        "Mark a function as a task, including tasks defined in a loop. "
+        "Use [cyan]@task[/] from [cyan]pytask[/] to apply this marker."
     )
 
 

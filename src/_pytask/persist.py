@@ -25,11 +25,8 @@ if TYPE_CHECKING:
 def pytask_parse_config(config: dict[str, Any]) -> None:
     """Add the marker to the configuration."""
     config["markers"]["persist"] = (
-        "Prevent execution of a task if all products exist and even if something has "
-        "changed (dependencies, source file, products). This decorator might be useful "
-        "for expensive tasks where only the formatting of the file has changed. The "
-        "state of the files which have changed will also be remembered and another run "
-        "will skip the task with success."
+        "Skip a task when all products exist, even if its inputs, code or products "
+        "have changed. Remember the new state."
     )
 
 

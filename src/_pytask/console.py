@@ -88,10 +88,10 @@ theme = Theme(
         "success.textonly": "#f2f2f2 on #137C39",
         "warning": "#F4C041",
         # Help page.
-        "command": "bold #137C39",
-        "option": "bold #F4C041",
-        "switch": "bold #D54523",
-        "metavar": "bold #FFFF00",
+        "command": "cyan",
+        "option": "cyan",
+        "switch": "cyan",
+        "metavar": "dim",
     }
 )
 

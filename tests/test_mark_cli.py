@@ -35,7 +35,10 @@ def test_compact_markers(tmp_path, runner, monkeypatch):
     )
     result = runner.invoke(cli, ["markers", "-c", str(config)])
     assert result.exit_code == ExitCode.OK, result.output
-    assert result.output.startswith("\n")
+    header, *entries = result.output.strip().split("\n\n")
+    assert header.startswith("pytask ")
+    assert header.endswith(f" · {len(entries)} markers")
+    assert "\n" not in header
     lines = result.output.splitlines()
     assert "[link " not in result.output
     assert "skip(reason)" in result.output

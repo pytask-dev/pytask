@@ -95,6 +95,11 @@ class _OptionHighlighter(RegexHighlighter):
     ]
 
 
+def _print_docs_link() -> None:
+    url = "https://pytask-dev.readthedocs.io"
+    console.print(Text(url, style=f"cyan link {url}"))
+
+
 class ColoredGroup(DefaultGroup):
     """A command group with colored help pages."""
 
@@ -109,7 +114,7 @@ class ColoredGroup(DefaultGroup):
         console.print(f"[bold cyan]pytask[/] [dim]{version}[/]\n", highlight=False)
 
         console.print(
-            "Usage: [b]pytask[/b] [b][OPTIONS][/b] [b][COMMAND][/b] [b][PATHS][/b]\n"
+            "[b]Usage: pytask[/b] [b][OPTIONS][/b] [b][COMMAND][/b] [b][PATHS][/b]\n"
         )
 
         console.print(self.help, style="dim")
@@ -123,18 +128,18 @@ class ColoredGroup(DefaultGroup):
             formatted_name = Text(command_name, style="command")
             description = highlighter(command.help or "")
             if command_name == self.default_cmd_name:
-                formatted_name.stylize("bold cyan")
+                formatted_name.stylize("bold")
                 description.append("  (default)", style="dim")
             commands_table.add_row(formatted_name, description)
 
-        console.print("Commands", style="dim")
+        console.print("Commands", style="bold")
         console.print(commands_table)
         console.print()
 
         _print_options(self, ctx)
 
         console.print()
-        console.print("https://pytask-dev.readthedocs.io", style="dim")
+        _print_docs_link()
 
 
 def _iter_params_for_processing(
@@ -200,7 +205,7 @@ class ColoredCommand(Command):
         console.print(f"[bold cyan]pytask[/] [dim]{version}[/]\n", highlight=False)
 
         console.print(
-            f"Usage: [b]pytask[/b] [b]{self.name}[/b] [b][OPTIONS][/b] [b][PATHS][/b]\n"
+            f"[b]Usage: pytask[/b] [b]{self.name}[/b] [b][OPTIONS][/b] [b][PATHS][/b]\n"
         )
 
         console.print(self.help, style="dim")
@@ -209,7 +214,7 @@ class ColoredCommand(Command):
         _print_options(self, ctx)
 
         console.print()
-        console.print("https://pytask-dev.readthedocs.io", style="dim")
+        _print_docs_link()
 
 
 def _print_options(group_or_command: Command | DefaultGroup, ctx: Context) -> None:
@@ -253,7 +258,7 @@ def _print_options(group_or_command: Command | DefaultGroup, ctx: Context) -> No
 
         options_table.add_row(opt1, opt2, highlighter(help_text))
 
-    console.print("Options", style="dim")
+    console.print("Options", style="bold")
     console.print(options_table)
 
 

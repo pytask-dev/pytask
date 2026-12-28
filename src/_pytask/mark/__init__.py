@@ -12,6 +12,7 @@ from rich.padding import Padding
 from rich.table import Table
 from rich.text import Text
 
+from _pytask import __version__
 from _pytask import terminal
 from _pytask.click import ColoredCommand
 from _pytask.click import get_command
@@ -84,9 +85,17 @@ def markers(**raw_config: Any) -> NoReturn:
 
     else:
         if terminal.compact(session):
+            count = f" · {len(config['markers'])} markers"
+            title = Text("pytask", style=f"bold {terminal.INFO}")
+            version = f" {__version__}"
+            if len(title) + len(version) + len(count) > console.width:
+                version = ""
+            console.print(Text.assemble(title, (version + count, terminal.CONTEXT)))
             console.print()
             for name, description in config["markers"].items():
-                console.print(_format_marker_name(name, name_style=terminal.INFO))
+                console.print(
+                    _format_marker_name(name, name_style=f"bold {terminal.INFO}")
+                )
                 if description:
                     console.print(Padding.indent(Text.from_markup(description), 2))
                 console.print()
