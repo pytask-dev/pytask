@@ -74,3 +74,26 @@ And running this module will show you precisely the output of the failing functi
 hide the other one:
 
 --8<-- "docs/source/_static/md/capture.md"
+
+## Output from helper threads
+
+With the experimental execution engine, pytask uses the current task context to
+attribute output. A thread pool created by a library may run code without that context.
+For example, a pool thread may have started before the task.
+
+When capture is enabled, the following rules apply to output without task context.
+
+- **Exclusive process.** The current task captures Python stdout, stderr and logs. File
+    descriptor capture also includes native writes. Process-wide warning capture
+    includes the thread's warnings. With context-aware warnings, Python uses the
+    thread's own warning context instead.
+- **Shared process.** Python stdout and stderr go to the original streams. Warnings
+    follow Python's active filters. Unattributed logs go to configured session log
+    destinations when available. They do not appear in an individual task report.
+- **Shared worker without a local pytask session.** The worker's own logging handlers
+    receive unattributed logs. If no handler is configured, Python's
+    `logging.lastResort` normally prints warnings and higher levels to the worker's
+    stderr.
+
+Wait for helper threads to finish before returning from a task. In an exclusive process,
+a thread that outlives its task can produce output during the next task.

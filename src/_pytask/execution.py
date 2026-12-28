@@ -21,6 +21,7 @@ from _pytask.task_result import apply_task_products
 from _pytask.traceback import remove_traceback_from_exc_info
 from _pytask.warnings_utils import catch_configured_warnings
 from _pytask.warnings_utils import context_aware_warnings
+from _pytask.worker_logging import session_logs
 
 if TYPE_CHECKING:
     from concurrent.futures import Future
@@ -49,6 +50,8 @@ class ExecutionLoop:
         """Fill free slots, then wait for a completion without polling workers."""
         config = self.session.config
         with ExitStack() as stack:
+            if "pm" in config and (logs := config["pm"].get_plugin("loggingmanager")):
+                stack.enter_context(session_logs(logs))
             if config.get("_shared_capture") and not (
                 config["dry_run"] or config["explain"]
             ):
