@@ -10,7 +10,6 @@ releases are available on [PyPI](https://pypi.org/project/pytask) and
 - Interactive builds show the project, task count, live timings, and a compact summary.
   Short runs skip the progress spinner. Use `--verbose 2` for more detail.
 - Use `--tb` to choose `auto` (the default), `long`, `short`, `line`, `native`, or `no`.
-  Multiple failures have a summary that helps locate the relevant traceback.
 - Collection and dependency errors identify conflicting outputs and dependency cycles.
   Repeated warnings show the number of occurrences and distinct locations.
 - Interactive builds and dry runs summarize unchanged tasks by count. Use
@@ -19,6 +18,11 @@ releases are available on [PyPI](https://pypi.org/project/pytask) and
   `profile` commands summarize how many tasks, paths, or entries were affected.
 - Plugin authors can return plain text from `pytask_log_session_header` to display
   it beside the project name. Older pytask versions ignore the return value.
+- [#1090](https://github.com/pytask-dev/pytask/pull/1090) and
+  [#1091](https://github.com/pytask-dev/pytask/pull/1091) make `pytask --explain`
+  trace affected tasks back through all their upstream producers that would run.
+  Shared causes are expanded only once. Use `pytask --explain -vv` to see every
+  task in a collapsed chain.
 - `-k` and string expressions in `@task(after=...)` now match the full task name,
   even when pytask shortens it for display. Expressions can now match directory
   names anywhere in the path relative to the project root.

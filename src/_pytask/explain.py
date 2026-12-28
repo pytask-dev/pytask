@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from dataclasses import dataclass
 from dataclasses import field
 from typing import TYPE_CHECKING
 from typing import Any
 from typing import Literal
 
+from rich.padding import Padding
 from rich.text import Text
 
 from _pytask import terminal
@@ -44,6 +46,7 @@ class ChangeReason:
     reason: ReasonType
     details: dict[str, Any] = field(default_factory=dict)
     verbose: int = 1
+    producer: str | None = None
 
     def __rich_console__(
         self, console: Console, options: ConsoleOptions
@@ -137,6 +140,83 @@ def create_change_reason(
     )
 
 
+def _collapse_chain(
+    key: str, explanations: dict[str, TaskExplanation], consumers: Counter[str]
+) -> tuple[str, int]:
+    """Skip only unshared tasks with a single upstream cause and no local reasons."""
+    skipped = 0
+    while consumers[key] == 1 and len(explanations[key].reasons) == 1:
+        parent = explanations[key].reasons[0].producer
+        if parent is None or parent not in explanations:
+            break
+        key = parent
+        skipped += 1
+    return key, skipped
+
+
+def _causal_explanations(
+    reports: list[ExecutionReport], verbose: int, editor_url_scheme: str
+) -> Iterator[RenderableType]:
+    """Walk backwards from affected outputs, expanding shared causes once."""
+    tasks = {report.task.signature: report.task for report in reports}
+    explanations: dict[str, TaskExplanation] = {
+        key: task.attributes["explanation"] for key, task in tasks.items()
+    }
+    for report in reports:
+        explanation = explanations[report.task.signature]
+        explanation.task = report.task
+        explanation.outcome = report.outcome
+        explanation.verbose = verbose
+        explanation.editor_url_scheme = editor_url_scheme
+    parents = {
+        key: sorted(
+            (
+                reason.producer
+                for reason in explanation.reasons
+                if reason.producer is not None and reason.producer in tasks
+            ),
+            key=lambda k: tasks[k].name,
+            reverse=True,
+        )
+        for key, explanation in explanations.items()
+    }
+    consumers = Counter(parent for group in parents.values() for parent in group)
+    expanded = set()
+    for root in sorted(tasks.keys() - consumers.keys(), key=lambda k: tasks[k].name):
+        pending = [(root, 0)]
+        while pending:
+            key, depth = pending.pop()
+            # Bound indentation so long chains remain readable on narrow terminals.
+            indent = min(depth * 2, 16)
+            label = Text(" " * indent)
+            if depth:
+                label.append("↳ " if indent == depth * 2 else f"↳ [{depth}] ")
+            label.append(format_task_name(tasks[key], editor_url_scheme))
+            if key in expanded:
+                label.append(" (shown above)", style="dim")
+                yield label
+                continue
+            expanded.add(key)
+            yield label
+            for reason in explanations[key].reasons:
+                if reason.producer not in tasks:
+                    reason.verbose = verbose
+                    yield Padding(reason, (0, 0, 0, indent), expand=False)
+
+            upstream = parents[key]
+            if depth and verbose < 2 and len(upstream) == 1:  # noqa: PLR2004
+                parent, skipped = _collapse_chain(upstream[0], explanations, consumers)
+                if skipped:
+                    noun = "task" if skipped == 1 else "tasks"
+                    yield Text(
+                        " " * min(indent + 2, 16) + f"⋮ {skipped} intermediate {noun}",
+                        style="dim",
+                    )
+                upstream = [parent]
+            pending.extend((parent, depth + 1) for parent in upstream)
+        yield Text()
+
+
 @hookimpl(tryfirst=True)
 def pytask_execute_log_end(session: Session, reports: list[ExecutionReport]) -> None:
     """Log explanations if --explain flag is set."""
@@ -145,8 +225,14 @@ def pytask_execute_log_end(session: Session, reports: list[ExecutionReport]) -> 
 
     if terminal.compact(session):
         _print_plan(session, reports)
-        return
+    else:
+        _print_grouped_explanations(session, reports)
 
+
+def _print_grouped_explanations(
+    session: Session, reports: list[ExecutionReport]
+) -> None:
+    """Group outcomes and trace tasks that would run back to their causes."""
     console.print(Text("Explanation", style="bold cyan"))
     console.print()
 
@@ -202,6 +288,10 @@ def pytask_execute_log_end(session: Session, reports: list[ExecutionReport]) -> 
                 )
             continue
         console.print(Text(f"{heading} · {len(group)}", style=style))
+        if group is would_execute:
+            for item in _causal_explanations(group, verbose, editor_url_scheme):
+                console.print(item)
+            continue
         for report in group:
             explanation = report.task.attributes["explanation"]
             explanation.task = report.task

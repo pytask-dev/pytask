@@ -4,6 +4,7 @@ import textwrap
 
 from _pytask.console import console
 from pytask import ExitCode
+from pytask import build
 from pytask import cli
 
 
@@ -216,7 +217,7 @@ def test_explain_cascade_execution(runner, tmp_path):
     assert "task_b" in result.output
     assert "task_c" in result.output
     # Check cascade explanations
-    assert "Preceding task" in result.output
+    assert "↳ task_b.py::task_b" in result.output
     assert "task_a" in result.output
     assert "Changed" in result.output
 
@@ -388,3 +389,115 @@ def test_compact_plan(tmp_path, runner, monkeypatch):
     assert "out.txt is missing." in result.output
     assert "\u203a task_use\n  task_build would run." in result.output
     assert "::" not in result.output
+
+
+def test_explain_collects_all_producers_once(tmp_path):
+    source = """
+    from pathlib import Path
+
+    def task_left(produces=[Path("a"), Path("b")]): ...
+    def task_right(produces=Path("c")): ...
+    def task_join(inputs=[Path("a"), Path("b"), Path("c")]): ...
+    """
+    tmp_path.joinpath("task_flow.py").write_text(textwrap.dedent(source))
+    session = build(paths=tmp_path, explain=True)
+    assert session.exit_code == ExitCode.OK
+    tasks = {task.base_name: task for task in session.tasks}
+    reasons = tasks["task_join"].attributes["explanation"].reasons
+    assert len(reasons) == 2
+    assert {reason.producer for reason in reasons} == {
+        tasks["task_left"].signature,
+        tasks["task_right"].signature,
+    }
+
+
+def test_explain_traces_both_branches_to_shared_cause(runner, tmp_path):
+    source = """
+    from pathlib import Path
+
+    def task_start(produces=Path("a")): ...
+    def task_left(path=Path("a"), produces=Path("b")): ...
+    def task_right(path=Path("a"), produces=Path("c")): ...
+    def task_join(left=Path("b"), right=Path("c")): ...
+    """
+    tmp_path.joinpath("task_flow.py").write_text(textwrap.dedent(source))
+    result = runner.invoke(cli, ["--explain", tmp_path.as_posix()])
+    assert result.exit_code == ExitCode.OK
+    details = result.output.split("Tasks that would be executed")[-1]
+    assert details.index("task_join") < details.index("task_left")
+    assert details.index("task_left") < details.index("task_start")
+    assert details.index("task_right") < details.index("shown above")
+    assert details.count("shown above") == 1
+    assert not tmp_path.joinpath("a").exists()
+
+
+def test_explain_orders_outputs_and_expands_shared_producer_once(runner, tmp_path):
+    source = """
+    from pathlib import Path
+
+    def task_prepare(produces=Path("data")): ...
+    def task_z(path=Path("data")): ...
+    def task_a(path=Path("data")): ...
+    """
+    tmp_path.joinpath("task_flow.py").write_text(textwrap.dedent(source))
+    result = runner.invoke(cli, ["--explain", tmp_path.as_posix()])
+    assert result.exit_code == ExitCode.OK
+    details = result.output.split("Tasks that would be executed")[-1]
+    assert (
+        details.index("task_a")
+        < details.index("task_prepare")
+        < details.index("task_z")
+    )
+    assert details.index("task_z") < details.index("shown above")
+    assert details.count("Missing") == 1
+
+
+def test_explain_compact_and_full_chain(runner, tmp_path):
+    source = 'from pathlib import Path\ndef task_0(produces=Path("0")): ...\n'
+    for i in range(1, 11):
+        source += f'def task_{i}(path=Path("{i - 1}"), produces=Path("{i}")): ...\n'
+    tmp_path.joinpath("task_chain.py").write_text(source)
+
+    def explain(*args):
+        result = runner.invoke(cli, ["--explain", *args, tmp_path.as_posix()])
+        assert result.exit_code == ExitCode.OK
+        return result.output.split("Tasks that would be executed")[-1].split("Summary")[
+            0
+        ]
+
+    compact = explain()
+    assert "task_10" in compact
+    assert "↳ task_chain.py::task_9" in compact
+    assert "⋮ 8 intermediate tasks" in compact
+    assert "task_8" not in compact
+    assert "↳ task_chain.py::task_0" in compact
+    full = explain("-vv")
+    assert full == explain("--verbose", "2")
+    assert "intermediate" not in full
+    assert "↳ [10] task_chain.py::task_0" in full
+    assert full.count("↳") == 10
+
+
+def test_explain_preserves_shared_branch_inside_chain(runner, tmp_path):
+    source = """
+    from pathlib import Path
+
+    def task_a(produces=Path("a")): ...
+    def task_b(produces=Path("b")): ...
+    def task_join(a=Path("a"), b=Path("b"), produces=Path("j")): ...
+    def task_shared(j=Path("j"), produces=Path("s")): ...
+    def task_mid(s=Path("s"), produces=Path("m")): ...
+    def task_left(m=Path("m"), produces=Path("l")): ...
+    def task_out(l=Path("l")): ...
+    def task_other(s=Path("s")): ...
+    """
+    tmp_path.joinpath("task_flow.py").write_text(textwrap.dedent(source))
+    result = runner.invoke(cli, ["--explain", tmp_path.as_posix()])
+    assert result.exit_code == ExitCode.OK
+    details = result.output.split("Tasks that would be executed")[-1]
+    assert "⋮ 1 intermediate task\n" in details
+    assert "task_mid" not in details
+    assert "task_shared (shown above)" in details
+    assert "task_join" in details
+    assert "task_a" in details
+    assert "task_b" in details

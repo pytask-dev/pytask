@@ -102,10 +102,27 @@ pytask skipped them.
 --8<-- "docs/source/_static/md/explain.html"
 
 At the default verbosity, an interactive terminal groups tasks by module and shows the
-reason below each task. When you redirect the output, pytask summarizes unchanged and
-persisted tasks by count. Use
-[`--verbose 2`](../reference_guides/commands.md#pytask-build--verbose) to include their
-details in redirected output.
+reason below each task. For tasks that depend on other tasks, it lists each immediate
+producer that would run.
+
+When you redirect the output, pytask groups tasks by outcome and summarizes unchanged
+and persisted tasks by count. Start at an affected task and follow the arrows back to
+the change that triggered the run. By default, pytask shows the immediate producer and
+the root cause of each linear chain. It counts the intermediate tasks and keeps branches
+visible. If several tasks share a producer, pytask expands it once and marks later
+references as `(shown above)`.
+
+Use `pytask --explain -vv` (equivalent to `pytask --explain --verbose 2`) to show every
+intermediate task, details for persisted and unchanged tasks, and hashes where
+available. In deep chains, a number in brackets shows the depth once indentation stops
+increasing.
+
+!!! note
+
+    Once an upstream task would run, pytask can explain why a downstream task would run
+    without checking its own files. This avoids potentially expensive state lookups. For
+    example, if both an upstream dataset and a report's configuration changed, the
+    explanation can show only the dataset change. This applies at all verbosity levels.
 
 !!! seealso
 
