@@ -56,6 +56,11 @@ executor, replace `default` with its name. Each executor enforces its own groups
 if several executors use the same machine. Route competing tasks to the same executor. A
 task may belong to only one group.
 
+Task generators run one at a time on the coordinator. They follow the usual priority
+rules and can run while an exclusive group occupies an executor. Set `executor` and
+`@mark.exclusive_group` on the generated tasks. Applying either to the generator itself
+raises a collection error.
+
 When an exclusive task reaches the front of the queue, pytask lets incompatible work
 finish before starting it. Among equally prioritized tasks, it prefers ready members of
 the active group. Higher-priority work, such as a task marked `@mark.try_first`, can
