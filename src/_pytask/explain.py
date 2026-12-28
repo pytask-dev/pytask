@@ -43,6 +43,7 @@ class ChangeReason:
     reason: ReasonType
     details: dict[str, Any] = field(default_factory=dict)
     verbose: int = 1
+    producer: str | None = None
 
     def __rich_console__(
         self, console: Console, options: ConsoleOptions

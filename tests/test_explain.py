@@ -3,6 +3,7 @@ from __future__ import annotations
 import textwrap
 
 from pytask import ExitCode
+from pytask import build
 from pytask import cli
 
 
@@ -371,3 +372,23 @@ def test_explain_verbose_output(runner, tmp_path):
     assert result.exit_code == ExitCode.OK
     # Verbose mode should show more details
     assert "task_example" in result.output
+
+
+def test_explain_collects_all_producers_once(tmp_path):
+    source = """
+    from pathlib import Path
+
+    def task_left(produces=[Path("a"), Path("b")]): ...
+    def task_right(produces=Path("c")): ...
+    def task_join(inputs=[Path("a"), Path("b"), Path("c")]): ...
+    """
+    tmp_path.joinpath("task_flow.py").write_text(textwrap.dedent(source))
+    session = build(paths=tmp_path, explain=True)
+    assert session.exit_code == ExitCode.OK
+    tasks = {task.base_name: task for task in session.tasks}
+    reasons = tasks["task_join"].attributes["explanation"].reasons
+    assert len(reasons) == 2
+    assert {reason.producer for reason in reasons} == {
+        tasks["task_left"].signature,
+        tasks["task_right"].signature,
+    }
