@@ -14,6 +14,8 @@ from _pytask.config_utils import is_experimental_execution
 from _pytask.debugging import debug_result
 from _pytask.debugging import trace_task
 from _pytask.mark_utils import get_marks
+from _pytask.resource_requests import normalize
+from _pytask.resource_requests import resolve_resources
 from _pytask.task_worker import TaskWorker
 from _pytask.typing import is_task_generator
 
@@ -239,6 +241,10 @@ class ExecutorRegistry:
                 msg = f"Invalid executor configuration for {name!r}."
                 raise ValueError(msg)
             options = spec.copy()
+            config.setdefault("_resource_settings", {})[name] = (
+                normalize(options.pop("resources", {})),
+                normalize(options.pop("default_resources", {})),
+            )
             kind = options.pop("type", None)
             if not isinstance(kind, str):
                 msg = f"Executor {name!r} requires a string type."
@@ -263,6 +269,11 @@ class ExecutorRegistry:
 
 def resolve_route(task: PTask, config: dict[str, Any]) -> None:
     """Resolve explicit and default routes for collected and generated tasks."""
+    if "resources" in task.attributes and (
+        not is_experimental_execution(config) or is_task_generator(task)
+    ):
+        msg = "Use resources on ordinary tasks with experimental execution."
+        raise ValueError(msg)
     explicit = task.attributes.get("executor")
     if not is_experimental_execution(config):
         # A task object can be reused across builds with different engines.
@@ -289,3 +300,4 @@ def resolve_route(task: PTask, config: dict[str, Any]) -> None:
         msg = f"Unknown executor {name!r} for task {task.name!r}."
         raise ValueError(msg)
     task.attributes["_executor"] = name
+    resolve_resources(task.attributes, config, name)

@@ -73,6 +73,7 @@ from _pytask.executors import Capacity
 from _pytask.executors import Executor
 from _pytask.executors import ExecutorRegistry
 from _pytask.executors import Resources
+from _pytask.resource_requests import get_task_resources
 from _pytask.reports import ExecutionReport
 from _pytask.task_result import CarryOverPath
 from _pytask.task_result import TaskResult
@@ -167,6 +168,7 @@ __all__ = [
     "get_marks",
     "get_plugin_manager",
     "get_state_of_path",
+    "get_task_resources",
     "has_mark",
     "hash_value",
     "hookimpl",
