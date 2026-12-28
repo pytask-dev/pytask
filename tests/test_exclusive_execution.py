@@ -183,3 +183,40 @@ def task_generate():
     (report,) = session.execution_reports
     assert report.exc_info is not None
     assert "Conflicting max_concurrent" in str(report.exc_info[1])
+
+
+def test_generator_rejects_late_writer_while_reader_is_pending(
+    tmp_path, monkeypatch, submitted
+):
+    (tmp_path / "input.csv").write_text("old")
+    (tmp_path / "task_graph.py").write_text("""
+from pathlib import Path
+from pytask import mark, task
+
+@mark.try_first
+def task_read(data=Path("input.csv")): pass
+
+@task(is_generator=True)
+def task_generate():
+    @task
+    def task_write(produces=Path("input.csv")): pass
+""")
+    # Discovery must fail before waiting for the outstanding reader.
+    monkeypatch.setattr(execution, "wait", lambda *_a, **_kw: pytest.fail("waited"))
+    session = build(
+        paths=tmp_path,
+        experimental=OPT_IN,
+        default_executor="a",
+        executors={"a": {"type": "fake"}},
+    )
+    assert session.exit_code == ExitCode.FAILED
+    assert set(submitted) == {"task_read"}
+    assert submitted["task_read"].cancelled()
+    report = next(
+        r for r in session.execution_reports if r.task.base_name == "task_generate"
+    )
+    assert report.exc_info is not None
+    message = str(report.exc_info[1])
+    assert "input.csv" in message
+    assert "dispatched" in message
+    assert "task_write" in message
