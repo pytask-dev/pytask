@@ -110,4 +110,4 @@ details in redirected output.
 !!! seealso
 
     `pytask` also has a functional interface that is explained in
-    [this article](../how_to_guides/functional_interface.ipynb).
+    [this article](https://github.com/pytask-dev/pytask/blob/main/docs/source/how_to_guides/functional_interface.ipynb).
