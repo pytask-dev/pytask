@@ -96,8 +96,29 @@ def pytask_config_schema(schema):
     )
 ```
 
-Existing plugins that still read flat keys in `pytask_parse_config` stay compatible for
-now; see the [configuration migration guide](migrating_configuration.md#plugin-authors).
+Plugins can read their options through the schema-aware config accessors. Aliases are
+resolved automatically and values expose provenance:
+
+```py
+@hookimpl
+def pytask_parse_config(config):
+    view = config.for_plugin("my_plugin")
+    timeout = view.get_value("timeout")  # resolves plugins.my_plugin.timeout
+    origin = view.get_origin("timeout")
+
+    # Store derived runtime state separately from the raw user input.
+    view.set_state({"effective_timeout": timeout * 2})
+
+
+@hookimpl
+def pytask_post_parse(config):
+    state = config.get_plugin_state("my_plugin")
+    ...
+```
+
+Legacy flat-key access (`config["timeout"]`, `config.get(...)`) and mutations remain
+supported for backward compatibility; see the
+[configuration migration guide](migrating_configuration.md#plugin-authors).
 
 ## Packaging a plugin
 
