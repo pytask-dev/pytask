@@ -161,6 +161,7 @@ def task(
     *,
     after: AfterInput = None,
     executor: str | None = None,
+    resources: dict[str, int | float | str] | None = None,
     is_generator: bool = False,
     id: str | None = None,
     kwargs: dict[Any, Any] | None = None,
@@ -173,6 +174,7 @@ def task(  # noqa: C901, PLR0913
     *,
     after: AfterInput = None,
     executor: str | None = None,
+    resources: dict[str, int | float | str] | None = None,
     is_generator: bool = False,
     id: str | None = None,  # noqa: A002
     kwargs: dict[Any, Any] | None = None,
@@ -197,6 +199,8 @@ def task(  # noqa: C901, PLR0913
         executed before this task can be executed. See
         [after](../tutorials/defining_dependencies_products.md#after) for more
         information.
+    resources
+        Per-task requests overriding experimental executor defaults by name.
     executor
         Name of the configured experimental executor for this task.
     is_generator
@@ -315,6 +319,8 @@ def task(  # noqa: C901, PLR0913
             )
             assert isinstance(unwrapped, TaskFunction)
 
+        if resources is not None:
+            unwrapped.pytask_meta.attributes["resources"] = resources
         if executor is not None:
             unwrapped.pytask_meta.attributes["executor"] = executor
         if coiled_kwargs:
