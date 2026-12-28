@@ -1,12 +1,15 @@
 from __future__ import annotations
 
+import logging
 import sys
 import textwrap
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack as does_not_raise  # noqa: N813
 from typing import NamedTuple
 
 import pytest
 
+from _pytask.logging import LoggingManager
 from _pytask.logging import _format_plugin_names_and_versions
 from _pytask.logging import _humanize_time
 from _pytask.logging import pytask_log_session_footer
@@ -353,3 +356,54 @@ def test_bad_live_formatter_preserves_outcome(tmp_path, fail):
         assert exc_info is not None
         assert str(exc_info[1]) == "original"
     assert (tmp_path / "out.log").read_text().splitlines() == ["kept"]
+
+
+def test_sequential_log_file_is_live(tmp_path):
+    path = tmp_path / "live.log"
+    (tmp_path / "task_live.py").write_text(
+        "import logging\nfrom pathlib import Path\n"
+        "def task_live():\n"
+        "    logging.warning('before')\n"
+        f"    assert Path({str(path)!r}).read_text().splitlines() == ['before']\n"
+    )
+    for _ in range(2):
+        session = build(
+            paths=tmp_path,
+            force=True,
+            experimental={"execution-engine": True},
+            log_file=path,
+            log_file_format="%(message)s",
+            log_file_mode="w",
+        )
+        assert session.exit_code == ExitCode.OK
+        assert path.read_text().splitlines() == ["before"]
+
+
+def test_file_only_records_do_not_wake_coordinator(tmp_path):
+    path = tmp_path / "session.log"
+    console = logging.StreamHandler()
+    console.setLevel(logging.WARNING)
+    file = logging.FileHandler(path)
+    file.setLevel(logging.DEBUG)
+    try:
+        manager = LoggingManager(
+            formatter=logging.Formatter(),
+            live_log_handler=console,
+            log_cli_level=logging.WARNING,
+            log_level=None,
+            log_file_handler=file,
+            log_file_level=logging.DEBUG,
+        )
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            debug = logging.makeLogRecord({"levelno": logging.DEBUG, "msg": "detail"})
+            pool.submit(manager.emit, debug).result()
+            assert path.read_text().strip() == "detail"
+            assert not manager.ready.done()
+
+            warning = logging.makeLogRecord(
+                {"levelno": logging.WARNING, "msg": "alert"}
+            )
+            pool.submit(manager.emit, warning).result()
+            assert manager.ready.done()
+    finally:
+        file.close()
