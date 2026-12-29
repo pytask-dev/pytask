@@ -3,7 +3,6 @@ from __future__ import annotations
 import asyncio
 import logging
 import pickle
-import sys
 import warnings
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import FrozenInstanceError
@@ -58,9 +57,7 @@ class RecordingPlugin:
 
     @hookimpl
     def pytask_worker_task_teardown(self, session, task, result):
-        self.events.append(
-            ("task_teardown", task.name, result.exc_info is not None)
-        )
+        self.events.append(("task_teardown", task.name, result.exc_info is not None))
 
     @hookimpl
     def pytask_worker_teardown(self, session):
@@ -75,10 +72,12 @@ def test_short_lived_lifecycle_runs_hooks_once_per_call(asynchronous):
     events = plugin.events
 
     if asynchronous:
+
         async def task():
             events.append(("task", id(plugin.sessions[-1])))
             return 1
     else:
+
         def task():
             events.append(("task", id(plugin.sessions[-1])))
             return 1
@@ -120,11 +119,14 @@ def test_persistent_session_shares_state_and_resources_across_tasks():
 
     def run(name, async_):
         if async_:
+
             async def task():
                 return name
         else:
+
             def task():
                 return name
+
         return TaskWithoutPath(name=name, function=task)
 
     with worker.session(pm) as session:
@@ -196,7 +198,7 @@ def test_worker_session_is_exported_pickle_safe_and_closed_state_safe():
 
     worker = TaskWorker(shared_memory=True, log_level=logging.INFO)
     with pytest.raises(FrozenInstanceError):
-        setattr(worker, "shared_memory", False)
+        worker.shared_memory = False
     restored = pickle.loads(pickle.dumps(worker))  # noqa: S301
     assert restored == worker
 
@@ -214,7 +216,9 @@ def test_worker_session_is_exported_pickle_safe_and_closed_state_safe():
 
     pm = _make_pm(Plugin())
     with restored.session(pm) as session:
-        assert session.run(TaskWithoutPath(name="ok", function=lambda: 1)).exc_info is None
+        assert (
+            session.run(TaskWithoutPath(name="ok", function=lambda: 1)).exc_info is None
+        )
         assert pickle.loads(pickle.dumps(worker)) == worker  # noqa: S301
         with pytest.raises(TypeError, match="cannot be pickled"):
             pickle.dumps(session)
@@ -265,7 +269,8 @@ def test_persistent_setup_failure_is_cached_and_cleaned_up():
         def pytask_worker_setup(self, session):
             events.append("setup")
             session.resources.callback(events.append, "cleanup")
-            raise ValueError("setup boom")
+            msg = "setup boom"
+            raise ValueError(msg)
 
         @hookimpl
         def pytask_worker_task_setup(self, session, task):
@@ -314,12 +319,11 @@ def test_short_lived_setup_failure_captures_structured_failure_and_outputs(
         @hookimpl
         def pytask_worker_setup(self, session):
             events.append("setup")
-            print("setup out")
-            print("setup err", file=sys.stderr)
             logging.getLogger("worker_lifecycle").info("setup log")
             warnings.warn("setup warning", UserWarning, stacklevel=1)
             session.resources.callback(events.append, "cleanup")
-            raise ValueError("setup boom")
+            msg = "setup boom"
+            raise ValueError(msg)
 
         @hookimpl
         def pytask_worker_teardown(self, session):
@@ -338,9 +342,7 @@ def test_short_lived_setup_failure_captures_structured_failure_and_outputs(
     assert result.exc_info is not None
     assert result.exc_info[0] is ValueError
     assert isinstance(result.exc_info[1], ValueError)
-    assert isinstance(
-        result.exc_info[2], TracebackType if shared_memory else Trace
-    )
+    assert isinstance(result.exc_info[2], TracebackType if shared_memory else Trace)
     assert result.carry_over_products is None
     assert result.stdout == "setup out\n"
     assert result.stderr == "setup err\n"
@@ -377,25 +379,26 @@ def test_task_stage_failures_retain_task_result_diagnostics(
         def load(self, is_product=False):
             events.append("load")
             if stage == "load":
-                raise ValueError("load boom")
+                msg = "load boom"
+                raise ValueError(msg)
             return super().load(is_product=is_product)
 
         def save(self, value):
             events.append("save")
             if stage == "save":
-                raise ValueError("save boom")
+                msg = "save boom"
+                raise ValueError(msg)
             super().save(value)
 
     class Plugin:
         @hookimpl
         def pytask_worker_task_setup(self, session, task):
             events.append("task_setup")
-            print("hook out")
-            print("hook err", file=sys.stderr)
             logging.getLogger("worker_lifecycle").info("hook log")
             warnings.warn("hook warning", UserWarning, stacklevel=1)
             if stage == "task_setup":
-                raise ValueError("task setup boom")
+                msg = "task setup boom"
+                raise ValueError(msg)
 
         @hookimpl
         def pytask_worker_task_teardown(self, session, task, result):
@@ -405,7 +408,8 @@ def test_task_stage_failures_retain_task_result_diagnostics(
         calls.append(True)
         events.append("call")
         if stage == "call":
-            raise ValueError("call boom")
+            msg = "call boom"
+            raise ValueError(msg)
         return x
 
     output = Node()
@@ -450,18 +454,15 @@ def test_task_teardown_failure_marks_success_failed_and_preserves_diagnostics():
         @hookimpl
         def pytask_worker_task_teardown(self, session, task, result):
             events.append(("teardown", result.exc_info))
-            print("teardown out")
-            raise RuntimeError("teardown boom")
+            msg = "teardown boom"
+            raise RuntimeError(msg)
 
     def task():
-        print("body out")
         logging.getLogger("worker_lifecycle").info("body log")
         warnings.warn("body warning", UserWarning, stacklevel=1)
         return 42
 
-    task_obj = TaskWithoutPath(
-        name="task", function=task, produces={"return": output}
-    )
+    task_obj = TaskWithoutPath(name="task", function=task, produces={"return": output})
     worker = TaskWorker(
         capture=CaptureMethod.SYS,
         log_level=logging.INFO,
@@ -488,11 +489,12 @@ def test_task_teardown_failure_preserves_body_failure_as_note():
         @hookimpl
         def pytask_worker_task_teardown(self, session, task, result):
             events.append(("teardown", type(result.exc_info[1]).__name__))
-            raise RuntimeError("teardown boom")
+            msg = "teardown boom"
+            raise RuntimeError(msg)
 
     def task():
-        print("body out")
-        raise KeyError("body boom")
+        msg = "body boom"
+        raise KeyError(msg)
 
     worker = TaskWorker(capture=CaptureMethod.SYS)
     result = worker.run(
@@ -519,7 +521,8 @@ def test_all_task_teardown_implementations_are_attempted():
         @hookimpl
         def pytask_worker_task_teardown(self, session, task, result):
             events.append("first")
-            raise RuntimeError("first boom")
+            msg = "first boom"
+            raise RuntimeError(msg)
 
     class SecondPlugin:
         @hookimpl
@@ -544,6 +547,7 @@ def test_resource_cleanup_is_lifo_all_attempted_and_surfaces_errors():
             events.append(name)
             if error is not None:
                 raise error
+
         return callback
 
     session = TaskWorker().session(_make_pm())
@@ -552,9 +556,7 @@ def test_resource_cleanup_is_lifo_all_attempted_and_surfaces_errors():
     session.resources.callback(
         make_callback("second", error=RuntimeError("second boom"))
     )
-    session.resources.callback(
-        make_callback("third", error=ValueError("third boom"))
-    )
+    session.resources.callback(make_callback("third", error=ValueError("third boom")))
     session.resources.callback(make_callback("fourth"))
 
     with pytest.raises(BaseExceptionGroup) as exc_info:
@@ -592,9 +594,10 @@ def test_enter_context_cleanup_is_lifo_and_errors_surface():
     session = TaskWorker().session(_make_pm())
     session.start()
     assert session.resources.enter_context(Context("first")) == "first"
-    assert session.resources.enter_context(
-        Context("second", RuntimeError("exit boom"))
-    ) == "second"
+    assert (
+        session.resources.enter_context(Context("second", RuntimeError("exit boom")))
+        == "second"
+    )
     events.clear()
 
     with pytest.raises(RuntimeError, match="exit boom"):
@@ -606,7 +609,8 @@ def test_resource_cleanup_failure_in_short_lived_run_preserves_product():
     output = PythonNode()
 
     def fail_cleanup():
-        raise RuntimeError("cleanup boom")
+        msg = "cleanup boom"
+        raise RuntimeError(msg)
 
     class Plugin:
         @hookimpl
@@ -614,9 +618,7 @@ def test_resource_cleanup_failure_in_short_lived_run_preserves_product():
             session.resources.callback(fail_cleanup)
 
     result = TaskWorker().run(
-        TaskWithoutPath(
-            name="task", function=lambda: 42, produces={"return": output}
-        ),
+        TaskWithoutPath(name="task", function=lambda: 42, produces={"return": output}),
         plugin_manager=_make_pm(Plugin()),
     )
     assert result.exc_info is not None
@@ -658,7 +660,7 @@ def test_persistent_worker_teardown_failure_raises_or_aggregates(failure_count):
         assert exc_info.value is errors[0]
     else:
         assert isinstance(exc_info.value, BaseExceptionGroup)
-        assert set(type(error) for error in exc_info.value.exceptions) == {
+        assert {type(error) for error in exc_info.value.exceptions} == {
             ValueError,
             RuntimeError,
         }
@@ -679,18 +681,15 @@ def test_short_lived_worker_teardown_failure_surfaces_without_losing_products():
 
         @hookimpl
         def pytask_worker_teardown(self, session):
-            print("teardown out")
-            raise RuntimeError("worker teardown boom")
+            msg = "worker teardown boom"
+            raise RuntimeError(msg)
 
     def task():
-        print("body out")
         return 42
 
     worker = TaskWorker(capture=CaptureMethod.SYS)
     result = worker.run(
-        TaskWithoutPath(
-            name="task", function=task, produces={"return": output}
-        ),
+        TaskWithoutPath(name="task", function=task, produces={"return": output}),
         plugin_manager=_make_pm(Plugin()),
     )
     assert result.exc_info is not None
@@ -706,10 +705,12 @@ def test_short_lived_worker_teardown_failure_does_not_mask_body_failure():
     class Plugin:
         @hookimpl
         def pytask_worker_teardown(self, session):
-            raise RuntimeError("worker teardown boom")
+            msg = "worker teardown boom"
+            raise RuntimeError(msg)
 
     def task():
-        raise KeyError("body boom")
+        msg = "body boom"
+        raise KeyError(msg)
 
     result = TaskWorker().run(
         TaskWithoutPath(name="task", function=task),
@@ -718,9 +719,7 @@ def test_short_lived_worker_teardown_failure_does_not_mask_body_failure():
     assert result.exc_info is not None
     assert result.exc_info[0] is KeyError
     body_error = result.exc_info[1]
-    assert any(
-        "worker teardown boom" in note for note in body_error.__notes__
-    )
+    assert any("worker teardown boom" in note for note in body_error.__notes__)
     assert result.carry_over_products is None
 
 
@@ -728,11 +727,13 @@ def test_short_lived_worker_teardown_failure_does_not_mask_setup_failure():
     class Plugin:
         @hookimpl
         def pytask_worker_setup(self, session):
-            raise ValueError("setup boom")
+            msg = "setup boom"
+            raise ValueError(msg)
 
         @hookimpl
         def pytask_worker_teardown(self, session):
-            raise RuntimeError("worker teardown boom")
+            msg = "worker teardown boom"
+            raise RuntimeError(msg)
 
     result = TaskWorker().run(
         TaskWithoutPath(name="task", function=lambda: 1),
@@ -741,9 +742,7 @@ def test_short_lived_worker_teardown_failure_does_not_mask_setup_failure():
     assert result.exc_info is not None
     assert result.exc_info[0] is ValueError
     setup_error = result.exc_info[1]
-    assert any(
-        "worker teardown boom" in note for note in setup_error.__notes__
-    )
+    assert any("worker teardown boom" in note for note in setup_error.__notes__)
 
 
 def test_context_manager_close_failure_does_not_mask_body_exception():
@@ -753,12 +752,13 @@ def test_context_manager_close_failure_does_not_mask_body_exception():
         @hookimpl
         def pytask_worker_teardown(self, session):
             events.append("teardown")
-            raise RuntimeError("teardown boom")
+            msg = "teardown boom"
+            raise RuntimeError(msg)
 
     session = TaskWorker().session(_make_pm(Plugin()))
-    with pytest.raises(KeyError) as exc_info:
-        with session:
-            raise KeyError("body boom")
+    with pytest.raises(KeyError) as exc_info, session:
+        msg = "body boom"
+        raise KeyError(msg)
     assert isinstance(exc_info.value, KeyError)
     assert any("teardown boom" in note for note in exc_info.value.__notes__)
     assert events == ["teardown"]
@@ -769,21 +769,23 @@ def test_context_manager_close_failure_raises_when_body_succeeds():
     class Plugin:
         @hookimpl
         def pytask_worker_teardown(self, session):
-            raise RuntimeError("teardown boom")
+            msg = "teardown boom"
+            raise RuntimeError(msg)
 
     session = TaskWorker().session(_make_pm(Plugin()))
-    with pytest.raises(RuntimeError, match="teardown boom"):
-        with session:
-            pass
+    with pytest.raises(RuntimeError, match="teardown boom"), session:
+        pass
     assert session.closed
 
 
 def test_short_lived_cleanup_errors_annotate_body_failure():
     def fail_cleanup():
-        raise RuntimeError("cleanup boom")
+        msg = "cleanup boom"
+        raise RuntimeError(msg)
 
     def fail_body():
-        raise ValueError("body boom")
+        msg = "body boom"
+        raise ValueError(msg)
 
     class Plugin:
         @hookimpl
@@ -1043,9 +1045,7 @@ def test_concurrent_sessions_keep_state_and_resources_isolated():
             session.state["token"] = token
             session.state["tasks"] = []
             reset = token
-            session.resources.callback(
-                lambda: records.append(("cleanup", reset))
-            )
+            session.resources.callback(lambda: records.append(("cleanup", reset)))
 
         @hookimpl
         def pytask_worker_task_setup(self, session, task):
@@ -1062,9 +1062,7 @@ def test_concurrent_sessions_keep_state_and_resources_isolated():
 
     def run(name):
         with worker.session(pm) as session:
-            result = session.run(
-                TaskWithoutPath(name=name, function=lambda: name)
-            )
+            result = session.run(TaskWithoutPath(name=name, function=lambda: name))
             assert result.exc_info is None
             return (
                 session.state["token"],
@@ -1104,9 +1102,7 @@ def test_worker_plugin_manager_is_local_and_caches_discovery(monkeypatch):
 
     pluginmanager._worker_plugin_template.cache_clear()
     try:
-        monkeypatch.setattr(
-            PluginManager, "load_setuptools_entrypoints", fake_load
-        )
+        monkeypatch.setattr(PluginManager, "load_setuptools_entrypoints", fake_load)
         first = pluginmanager.get_worker_plugin_manager()
         second = pluginmanager.get_worker_plugin_manager()
         assert first is not second

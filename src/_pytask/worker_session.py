@@ -21,8 +21,8 @@ if TYPE_CHECKING:
     from contextlib import AbstractContextManager
     from types import TracebackType
 
-    from pluggy import HookRelay
     from pluggy import HookImpl
+    from pluggy import HookRelay
     from pluggy import PluginManager
 
     from _pytask.capture import CaptureManager
@@ -79,9 +79,7 @@ class _WorkerState(dict[str, Any]):
 def _invoke_hookimpl(impl: HookImpl, kwargs: dict[str, Any]) -> None:
     """Call one hook implementation with pluggy's argument selection."""
     args = [kwargs[name] for name in impl.argnames]
-    keywords = {
-        name: kwargs[name] for name in impl.kwargnames if name in kwargs
-    }
+    keywords = {name: kwargs[name] for name in impl.kwargnames if name in kwargs}
     function = cast("Callable[..., Any]", impl.function)
     if not (impl.wrapper or impl.hookwrapper):
         if keywords:
@@ -202,7 +200,8 @@ class WorkerResources:
         """Run all cleanup callbacks in LIFO order and surface every error."""
         errors = self._close_errors()
         if errors:
-            raise combine_worker_errors("Errors during worker resource cleanup", errors)
+            msg = "Errors during worker resource cleanup"
+            raise combine_worker_errors(msg, errors)
 
 
 class WorkerSession:
@@ -341,7 +340,8 @@ class WorkerSession:
         """
         errors = self._close()
         if errors:
-            raise combine_worker_errors("Errors during worker teardown", errors)
+            msg = "Errors during worker teardown"
+            raise combine_worker_errors(msg, errors)
 
     def _close(self) -> list[BaseException]:
         """Close once and return every teardown or cleanup failure."""
@@ -367,7 +367,8 @@ class WorkerSession:
         except BaseException as error:
             for close_error in self._close():
                 add_worker_error_note(
-                    error, f"Additional worker teardown error: {format_worker_error(close_error)}"
+                    error,
+                    f"Additional worker teardown error: {format_worker_error(close_error)}",
                 )
             raise
         return self
@@ -382,7 +383,8 @@ class WorkerSession:
         errors = self._close()
         if errors:
             if exc_value is None:
-                raise combine_worker_errors("Errors during worker teardown", errors)
+                msg = "Errors during worker teardown"
+                raise combine_worker_errors(msg, errors)
             for error in errors:
                 add_worker_error_note(
                     exc_value,
