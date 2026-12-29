@@ -774,7 +774,9 @@ _FAKE_NESTED_SECRET_DEFAULT = "FAKE-NESTED-SECRET-DEFAULT-67890"  # noqa: S105
 def _assert_secret_absent(result, *secrets: str) -> None:
     for secret in secrets:
         assert secret not in result.stdout
-        assert secret not in result.stderr
+        # Click 8.1 mixes stderr into stdout unless separate capture is requested.
+        if result.stderr_bytes is not None:
+            assert secret not in result.stderr
         assert secret not in result.output
 
 

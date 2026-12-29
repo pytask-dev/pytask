@@ -42,7 +42,7 @@ class DemoPlugin:
         view.set_state({"level": view.get_value("level")})
 
 
-def test_config_accessors_and_plugin_state(tmp_path, monkeypatch):
+def test_config_accessors_and_plugin_state(tmp_path, monkeypatch, pytestconfig):
     _register_plugin_for_build(monkeypatch, DemoPlugin())
     tmp_path.joinpath("pyproject.toml").write_text(
         textwrap.dedent(
@@ -94,7 +94,11 @@ def test_config_accessors_and_plugin_state(tmp_path, monkeypatch):
 
     # Defaults for config-only and omitted keys remain accessible.
     assert config.has_value("experimental")
-    assert config.get_value("experimental") == {}
+    assert session.settings["experimental"] == {}
+    enabled = pytestconfig.getoption("--experimental-execution")
+    assert config.get_value("experimental") == (
+        {"execution-engine": True} if enabled else {}
+    )
     assert config.get_value("missing_key", default="fallback") == "fallback"
     with pytest.raises(KeyError):
         config.get_value("missing_key")

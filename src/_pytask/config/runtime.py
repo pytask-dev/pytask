@@ -608,6 +608,9 @@ def make_invocation_from_click(
     for name, value in list(ctx.params.items()):
         if name in {"override", "strict_config", "no_config", "config"}:
             continue
+        # Click 8.1 reports an omitted variadic argument as command-line input.
+        if name == "paths" and not value:
+            continue
         source = ctx.get_parameter_source(name)
         if source in {ParameterSource.COMMANDLINE, ParameterSource.ENVIRONMENT}:
             explicit[name] = value

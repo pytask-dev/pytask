@@ -152,12 +152,15 @@ INVALID_CASES = [
         id="non-bool-experimental-flag",
     ),
     pytest.param(
-        ("executors.local.type=custom",),
+        ("experimental.execution-engine=false", "executors.local.type=custom"),
         "Named executors require experimental.execution-engine = true.",
         id="executors-require-opt-in",
     ),
     pytest.param(
-        ("exclusive_groups.default.fit.max_concurrent=1",),
+        (
+            "experimental.execution-engine=false",
+            "exclusive_groups.default.fit.max_concurrent=1",
+        ),
         "exclusive_groups requires experimental.execution-engine = true.",
         id="groups-require-opt-in",
     ),

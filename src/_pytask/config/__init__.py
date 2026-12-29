@@ -100,6 +100,9 @@ def _overlay_raw_config(
             or key in file_keys
         ):
             continue
+        origin = config.settings.get_origin(key)
+        if origin is not None and origin.layer == "override":
+            continue
         spec = schema.get(key)
         if spec is None:
             continue
