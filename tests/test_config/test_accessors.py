@@ -28,14 +28,12 @@ def _register_plugin_for_build(monkeypatch: pytest.MonkeyPatch, plugin: object) 
 class DemoPlugin:
     @hookimpl
     def pytask_config_schema(self, schema):
-        schema.add_option(
-            "plugins.demo.level",
+        schema.for_plugin("demo").add_option(
+            "level",
             type=int,
             default=1,
             help="Demo level.",
-            plugin="demo",
             aliases=("level",),
-            commands=("build",),
         )
 
     @hookimpl
@@ -59,6 +57,11 @@ def test_config_accessors_and_plugin_state(tmp_path, monkeypatch):
     assert session.exit_code == ExitCode.OK
 
     config = session.config
+    assert config.schema is not None
+    spec = config.schema.get("plugins.demo.level")
+    assert spec is not None
+    assert spec.plugin == "demo"
+    assert spec.commands == ("*",)
     assert config.get_value("plugins.demo.level") == 2
     assert config.get_value("level") == 2
     assert config.has_value("level")

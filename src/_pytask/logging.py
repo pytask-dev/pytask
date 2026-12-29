@@ -24,7 +24,6 @@ from _pytask.config.utils import is_experimental_execution
 from _pytask.console import console
 from _pytask.pluginmanager import hookimpl
 from _pytask.reports import ExecutionReport
-from _pytask.shared import convert_to_enum
 from _pytask.traceback import Traceback
 from _pytask.worker_logging import capture_logs
 
@@ -180,7 +179,6 @@ def pytask_config_schema(schema: Any) -> None:
 
 @hookimpl
 def pytask_parse_config(config: dict[str, Any]) -> None:
-    config["show_capture"] = convert_to_enum(config["show_capture"], ShowCapture)
     config["log_cli_level"] = _parse_log_level(
         config["log_cli_level"], option_name="log_cli_level"
     )

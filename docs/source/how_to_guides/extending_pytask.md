@@ -81,28 +81,35 @@ participate in validation, `-O/--override`, `pytask config show/describe` and
 
 ```py title="my_plugin.py"
 import click
-from pytask import CliOption, hookimpl
+from pytask import CliOption, ConfigSchema, OptionKey, hookimpl
+
+TIMEOUT: OptionKey[int] = OptionKey("timeout", namespace="my_plugin")
 
 
 @hookimpl
-def pytask_config_schema(schema):
-    schema.add_option(
-        "plugins.my_plugin.timeout",
+def pytask_config_schema(schema: ConfigSchema) -> None:
+    schema.for_plugin("my_plugin").add_option(
+        "timeout",
         type=click.IntRange(1, 300),
         default=30,
         help="Timeout in seconds.",
-        plugin="my_plugin",
-        aliases=("timeout",),  # deprecated flat key for backward compatibility
-        commands=("build",),
+        aliases=("timeout",),  # old flat key for backward compatibility
         cli=CliOption(("--timeout",), metavar="SECONDS"),
     )
 ```
+
+`schema.for_plugin(namespace)` prefixes relative keys with `plugins.<namespace>.`,
+defaults the command scope to all commands and infers plugin ownership. The option is
+stored canonically under `plugins.my_plugin.timeout`. `OptionKey` is a typed string
+handle with stable canonical identity: `str(TIMEOUT) == "plugins.my_plugin.timeout"` and
+equality with the plain canonical string holds. Old flat names remain available as
+deprecated aliases for input and compatibility access during the 0.8 cycle.
 
 `cli=` is optional. Without it, the option is config-only. With `cli=`, pytask generates
 the Click option for the listed commands from the same declaration, so validation, help
 text, defaults, and types cannot drift between the CLI and configuration file. Supported
 metadata includes `param_decls`, `commands`, `help`, `metavar`, `type`, `multiple`,
-`count`, `is_flag`, `hidden`, `show_default`, `eager`, `expose_value`, `callback`,
+`count`, `is_flag`, `hidden`, `show_default`, `is_eager`, `expose_value`, `callback`,
 `nargs`, and an escape hatch `click_kwargs`. `cli` may also be a list of `CliOption`
 objects when a flag has different help text or command scopes per command.
 
@@ -130,21 +137,28 @@ Plugins can read their options through the schema-aware config accessors. Aliase
 resolved automatically and values expose provenance:
 
 ```py
+from pytask import LegacyConfigDict, PluginConfigView, hookimpl
+
+
 @hookimpl
-def pytask_parse_config(config):
-    view = config.for_plugin("my_plugin")
-    timeout = view.get_value("timeout")  # resolves plugins.my_plugin.timeout
-    origin = view.get_origin("timeout")
+def pytask_parse_config(config: LegacyConfigDict) -> None:
+    view: PluginConfigView = config.for_plugin("my_plugin")
+    timeout: int = view.get_value(TIMEOUT)  # typed lookup by OptionKey
+    origin = view.get_origin(TIMEOUT)
 
     # Store derived runtime state separately from the raw user input.
     view.set_state({"effective_timeout": timeout * 2})
 
 
 @hookimpl
-def pytask_post_parse(config):
+def pytask_post_parse(config: LegacyConfigDict) -> None:
     state = config.get_plugin_state("my_plugin")
     ...
 ```
+
+Use `pytask_validate_config(config: LegacyConfigDict)` for pure cross-option validation
+that should run both in `pytask config validate` and before execution. Validators must
+not initialize backends, register plugins, or mutate configuration.
 
 Legacy flat-key access (`config["timeout"]`, `config.get(...)`) and mutations remain
 supported for backward compatibility; see the

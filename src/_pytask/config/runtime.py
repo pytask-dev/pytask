@@ -314,8 +314,10 @@ class LegacyConfigDict(MutableMapping[str, Any]):
         """Return a plain dictionary snapshot of the compatibility view."""
         return dict(self.items())
 
-    def get(self, key: str, default: Any = None) -> Any:
+    def get(self, key: object, default: Any = None) -> Any:
         self._touch(key)
+        if not isinstance(key, str):
+            return default
         try:
             return self[key]
         except KeyError:

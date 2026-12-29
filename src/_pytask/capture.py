@@ -50,7 +50,6 @@ from _pytask.capture_utils import CaptureMethod
 from _pytask.capture_utils import ShowCapture
 from _pytask.click import EnumChoice
 from _pytask.pluginmanager import hookimpl
-from _pytask.shared import convert_to_enum
 
 if TYPE_CHECKING:
     from collections.abc import Generator
@@ -100,7 +99,6 @@ def pytask_parse_config(config: dict[str, Any]) -> None:
     Note that, ``-s`` is a shortcut for ``--capture=no``.
 
     """
-    config["capture"] = convert_to_enum(config["capture"], CaptureMethod)
     if config["s"]:
         origins = getattr(config, "origins", {})
         rank = {
@@ -114,11 +112,7 @@ def pytask_parse_config(config: dict[str, Any]) -> None:
         rank_s = rank.get(getattr(origins.get("s"), "layer", "default"), 0)
         rank_capture = rank.get(getattr(origins.get("capture"), "layer", "default"), 0)
         if rank_capture <= rank_s:
-            config["capture"] = CaptureMethod.NO
-            origins_map = getattr(config, "origins", None)
-            if isinstance(origins_map, dict):
-                origins_map["capture"] = origins.get("s") if origins else None
-    config["show_capture"] = convert_to_enum(config["show_capture"], ShowCapture)
+            config.set_value("capture", CaptureMethod.NO, origin=origins.get("s"))
 
 
 def _readline_workaround() -> None:

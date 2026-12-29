@@ -88,6 +88,11 @@ class Session:
             for key in immediate_task_predecessors(task.signature, self.dag)
         ]
 
+    @property
+    def runtime(self) -> Any:
+        """Return runtime-only state separate from resolved user settings."""
+        return getattr(self.config, "runtime", None)
+
     @classmethod
     def from_config(cls, config: dict[str, Any]) -> Session:
         """Construct the class from a config."""

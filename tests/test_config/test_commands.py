@@ -346,8 +346,8 @@ def test_migrate_preserves_unknown_and_reports_it(runner, tmp_path):
 def test_migrate_alias_key_moves_into_plugins_table(runner, tmp_path, monkeypatch):
     schema = ConfigSchema()
     schema.add_option("check_casing_of_paths", default=True, type=bool)
-    schema.add_option(
-        "plugins.parallel.n_workers",
+    schema.for_plugin("parallel").add_option(
+        "n_workers",
         default=1,
         type=int,
         aliases=("n_workers",),
@@ -633,8 +633,8 @@ def test_migrate_inserts_plugin_table_before_following_section(
 ):
     schema = ConfigSchema()
     schema.add_option("check_casing_of_paths", default=True, type=bool)
-    schema.add_option(
-        "plugins.parallel.n_workers",
+    schema.for_plugin("parallel").add_option(
+        "n_workers",
         default=1,
         type=int,
         aliases=("n_workers",),
@@ -677,8 +677,8 @@ def test_migrate_inserts_new_plugin_table_after_existing_plugins(
     runner, tmp_path, monkeypatch
 ):
     schema = ConfigSchema()
-    schema.add_option(
-        "plugins.parallel.n_workers", default=1, type=int, aliases=("n_workers",)
+    schema.for_plugin("parallel").add_option(
+        "n_workers", default=1, type=int, aliases=("n_workers",)
     )
     schema.add_option("plugins.existing.foo", default="", type=str)
     monkeypatch.setattr(config_command, "build_schema", lambda _pm: schema)
@@ -715,3 +715,134 @@ def test_migrate_inserts_new_plugin_table_after_existing_plugins(
     data = tomllib.loads(content)
     assert data["tool"]["pytask"]["plugins"]["parallel"]["n_workers"] == 4
     assert data["tool"]["pytask"]["plugins"]["existing"]["foo"] == "bar"
+
+
+def test_migrate_maps_plugin_aliases_to_canonical_namespaces_and_is_idempotent(
+    runner, tmp_path, monkeypatch
+):
+    schema = ConfigSchema()
+    schema.add_option("check_casing_of_paths", default=True, type=bool)
+
+    r_plugin = schema.for_plugin("r")
+    r_plugin.add_option(
+        "serializer", default="rds", type=str, aliases=("r_serializer",)
+    )
+    r_plugin.add_option("suffix", default=".rds", type=str, aliases=("r_suffix",))
+    r_plugin.add_option("options", default=[], type=list, aliases=("r_options",))
+
+    julia = schema.for_plugin("julia")
+    julia.add_option(
+        "serializer", default="serialize", type=str, aliases=("julia_serializer",)
+    )
+    julia.add_option("suffix", default=".jls", type=str, aliases=("julia_suffix",))
+    julia.add_option("options", default=[], type=list, aliases=("julia_options",))
+    julia.add_option("project", default=".", type=str, aliases=("julia_project",))
+
+    stata = schema.for_plugin("stata")
+    stata.add_option(
+        "executable", default="stata", type=str, aliases=("stata_executable",)
+    )
+    stata.add_option("keep_log", default=False, type=bool, aliases=("stata_keep_log",))
+    stata.add_option(
+        "check_log_lines",
+        default=True,
+        type=bool,
+        aliases=("stata_check_log_lines",),
+    )
+
+    latex = schema.for_plugin("latex")
+    latex.add_option(
+        "infer_dependencies",
+        default=True,
+        type=bool,
+        aliases=("latex_infer_dependencies",),
+    )
+
+    parallel = schema.for_plugin("parallel")
+    parallel.add_option("n_workers", default=1, type=int, aliases=("n_workers",))
+    parallel.add_option(
+        "backend", default="sequential", type=str, aliases=("parallel_backend",)
+    )
+    monkeypatch.setattr(config_command, "build_schema", lambda _pm: schema)
+
+    path = tmp_path / "pyproject.toml"
+    path.write_text(
+        textwrap.dedent(
+            """\
+            # Project configuration
+            [project]
+            name = "demo"
+
+            [tool.pytask]
+            # keep this root comment
+            check_casing_of_paths = false # keep inline comment
+            r_serializer = "saveRDS" # r serializer comment
+            r_suffix = ".rds"
+            julia_serializer = "Serialization"
+            julia_project = "."
+            stata_executable = "/opt/stata"
+            stata_keep_log = true
+            stata_check_log_lines = false
+            latex_infer_dependencies = false
+            n_workers = 4 # parallel workers comment
+            parallel_backend = "loky"
+
+            # trailing comment outside pytask
+            """
+        ),
+        encoding="utf-8",
+    )
+
+    result = runner.invoke(config_cli, ["config", "migrate", "-c", str(path)])
+    assert result.exit_code == 0, result.output
+    content = path.read_text(encoding="utf-8")
+    assert "# Project configuration" in content
+    assert "# keep this root comment" in content
+    assert "# keep inline comment" in content
+    assert "# r serializer comment" in content
+    assert "# parallel workers comment" in content
+    assert "# trailing comment outside pytask" in content
+
+    data = tomllib.loads(content)
+    pytask = data["tool"]["pytask"]
+    assert pytask["check_casing_of_paths"] is False
+    for flat_key in (
+        "r_serializer",
+        "r_suffix",
+        "r_options",
+        "julia_serializer",
+        "julia_suffix",
+        "julia_options",
+        "julia_project",
+        "stata_executable",
+        "stata_keep_log",
+        "stata_check_log_lines",
+        "latex_infer_dependencies",
+        "n_workers",
+        "parallel_backend",
+    ):
+        assert flat_key not in pytask
+    assert pytask["plugins"]["r"] == {
+        "serializer": "saveRDS",
+        "suffix": ".rds",
+    }
+    assert pytask["plugins"]["julia"] == {
+        "serializer": "Serialization",
+        "project": ".",
+    }
+    assert pytask["plugins"]["stata"] == {
+        "executable": "/opt/stata",
+        "keep_log": True,
+        "check_log_lines": False,
+    }
+    assert pytask["plugins"]["latex"] == {"infer_dependencies": False}
+    assert pytask["plugins"]["parallel"] == {
+        "n_workers": 4,
+        "backend": "loky",
+    }
+
+    migrated = path.read_text(encoding="utf-8")
+    second = runner.invoke(config_cli, ["config", "migrate", "-c", str(path)])
+    assert second.exit_code == 0, second.output
+    assert "Nothing to migrate." in second.output
+    assert path.read_text(encoding="utf-8") == migrated

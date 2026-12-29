@@ -12,6 +12,10 @@ releases are available on [PyPI](https://pypi.org/project/pytask) and
   including flags, ranges, multiple values, and repeatable counts, while
   `pytask_extend_command_line_interface` remains supported for legacy plugins and
   CLI-only control parameters.
+- Add schema-first plugin namespaces with `schema.for_plugin(namespace)` and typed
+  canonical option handles (`OptionKey`), a frozen schema after registration, a thin
+  mutable compatibility adapter over authoritative resolved settings, separate runtime
+  state, and pure shared cross-option validation via `pytask_validate_config`.
 - Add a typed configuration schema with plugin registration via `pytask_config_schema`,
   plugin namespaces under `[tool.pytask.plugins.<namespace>]`, canonical
   `[tool.pytask]` configuration, `-O/--override`, `--strict-config` and `--no-config`. Deprecate `[tool.pytask.ini_options]` and flat plugin aliases while

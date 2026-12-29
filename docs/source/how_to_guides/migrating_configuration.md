@@ -70,19 +70,19 @@ New plugins should register typed configuration options through the
 
 ```python
 import click
-from pytask import CliOption, hookimpl
+from pytask import CliOption, ConfigSchema, OptionKey, hookimpl
+
+TIMEOUT: OptionKey[int] = OptionKey("timeout", namespace="example")
 
 
 @hookimpl
-def pytask_config_schema(schema):
-    schema.add_option(
-        "plugins.example.timeout",
+def pytask_config_schema(schema: ConfigSchema) -> None:
+    schema.for_plugin("example").add_option(
+        "timeout",
         type=click.IntRange(1, 300),
         default=30,
         help="Timeout in seconds.",
-        plugin="example",
         aliases=("timeout",),
-        commands=("build",),
         cli=CliOption(("--timeout",), metavar="SECONDS"),
     )
 ```

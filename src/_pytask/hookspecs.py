@@ -18,6 +18,8 @@ if TYPE_CHECKING:
     import click
     from pluggy import PluginManager
 
+    from _pytask.config.runtime import LegacyConfigDict
+    from _pytask.config.schema import ConfigSchema
     from _pytask.models import NodeInfo
     from _pytask.node_protocols import PNode
     from _pytask.node_protocols import PProvisionalNode
@@ -79,18 +81,20 @@ def pytask_configure(pm: PluginManager, raw_config: dict[str, Any]) -> dict[str,
 
 
 @hookspec
-def pytask_config_schema(schema: Any) -> None:
+def pytask_config_schema(schema: ConfigSchema) -> None:
     """Register typed configuration options and namespaces.
 
-    Options may include ``cli=CliOption(...)`` metadata. pytask derives the Click
-    command-line option from this metadata, so a plugin only needs one declaration for
-    configuration files, ``-O`` overrides, programmatic arguments, and the CLI.
+    Use ``schema.for_plugin(namespace)`` to register options with relative keys,
+    default command scope and inferred ownership. Options may include
+    ``cli=CliOption(...)`` metadata; pytask derives the Click option from the same
+    declaration for configuration files, ``-O`` overrides, programmatic arguments and
+    the CLI.
     """
     _ = schema
 
 
 @hookspec
-def pytask_validate_config(config: Any) -> None:
+def pytask_validate_config(config: LegacyConfigDict) -> None:
     """Validate cross-option configuration without side effects.
 
     Implementations are pure: they must not initialize backends, register plugins

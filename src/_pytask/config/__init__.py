@@ -7,6 +7,7 @@ import warnings
 from pathlib import Path
 from typing import TYPE_CHECKING
 from typing import Any
+from typing import cast
 
 from _pytask.config.resolver import _expand_nested_values
 from _pytask.config.runtime import ConfigInvocation
@@ -27,7 +28,6 @@ from _pytask.executors import ExecutorRegistry
 from _pytask.executors import SequentialExecutor
 from _pytask.pluginmanager import hookimpl
 from _pytask.shared import parse_markers
-from _pytask.shared import parse_paths
 from _pytask.shared import to_list
 from _pytask.warnings_utils import PytaskWarning
 from _pytask.warnings_utils import catch_configured_warnings
@@ -164,7 +164,7 @@ def pytask_configure(pm: PluginManager, raw_config: dict[str, Any]) -> dict[str,
 
     _warn_unknown_keys(resolved, config, strict=resolved.strict)
 
-    return config
+    return cast("dict[str, Any]", config)
 
 
 def _warn_unknown_keys(
@@ -200,8 +200,6 @@ def pytask_parse_config(config: dict[str, Any]) -> None:
     gitignore_path = config["root"].joinpath(".pytask", ".gitignore")
     if not gitignore_path.exists():
         gitignore_path.write_text("# Automatically added by pytask.\n*\n")
-
-    config["paths"] = parse_paths(config["paths"])
 
     config["markers"] = {
         "try_first": "Try to execute a task a early as possible.",
