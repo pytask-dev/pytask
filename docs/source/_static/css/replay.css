@@ -7,6 +7,7 @@
     padding: 1.7em 1.2em 1.1em;
     container-type: inline-size;
 }
+.md-typeset .pytask-replay::before,
 .md-typeset .pytask-replay pre {
     margin: 0;
     overflow-x: auto;
@@ -20,6 +21,24 @@
     color: inherit;
     background: transparent;
 }
+/* Paint the prompt before JavaScript initializes the viewport observer. */
+@media (scripting: enabled) and (prefers-reduced-motion: no-preference) {
+    .pytask-replay:is(:not([data-state]), [data-state="waiting"])::before {
+        content: "$ ▌" / "";
+        position: absolute;
+        pointer-events: none;
+    }
+    .pytask-replay:is(:not([data-state]), [data-state="waiting"]) .transcript {
+        clip-path: inset(50%);
+    }
+}
+
+/* Keep the transcript accessible to screen readers while frames play. */
+.pytask-replay[data-state="playing"] .transcript {
+    position: absolute;
+    clip-path: inset(50%);
+}
+
 .pytask-replay pre[hidden] { display: none; }
 .pytask-replay button {
     position: absolute;

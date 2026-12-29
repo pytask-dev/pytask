@@ -1,17 +1,17 @@
 // The last screen doubles as the searchable, no-JavaScript transcript.
 function initReplays() {
-    document.querySelectorAll(".pytask-replay:not([data-ready])").forEach(root => {
-        const transcript = root.querySelector(".transcript");
+    document.querySelectorAll(".pytask-replay:not([data-state])").forEach(root => {
         const template = root.querySelector("template");
         const timeline = JSON.parse(template.dataset.timeline);
         const lines = template.content.children;
-        root.dataset.ready = "true";
+        const autoplay = matchMedia("(prefers-reduced-motion: no-preference)").matches;
+        root.dataset.state = autoplay ? "waiting" : "finished";
         const screen = document.createElement("pre");
         screen.hidden = true;
         screen.setAttribute("aria-hidden", "true");
         const button = document.createElement("button");
         button.type = "button";
-        button.textContent = "Replay";
+        button.textContent = autoplay ? "Play" : "Replay";
         root.append(screen, button);
         let timer = null;
         let index = 0;
@@ -22,7 +22,7 @@ function initReplays() {
             if (index === timeline.length || !root.isConnected) {
                 index = 0;
                 timer = null;
-                transcript.hidden = false;
+                root.dataset.state = "finished";
                 screen.hidden = true;
                 screen.replaceChildren();
                 button.textContent = "Replay";
@@ -36,7 +36,6 @@ function initReplays() {
                 if (length !== undefined) target.textContent = lines[line].textContent.slice(0, length);
                 else target.replaceChildren(...lines[line].cloneNode(true).childNodes);
             }
-            transcript.hidden = true;
             screen.hidden = false;
             deadline += duration;
             timer = setTimeout(step, Math.max(0, deadline - performance.now()));
@@ -44,6 +43,7 @@ function initReplays() {
 
         function play() {
             observer?.disconnect();
+            root.dataset.state = "playing";
             button.textContent = "Pause";
             deadline = performance.now() + remaining;
             if (index) timer = setTimeout(step, remaining);
@@ -62,7 +62,7 @@ function initReplays() {
             }
         });
         let observer;
-        if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
+        if (autoplay) {
             observer = new IntersectionObserver(entries => {
                 if (!index && entries.some(entry => entry.isIntersecting)) play();
             });
