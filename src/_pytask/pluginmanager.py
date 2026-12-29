@@ -82,20 +82,40 @@ def get_plugin_manager() -> PluginManager:
 
 @lru_cache(maxsize=1)
 def _worker_plugin_template() -> tuple[tuple[str, object], ...]:
-    """Discover plugins once; sessions clone them into fresh local managers."""
+    """Discover worker plugins once; omit builtins without worker hook impls.
+
+    Third-party plugin objects discovered through entry points are kept so the
+    worker manager exposes them. Plugin modules and objects remain process-global
+    and are shared by sessions in the same process.
+
+    """
     pm = get_plugin_manager()
+    active = set()
+    for hook_name in (
+        "pytask_worker_setup",
+        "pytask_worker_teardown",
+        "pytask_worker_task_setup",
+        "pytask_worker_task_teardown",
+    ):
+        caller = getattr(pm.hook, hook_name, None)
+        if caller is not None:
+            active.update(impl.plugin_name for impl in caller.get_hookimpls())
     return tuple(
-        (name, plugin) for name, plugin in pm.list_name_plugin() if plugin is not None
+        (name, plugin)
+        for name, plugin in pm.list_name_plugin()
+        if plugin is not None and (name in active or not name.startswith("_pytask."))
     )
 
 
 def get_worker_plugin_manager() -> PluginManager:
     """Create an independent plugin manager for a worker session.
 
-    Discovery and entry-point loading are cached per process. Every call still
-    returns a fresh plugin manager, so hook state and registered plugins cannot leak
-    between worker sessions. Injected plugin managers must provide the pytask hook
-    specifications; this helper is the default when none is supplied.
+    Discovery and entry-point loading are cached per process, and each call returns
+    a fresh manager with its own hook registrations. Plugin modules and plugin
+    objects themselves are process-global and shared between sessions in the same
+    process; per-session data belongs in ``WorkerSession.state`` and
+    ``WorkerSession.resources``. Injected plugin managers must use the ``pytask``
+    project and expose the worker hook specifications.
     """
     pm = PluginManager("pytask")
     pm.add_hookspecs(hookspecs)

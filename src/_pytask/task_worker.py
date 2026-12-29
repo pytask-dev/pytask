@@ -29,6 +29,7 @@ from _pytask.worker_session import format_worker_error
 if TYPE_CHECKING:
     from collections.abc import Callable
     from collections.abc import Generator
+    from collections.abc import Iterable
 
     from pluggy import PluginManager
 
@@ -65,8 +66,10 @@ def _apply_short_lived_teardown(
 ) -> None:
     """Surface short-lived session teardown errors on its task result.
 
-    A successful task keeps its carried products so callers do not lose committed
-    work. An existing setup or task failure is preserved and annotated instead.
+    A teardown failure marks an otherwise successful task failed and clears
+    ``carry_over_products`` so failed results never carry products. An existing
+    setup or task failure is preserved and annotated with teardown errors instead.
+    Shared-memory writes and files saved before teardown may already be committed.
 
     """
     if not errors:
@@ -81,6 +84,7 @@ def _apply_short_lived_teardown(
         result.exc_info = worker._make_exc_info(original)
         return
     combined = combine_worker_errors("Errors during worker teardown", errors)
+    result.carry_over_products = None
     result.exc_info = worker._make_exc_info(combined)
 
 
@@ -101,6 +105,10 @@ class TaskWorker:
             session.run(task_a)
             await session.run_async(task_b)
 
+    ``hook_modules`` lists module names imported and registered in the worker before
+    worker setup hooks run. Configured ``hook_module`` values are propagated here;
+    modules must be importable in the worker process.
+
     """
 
     shared_memory: bool = False
@@ -110,8 +118,20 @@ class TaskWorker:
     filterwarnings: tuple[str, ...] = ()
     disable_warnings: bool = False
     log_level: int | None = None
+    hook_modules: tuple[str, ...] = ()
 
-    def session(self, plugin_manager: PluginManager | None = None) -> WorkerSession:
+    def __setstate__(self, state: dict[str, Any]) -> None:
+        """Restore workers pickled before ``hook_modules`` existed."""
+        state = {"hook_modules": (), **state}
+        for name, value in state.items():
+            object.__setattr__(self, name, value)
+
+    def session(
+        self,
+        plugin_manager: PluginManager | None = None,
+        *,
+        hook_modules: Iterable[str] | None = None,
+    ) -> WorkerSession:
         """Create an independent worker-local lifecycle session.
 
         Parameters
@@ -120,9 +140,12 @@ class TaskWorker:
             Optional plugin manager for worker hooks. By default a fresh manager is
             built locally from installed pytask entry points and pytask's hook
             specifications. The manager is not serialized with the worker.
+        hook_modules
+            Additional module names to import and register for this session before
+            worker setup hooks run.
 
         """
-        return WorkerSession(self, plugin_manager)
+        return WorkerSession(self, plugin_manager, hook_modules=hook_modules)
 
     @contextmanager
     def _warnings(self, task: PTask, result: TaskResult) -> Generator[None, None, None]:
@@ -231,6 +254,7 @@ class TaskWorker:
             result.exc_info = self._make_exc_info(error)
         except BaseException as error:  # noqa: BLE001
             uncaught = error
+            result.exc_info = self._make_exc_info(error)
         self._finish_task_teardown(
             session,
             task,
@@ -256,6 +280,7 @@ class TaskWorker:
             result.exc_info = self._make_exc_info(error)
         except BaseException as error:  # noqa: BLE001
             uncaught = error
+            result.exc_info = self._make_exc_info(error)
         self._finish_task_teardown(
             session,
             task,
@@ -270,6 +295,7 @@ class TaskWorker:
         *,
         capture_manager: CaptureManager | None = None,
         plugin_manager: PluginManager | None = None,
+        hook_modules: Iterable[str] | None = None,
     ) -> TaskResult:
         """Load, invoke and save on the calling thread using a short-lived session.
 
@@ -279,7 +305,7 @@ class TaskWorker:
 
         """
         __tracebackhide__ = True
-        session = self.session(plugin_manager)
+        session = self.session(plugin_manager, hook_modules=hook_modules)
         with (
             self._execution_context(capture_manager) as result,
             self._warnings(task, result),
@@ -305,6 +331,7 @@ class TaskWorker:
         task: PTask,
         *,
         plugin_manager: PluginManager | None = None,
+        hook_modules: Iterable[str] | None = None,
     ) -> TaskResult:
         """Run on an existing event loop using a short-lived session.
 
@@ -313,7 +340,7 @@ class TaskWorker:
 
         """
         __tracebackhide__ = True
-        session = self.session(plugin_manager)
+        session = self.session(plugin_manager, hook_modules=hook_modules)
         with self._execution_context() as result, self._warnings(task, result):
             try:
                 session.start()

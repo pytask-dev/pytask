@@ -6,6 +6,7 @@ import inspect
 from concurrent.futures import Future
 from dataclasses import dataclass
 from functools import partial
+from pathlib import Path
 from typing import TYPE_CHECKING
 from typing import Any
 from typing import Protocol
@@ -14,6 +15,7 @@ from _pytask.config_utils import is_experimental_execution
 from _pytask.debugging import debug_result
 from _pytask.debugging import trace_task
 from _pytask.mark_utils import get_marks
+from _pytask.path import import_path
 from _pytask.resource_requests import normalize
 from _pytask.resource_requests import resolve_resources
 from _pytask.task_worker import TaskWorker
@@ -95,6 +97,30 @@ class Executor(Protocol):
         """Drain this route's unfinished futures and release owned resources."""
 
 
+def _resolve_hook_modules(config: dict[str, Any]) -> tuple[str, ...]:
+    """Resolve configured hook modules or paths to importable module names."""
+    value = config.get("hook_module", ())
+    if value is None:
+        value = ()
+    elif isinstance(value, str) or not isinstance(value, (list, tuple)):
+        value = (value,)
+    modules = []
+    root = Path(config.get("root", Path.cwd()))
+    config_path = config.get("config")
+    for item in value:
+        if not isinstance(item, str):
+            continue
+        if item.endswith(".py"):
+            path = Path(item)
+            if not path.is_absolute():
+                base = Path(config_path).parent if config_path is not None else root
+                path = base / path
+            modules.append(import_path(path.resolve(), root).__name__)
+        else:
+            modules.append(item)
+    return tuple(dict.fromkeys(modules))
+
+
 def _make_worker(
     config: dict[str, Any], *, shared: bool, exclusive: bool
 ) -> TaskWorker:
@@ -107,6 +133,7 @@ def _make_worker(
         show_locals=config["show_locals"],
         filterwarnings=tuple(config["filterwarnings"]),
         disable_warnings=config["disable_warnings"],
+        hook_modules=_resolve_hook_modules(config),
     )
 
 
