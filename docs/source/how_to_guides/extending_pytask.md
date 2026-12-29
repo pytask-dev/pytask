@@ -125,22 +125,22 @@ Existing executor integrations that only call `worker.run(task)` or
 `worker.run_async(task)` keep their behavior: both run a fresh short-lived session for
 each call. A persistent backend can instead keep one session open with
 `with worker.session() as session:` (or `start()` and `close()`) and run multiple sync
-and async tasks on it. Calls on one session are serialized: an async caller waits for
-an active sync task without blocking its event loop, cancelling a waiter never leaks
-the session lock, and `close()` prevents new work and waits for an active task before
+and async tasks on it. Calls on one session are serialized: an async caller waits for an
+active sync task without blocking its event loop, cancelling a waiter never leaks the
+session lock, and `close()` prevents new work and waits for an active task before
 running teardown once. Independent concurrent workers should still use independent
-sessions. Setup failure from any exception is cached and prevents tasks from running. A worker
-teardown failure makes a persistent `close()` raise or aggregate errors. A short-lived
-run records teardown failure on the task result with `exc_info`, marks the task failed,
-and clears `carry_over_products`; shared-memory nodes or files written before teardown
-may already be committed, but the coordinator does not apply carried products for a
-failed result. Existing task or setup failures are preserved and annotated with teardown
-errors as notes. Hooks are synchronous and cannot be async. Task hooks, and session
-hooks in a short-lived run, run with the same stdout, stderr, warnings and logging
-capture as the task. Pass `plugin_manager=...` to `worker.session()` (or to
-`worker.run()`/`worker.run_async()`) to inject a worker-local plugin manager in tests;
-the injected manager must use the `pytask` pluggy project and missing worker hook
-specifications are added when possible.
+sessions. Setup failure from any exception is cached and prevents tasks from running. A
+worker teardown failure makes a persistent `close()` raise or aggregate errors. A
+short-lived run records teardown failure on the task result with `exc_info`, marks the
+task failed, and clears `carry_over_products`; shared-memory nodes or files written
+before teardown may already be committed, but the coordinator does not apply carried
+products for a failed result. Existing task or setup failures are preserved and
+annotated with teardown errors as notes. Hooks are synchronous and cannot be async. Task
+hooks, and session hooks in a short-lived run, run with the same stdout, stderr,
+warnings and logging capture as the task. Pass `plugin_manager=...` to
+`worker.session()` (or to `worker.run()`/`worker.run_async()`) to inject a worker-local
+plugin manager in tests; the injected manager must use the `pytask` pluggy project and
+missing worker hook specifications are added when possible.
 
 ## Packaging a plugin
 
