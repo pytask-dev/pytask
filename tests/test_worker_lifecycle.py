@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
 import pickle
 import sys
@@ -1298,6 +1299,104 @@ def test_cancelled_async_waiter_does_not_leak_session_lock():
     finally:
         session.close()
     assert plugin_events == ["setup"]
+
+
+def test_cancelled_async_waiters_do_not_block_active_task_offload():
+    started = Event()
+    release = Event()
+
+    async def blocker():
+        started.set()
+        await asyncio.to_thread(release.wait, 10)
+        return 1
+
+    async def quick():
+        return 2
+
+    session = TaskWorker(shared_memory=True).session(_make_pm())
+    session.start()
+
+    async def scenario():
+        first = asyncio.create_task(
+            session.run_async(
+                TaskWithoutPath(
+                    name="first",
+                    function=blocker,
+                    produces={"return": PythonNode()},
+                )
+            )
+        )
+        assert await asyncio.to_thread(started.wait, 5)
+        waiters = [
+            asyncio.create_task(
+                session.run_async(TaskWithoutPath(name=f"wait-{index}", function=quick))
+            )
+            for index in range(96)
+        ]
+        await asyncio.sleep(0.05)
+        for waiter in waiters:
+            waiter.cancel()
+        await asyncio.gather(*waiters, return_exceptions=True)
+        release.set()
+        first_result = await asyncio.wait_for(first, timeout=10)
+        assert first_result.exc_info is None
+        third = await asyncio.wait_for(
+            session.run_async(
+                TaskWithoutPath(
+                    name="third",
+                    function=quick,
+                    produces={"return": PythonNode()},
+                )
+            ),
+            timeout=10,
+        )
+        assert third.exc_info is None
+
+    try:
+        asyncio.run(scenario())
+    finally:
+        session.close()
+
+
+def test_cancelled_async_waiter_does_not_leak_after_loop_close():
+    started = Event()
+    release = Event()
+
+    def blocker():
+        started.set()
+        assert release.wait(timeout=10)
+        return 1
+
+    def quick():
+        return 2
+
+    session = TaskWorker().session(_make_pm())
+    session.start()
+    pool = ThreadPoolExecutor(1)
+    try:
+        sync_future = pool.submit(
+            session.run, TaskWithoutPath(name="sync", function=blocker)
+        )
+        assert started.wait(timeout=5)
+        loop = asyncio.new_event_loop()
+        waiter = loop.create_task(
+            session.run_async(TaskWithoutPath(name="waiter", function=quick))
+        )
+        loop.run_until_complete(asyncio.sleep(0.05))
+        waiter.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            loop.run_until_complete(waiter)
+        loop.close()
+        release.set()
+        assert sync_future.result(timeout=10).exc_info is None
+        follow_up = pool.submit(
+            session.run, TaskWithoutPath(name="follow-up", function=quick)
+        )
+        assert follow_up.result(timeout=10).exc_info is None
+    finally:
+        release.set()
+        pool.shutdown(wait=True)
+        session.close()
 
 
 def test_close_waits_for_active_task_and_rejects_new_work():

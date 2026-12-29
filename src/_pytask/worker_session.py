@@ -430,21 +430,14 @@ class WorkerResources:
 
 async def _acquire_async(lock: threading.Lock) -> None:
     """Acquire a thread lock without blocking the event loop or leaking on cancel."""
-    loop = asyncio.get_running_loop()
-    future = loop.run_in_executor(None, lock.acquire)
-    try:
-        await asyncio.shield(future)
-    except BaseException:
-
-        def _release_late(done: asyncio.Future[bool]) -> None:
-            try:
-                if not done.cancelled() and done.result():
-                    lock.release()
-            except BaseException:  # noqa: BLE001
-                return
-
-        future.add_done_callback(_release_late)
-        raise
+    # Poll a non-blocking acquire instead of parking executor threads on
+    # ``lock.acquire``. Cancelled waiters never own the lock, loop shutdown cannot
+    # strand a late acquisition, and many waiters cannot exhaust the shared default
+    # executor needed by the active worker task.
+    delay = 0.001
+    while not lock.acquire(blocking=False):
+        await asyncio.sleep(delay)
+        delay = min(delay * 2, 0.02)
 
 
 class WorkerSession:
