@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import asyncio
 import importlib
+import threading
 from collections.abc import Callable
 from collections.abc import Generator
 from functools import partial
@@ -426,6 +428,25 @@ class WorkerResources:
             raise combine_worker_errors(msg, errors)
 
 
+async def _acquire_async(lock: threading.Lock) -> None:
+    """Acquire a thread lock without blocking the event loop or leaking on cancel."""
+    loop = asyncio.get_running_loop()
+    future = loop.run_in_executor(None, lock.acquire)
+    try:
+        await asyncio.shield(future)
+    except BaseException:
+
+        def _release_late(done: asyncio.Future[bool]) -> None:
+            try:
+                if not done.cancelled() and done.result():
+                    lock.release()
+            except BaseException:  # noqa: BLE001
+                return
+
+        future.add_done_callback(_release_late)
+        raise
+
+
 class WorkerSession:
     """A worker-local lifecycle session for :class:`~pytask.TaskWorker`.
 
@@ -441,10 +462,13 @@ class WorkerSession:
             first = session.run(task_a)
             second = await session.run_async(task_b)
 
-    A persistent session is owned by one worker thread or event loop. Do not call
-    ``run()``, ``run_async()``, ``start()``, or ``close()`` concurrently on the same
-    session; create independent sessions for concurrent workers. Its ``state`` and
-    ``resources`` are shared sequentially across its hooks and tasks.
+    Calls to ``start()``, ``run()``, ``run_async()`` and ``close()`` on one session
+    are serialized. A sync task running in another thread does not block the event
+    loop when an async caller waits for the session. ``state`` and ``resources`` are
+    shared sequentially across its hooks and tasks; independent concurrent workers
+    should still use independent sessions. A close request prevents new work from
+    starting and waits for an active task before running teardown exactly once.
+    Cancelling an async waiter before it acquires the session never leaks the lock.
 
     ``start()`` and ``close()`` are idempotent. Setup runs once; a failed setup from
     any exception (including custom ``BaseException`` subclasses) is cached and raised
@@ -500,6 +524,9 @@ class WorkerSession:
         self.hook_modules = tuple(dict.fromkeys((*worker_modules, *extra_modules)))
         self.state: dict[str, Any] = _WorkerState()
         self.resources = WorkerResources()
+        self._gate = threading.Lock()
+        self._state_lock = threading.Lock()
+        self._close_requested = False
         self._started = False
         self._closed = False
         self._setup_error: BaseException | None = None
@@ -522,9 +549,16 @@ class WorkerSession:
         return self._started
 
     @property
+    def closing(self) -> bool:
+        """Whether close has been requested or completed."""
+        with self._state_lock:
+            return self._close_requested or self._closed
+
+    @property
     def closed(self) -> bool:
-        """Whether the session has been closed."""
-        return self._closed
+        """Whether teardown has completed or is in progress."""
+        with self._state_lock:
+            return self._closed
 
     @property
     def setup_error(self) -> BaseException | None:
@@ -551,7 +585,13 @@ class WorkerSession:
 
         """
         __tracebackhide__ = True
-        if self._closed:
+        with self._gate:
+            self._start_locked()
+        return self
+
+    def _start_locked(self) -> Self:
+        __tracebackhide__ = True
+        if self.closing:
             msg = "Cannot start a closed WorkerSession."
             raise RuntimeError(msg)
         if self._started:
@@ -586,7 +626,8 @@ class WorkerSession:
         """Run worker teardown hooks and resource cleanup once.
 
         Raises a single failure directly and aggregates multiple failures in a
-        :class:`BaseExceptionGroup`. Repeated calls are no-ops.
+        :class:`BaseExceptionGroup`. Repeated calls are no-ops. A concurrent close
+        waits for the first close to finish and does not repeat teardown.
 
         """
         errors = self._close()
@@ -596,9 +637,20 @@ class WorkerSession:
 
     def _close(self) -> list[BaseException]:
         """Close once and return every teardown or cleanup failure."""
-        if self._closed:
-            return []
-        self._closed = True
+        with self._state_lock:
+            if self._closed:
+                return []
+            self._close_requested = True
+        with self._gate:
+            return self._close_locked()
+
+    def _close_locked(self) -> list[BaseException]:
+        """Run teardown under the operation lock at most once."""
+        with self._state_lock:
+            if self._closed:
+                return []
+            self._close_requested = True
+            self._closed = True
         errors: list[BaseException] = []
         if self._started:
             try:
@@ -619,16 +671,17 @@ class WorkerSession:
 
     def __enter__(self) -> Self:
         __tracebackhide__ = True
-        try:
-            self.start()
-        except BaseException as error:
-            for close_error in self._close():
-                add_worker_error_note(
-                    error,
-                    "Additional worker teardown error: "
-                    f"{format_worker_error(close_error)}",
-                )
-            raise
+        with self._gate:
+            try:
+                self._start_locked()
+            except BaseException as error:
+                for close_error in self._close_locked():
+                    add_worker_error_note(
+                        error,
+                        "Additional worker teardown error: "
+                        f"{format_worker_error(close_error)}",
+                    )
+                raise
         return self
 
     def __exit__(
@@ -651,15 +704,15 @@ class WorkerSession:
         return False
 
     def _ensure_usable(self) -> None:
-        if self._closed:
+        if self.closing:
             msg = "Cannot use a closed WorkerSession."
             raise RuntimeError(msg)
 
-    def _ensure_started(self) -> bool:
-        """Start if needed and return whether setup succeeded."""
+    def _ensure_started_locked(self) -> bool:
+        """Start if needed under the operation lock; return setup success."""
         if not self._started:
             try:
-                self.start()
+                self._start_locked()
             except BaseException as error:
                 if self._setup_error is not error:
                     raise
@@ -696,24 +749,31 @@ class WorkerSession:
         """Run one task on the calling thread inside this session."""
         __tracebackhide__ = True
         self._ensure_usable()
-        if not self._ensure_started():
-            return self._setup_failure_result()
-        with (
-            self.worker._execution_context(capture_manager) as result,
-            self.worker._warnings(task, result),
-        ):
-            self.worker._execute_task_sync(self, task, result)
-        return result
+        with self._gate:
+            self._ensure_usable()
+            if not self._ensure_started_locked():
+                return self._setup_failure_result()
+            with (
+                self.worker._execution_context(capture_manager) as result,
+                self.worker._warnings(task, result),
+            ):
+                self.worker._execute_task_sync(self, task, result)
+            return result
 
     async def run_async(self, task: PTask) -> TaskResult:
         """Run one task on the current event loop inside this session."""
         __tracebackhide__ = True
         self._ensure_usable()
-        if not self._ensure_started():
-            return self._setup_failure_result()
-        with (
-            self.worker._execution_context() as result,
-            self.worker._warnings(task, result),
-        ):
-            await self.worker._execute_task_async(self, task, result)
-        return result
+        await _acquire_async(self._gate)
+        try:
+            self._ensure_usable()
+            if not self._ensure_started_locked():
+                return self._setup_failure_result()
+            with (
+                self.worker._execution_context() as result,
+                self.worker._warnings(task, result),
+            ):
+                await self.worker._execute_task_async(self, task, result)
+            return result
+        finally:
+            self._gate.release()

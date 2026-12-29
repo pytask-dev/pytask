@@ -125,9 +125,11 @@ Existing executor integrations that only call `worker.run(task)` or
 `worker.run_async(task)` keep their behavior: both run a fresh short-lived session for
 each call. A persistent backend can instead keep one session open with
 `with worker.session() as session:` (or `start()` and `close()`) and run multiple sync
-and async tasks on it. A persistent session is owned by one worker thread or event loop
-and must not be used concurrently; create independent sessions for concurrent workers.
-Setup failure from any exception is cached and prevents tasks from running. A worker
+and async tasks on it. Calls on one session are serialized: an async caller waits for
+an active sync task without blocking its event loop, cancelling a waiter never leaks
+the session lock, and `close()` prevents new work and waits for an active task before
+running teardown once. Independent concurrent workers should still use independent
+sessions. Setup failure from any exception is cached and prevents tasks from running. A worker
 teardown failure makes a persistent `close()` raise or aggregate errors. A short-lived
 run records teardown failure on the task result with `exc_info`, marks the task failed,
 and clears `carry_over_products`; shared-memory nodes or files written before teardown

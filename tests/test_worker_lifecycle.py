@@ -5,6 +5,7 @@ import asyncio
 import logging
 import pickle
 import sys
+import time
 import warnings
 from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
@@ -1164,6 +1165,250 @@ def test_concurrent_sessions_keep_state_and_resources_isolated():
     teardowns = sorted(token for kind, token in records if kind == "teardown")
     assert cleanups == [1, 2]
     assert teardowns == [1, 2]
+
+
+def test_same_persistent_session_serializes_sync_and_async_calls():
+    sync_started = Event()
+    release_sync = Event()
+    events = []
+
+    def blocking_task():
+        events.append("sync-start")
+        assert sync_started.set() is None
+        assert release_sync.wait(timeout=10)
+        events.append("sync-end")
+        return "sync"
+
+    async def async_task():
+        events.append(("async",))
+        return "async"
+
+    class Plugin:
+        @hookimpl
+        def pytask_worker_setup(self, session):
+            session.state["busy"] = False
+
+        @hookimpl
+        def pytask_worker_task_setup(self, session, task):
+            assert not session.state["busy"], f"overlap with {task.name}"
+            session.state["busy"] = True
+            events.append(("task-setup", task.name))
+
+        @hookimpl
+        def pytask_worker_task_teardown(self, session, task, result):
+            del task, result
+            session.state["busy"] = False
+            events.append(("task-teardown",))
+
+    session = TaskWorker().session(_make_pm(Plugin()))
+    session.start()
+    try:
+        with ThreadPoolExecutor(1) as pool:
+            sync_future = pool.submit(
+                session.run,
+                TaskWithoutPath(name="sync", function=blocking_task),
+            )
+            assert sync_started.wait(timeout=5)
+            loop_can_run = Event()
+
+            async def await_sync():
+                loop_can_run.set()
+                pending = asyncio.create_task(
+                    session.run_async(
+                        TaskWithoutPath(name="async", function=async_task)
+                    )
+                )
+                await asyncio.sleep(0.05)
+                assert not pending.done()
+                release_sync.set()
+                return await asyncio.wait_for(pending, timeout=10)
+
+            result = asyncio.run(await_sync())
+            assert result.exc_info is None
+            assert loop_can_run.is_set()
+            assert sync_future.result(timeout=10).exc_info is None
+    finally:
+        session.close()
+
+    assert events == [
+        ("task-setup", "sync"),
+        "sync-start",
+        "sync-end",
+        ("task-teardown",),
+        ("task-setup", "async"),
+        ("async",),
+        ("task-teardown",),
+    ]
+
+
+def test_cancelled_async_waiter_does_not_leak_session_lock():
+    started = Event()
+    release = Event()
+    plugin_events = []
+
+    async def blocker():
+        assert started.set() is None
+        await asyncio.to_thread(release.wait, 10)
+        return 1
+
+    async def quick():
+        return 2
+
+    class Plugin:
+        @hookimpl
+        def pytask_worker_setup(self, session):
+            session.state["busy"] = False
+            plugin_events.append("setup")
+
+        @hookimpl
+        def pytask_worker_task_setup(self, session, task):
+            assert not session.state["busy"]
+            session.state["busy"] = True
+
+        @hookimpl
+        def pytask_worker_task_teardown(self, session, task, result):
+            del task, result
+            session.state["busy"] = False
+
+    session = TaskWorker().session(_make_pm(Plugin()))
+    session.start()
+
+    async def scenario():
+        first = asyncio.create_task(
+            session.run_async(TaskWithoutPath(name="first", function=blocker))
+        )
+        assert await asyncio.to_thread(started.wait, 5)
+        second = asyncio.create_task(
+            session.run_async(TaskWithoutPath(name="second", function=quick))
+        )
+        await asyncio.sleep(0.1)
+        second.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await second
+        release.set()
+        assert (await asyncio.wait_for(first, timeout=10)).exc_info is None
+        third = await asyncio.wait_for(
+            session.run_async(TaskWithoutPath(name="third", function=quick)),
+            timeout=10,
+        )
+        assert third.exc_info is None
+
+    try:
+        asyncio.run(scenario())
+    finally:
+        session.close()
+    assert plugin_events == ["setup"]
+
+
+def test_close_waits_for_active_task_and_rejects_new_work():
+    started = Event()
+    release = Event()
+    finished = Event()
+    events = []
+
+    def blocking_task():
+        events.append("task-start")
+        started.set()
+        assert release.wait(timeout=10)
+        events.append("task-end")
+
+    class Plugin:
+        @hookimpl
+        def pytask_worker_setup(self, session):
+            events.append("setup")
+            session.resources.callback(events.append, "cleanup")
+
+        @hookimpl
+        def pytask_worker_teardown(self, session):
+            events.append("teardown")
+
+    session = TaskWorker().session(_make_pm(Plugin()))
+    session.start()
+
+    def close_session():
+        session.close()
+        finished.set()
+
+    with ThreadPoolExecutor(2) as pool:
+        running = pool.submit(
+            session.run,
+            TaskWithoutPath(name="blocking", function=blocking_task),
+        )
+        assert started.wait(timeout=5)
+        closing = pool.submit(close_session)
+        deadline_events = []
+        for _ in range(50):
+            if finished.is_set():
+                break
+            try:
+                session.run(TaskWithoutPath(name="late", function=lambda: None))
+            except RuntimeError as error:
+                deadline_events.append(str(error))
+                break
+            time.sleep(0.02)
+        assert not finished.is_set()
+        assert deadline_events
+        assert "closed" in deadline_events[0]
+        release.set()
+        assert running.result(timeout=10).exc_info is None
+        closing.result(timeout=10)
+    assert finished.is_set()
+    assert events.index("setup") < events.index("task-start")
+    assert events.index("task-start") < events.index("task-end")
+    assert events.index("task-end") < events.index("teardown")
+    assert events[-1] == "cleanup"
+    assert events.count("teardown") == 1
+    assert events.count("cleanup") == 1
+
+
+def test_concurrent_start_and_close_run_lifecycle_once():
+    setup_entered = Event()
+    release_setup = Event()
+    teardown_entered = Event()
+    release_teardown = Event()
+    counts = {"setup": 0, "teardown": 0, "cleanup": 0}
+    lock = Lock()
+
+    class Plugin:
+        @hookimpl
+        def pytask_worker_setup(self, session):
+            with lock:
+                counts["setup"] += 1
+            setup_entered.set()
+            assert release_setup.wait(timeout=10)
+            session.resources.callback(_cleanup)
+
+        @hookimpl
+        def pytask_worker_teardown(self, session):
+            del session
+            with lock:
+                counts["teardown"] += 1
+            teardown_entered.set()
+            assert release_teardown.wait(timeout=10)
+
+    def _cleanup():
+        with lock:
+            counts["cleanup"] += 1
+
+    session = TaskWorker().session(_make_pm(Plugin()))
+    with ThreadPoolExecutor(2) as pool:
+        first = pool.submit(session.start)
+        assert setup_entered.wait(timeout=5)
+        second = pool.submit(session.start)
+        release_setup.set()
+        first.result(timeout=10)
+        second.result(timeout=10)
+        assert counts == {"setup": 1, "teardown": 0, "cleanup": 0}
+
+        close_one = pool.submit(session.close)
+        assert teardown_entered.wait(timeout=5)
+        close_two = pool.submit(session.close)
+        release_teardown.set()
+        close_one.result(timeout=10)
+        close_two.result(timeout=10)
+    assert counts == {"setup": 1, "teardown": 1, "cleanup": 1}
+    assert session.closed
+    assert session.closing
 
 
 def test_worker_plugin_manager_is_local_and_caches_discovery(monkeypatch):

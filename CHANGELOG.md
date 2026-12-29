@@ -16,8 +16,10 @@ releases are available on [PyPI](https://pypi.org/project/pytask) and
   lifecycles. Existing task workers remain pickle-safe and backward compatible. Task
   and worker failures preserve original exceptions, structured tracebacks and notes;
   failed results never carry `carry_over_products` (shared-memory side effects may
-  already be committed). A persistent session is single-threaded; cached plugin
-  modules/objects are process-global across sessions in one process.
+  already be committed). Calls on one persistent session are serialized across sync
+  and async callers; cancelled async waiters release their pending lock, and closing
+  rejects new work and waits for an active task before running teardown once. Cached
+  plugin modules/objects are process-global across sessions in one process.
 
 - [#1090](https://github.com/pytask-dev/pytask/pull/1090) and
   [#1091](https://github.com/pytask-dev/pytask/pull/1091) make `pytask --explain`
