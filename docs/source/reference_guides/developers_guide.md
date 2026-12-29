@@ -27,7 +27,9 @@ The following list covers all steps of a release cycle.
 
 - Regenerate the terminal recordings and README GIF if terminal output changes with
     `just terminal-recordings`. The command requires Linux or macOS with a
-    pseudo-terminal.
+    pseudo-terminal. The parallel example requires a version of pytask-parallel that
+    contributes the worker count to the session header. To use a local checkout, run
+    `just terminal-recordings ../pytask-parallel`.
 
 - Go to the main branch and set a new tag with `git tag vx.x.x -m "vx.x.x"`. Then, push
     the tag to the repository.

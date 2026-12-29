@@ -509,7 +509,11 @@ if __name__ == "__main__":
         ["pytask", "pytask"],
         ["2 succeeded", "2 unchanged"],
     )
-    record("parallel", ["pytask -n 2"], ["2 running", "3 succeeded"])
+    record(
+        "parallel",
+        ["pytask -n 2"],
+        ["my_project · 2 workers · 3 tasks", "2 running", "3 succeeded"],
+    )
     record(
         "capture",
         ["pytask"],
