@@ -107,8 +107,8 @@ for
 
 # Changes
 
-Consult the [release notes](https://pytask-dev.readthedocs.io/en/stable/changes.html) to
-find out about what is new.
+Consult the [release notes](https://pytask-dev.readthedocs.io/en/stable/changelog.html)
+to find out about what is new.
 
 # License
 

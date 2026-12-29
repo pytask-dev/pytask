@@ -22,8 +22,8 @@ The following list covers all steps of a release cycle.
 - Every change is pushed to the repository's main branch and will make it into the next
     release.
 
-- Once all additions to a release are merged, prepare `docs/source/changes.md` listing
-    all changes that made it into the release.
+- Once all additions to a release are merged, prepare `CHANGELOG.md` listing all changes
+    that made it into the release.
 
 - Update the version numbers in the animations if you create a new major or minor
     release.
