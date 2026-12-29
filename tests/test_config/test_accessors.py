@@ -92,3 +92,11 @@ def test_config_accessors_and_plugin_state(tmp_path, monkeypatch):
     config["level"] = 7
     assert config["plugins.demo.level"] == 7
     assert config.get_value("plugins.demo.level") == 7
+
+
+def test_legacy_alias_available_for_defaults(tmp_path, monkeypatch):
+    _register_plugin_for_build(monkeypatch, DemoPlugin())
+    session = build(paths=tmp_path)
+    assert session.exit_code == ExitCode.OK
+    assert session.config["plugins.demo.level"] == 1
+    assert session.config["level"] == 1

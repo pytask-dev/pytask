@@ -79,10 +79,16 @@ class ResolvedConfig:
             "lockfile_path",
             "hook_module",
         }
+        schema = self.schema
         for key, config_value in self.values.items():
             if key in omit_defaults and config_value.origin.layer == "default":
                 continue
             result[key] = config_value.value
+            if schema is not None:
+                spec = schema.get(key)
+                if spec is not None:
+                    for alias in spec.aliases:
+                        result[alias] = config_value.value
         for key, entry in self.unknown.items():
             result[key] = entry.value
         return result
