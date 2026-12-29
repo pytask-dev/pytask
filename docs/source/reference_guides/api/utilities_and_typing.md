@@ -21,3 +21,14 @@
 
 ::: pytask.Product
 ::: pytask.is_task_function
+
+## Typed Stash
+
+::: pytask.Stash
+    options:
+      show_root_heading: true
+      show_signature: true
+::: pytask.StashKey
+    options:
+      show_root_heading: true
+      show_signature: true

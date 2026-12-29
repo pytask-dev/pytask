@@ -7,6 +7,10 @@ releases are available on [PyPI](https://pypi.org/project/pytask) and
 
 ## 0.8.0 - Unreleased
 
+- Add a typed process-local `Stash` and `StashKey[T]` API for plugin-owned runtime
+  state. Stash entries are isolated from configuration and are not serialized to worker
+  processes.
+
 - [#1090](https://github.com/pytask-dev/pytask/pull/1090) and
   [#1091](https://github.com/pytask-dev/pytask/pull/1091) make `pytask --explain`
   trace affected tasks back through all their upstream producers that would run.

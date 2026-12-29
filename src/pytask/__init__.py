@@ -81,6 +81,8 @@ from _pytask.task_worker import TaskWorker
 from _pytask.task_result import apply_task_products
 from _pytask.task_result import collect_task_products
 from _pytask.session import Session
+from _pytask.stash import Stash
+from _pytask.stash import StashKey
 from _pytask.task_utils import task
 from _pytask.traceback import Traceback
 from _pytask.typing import Product
@@ -145,6 +147,8 @@ __all__ = [
     "Skipped",
     "SkippedAncestorFailed",
     "SkippedUnchanged",
+    "Stash",
+    "StashKey",
     "Task",
     "TaskExecutionStatus",
     "TaskFunction",
