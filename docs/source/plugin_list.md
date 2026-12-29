@@ -19,7 +19,7 @@ This list contains 6 plugins.
 | ------------------------------------------------------------ | ----------------------------------------------- | ------------ | --------- | -------------- |
 | [pytask-julia](https://pypi.org/project/pytask-julia/)       | A Pytask plugin for Julia                       | Oct 07, 2023 | 4 - Beta  | pytask >=0.4.0 |
 | [pytask-latex](https://pypi.org/project/pytask-latex/)       | Compile LaTeX documents with pytask.            | Jun 01, 2025 | 4 - Beta  | pytask>=0.4.0  |
-| [pytask-parallel](https://pypi.org/project/pytask-parallel/) | Parallelize the execution of tasks with pytask. | Aug 23, 2026 | 4 - Beta  | pytask>=0.5.2  |
+| [pytask-parallel](https://pypi.org/project/pytask-parallel/) | Parallelize the execution of tasks with pytask. | Dec 26, 2026 | 4 - Beta  | pytask>=0.7.1  |
 | [pytask-r](https://pypi.org/project/pytask-r/)               | Run R scripts with pytask.                      | Apr 20, 2024 | 4 - Beta  | pytask>=0.4.5  |
 | [pytask-stata](https://pypi.org/project/pytask-stata/)       | Execute do-files with Stata and pytask.         | Sep 19, 2026 | 4 - Beta  | pytask>=0.5.2  |
 | [pytask-vscode](https://pypi.org/project/pytask-vscode/)     | Additional Logging for VS Code integration      | Nov 21, 2023 | 3 - Alpha | pytask >=0.4.2 |
