@@ -17,7 +17,16 @@ from _pytask.collect_utils import parse_dependencies_from_task_function
 from _pytask.collect_utils import parse_products_from_task_function
 from _pytask.compat import check_for_optional_program
 from _pytask.compat import import_optional_dependency
+from _pytask.config.runtime import LegacyConfigDict
+from _pytask.config.runtime import PluginConfigView
+from _pytask.config.runtime import RuntimeState
 from _pytask.config.schema import CliOption
+from _pytask.config.schema import ConfigSchema
+from _pytask.config.schema import ConfigValue
+from _pytask.config.schema import OptionKey
+from _pytask.config.schema import OptionSpec
+from _pytask.config.schema import Origin
+from _pytask.config.schema import PluginSchema
 from _pytask.config.utils import is_experimental_execution
 from _pytask.console import console
 from _pytask.dag_command import build_dag
@@ -106,6 +115,8 @@ __all__ = [
     "CollectionReport",
     "ColoredCommand",
     "ColoredGroup",
+    "ConfigSchema",
+    "ConfigValue",
     "ConfigurationError",
     "DagReport",
     "DataCatalog",
@@ -119,6 +130,7 @@ __all__ = [
     "Exit",
     "ExitCode",
     "ImportPathMismatchError",
+    "LegacyConfigDict",
     "Mark",
     "MarkDecorator",
     "MarkGenerator",
@@ -126,6 +138,9 @@ __all__ = [
     "NodeLoadError",
     "NodeNotCollectedError",
     "NodeNotFoundError",
+    "OptionKey",
+    "OptionSpec",
+    "Origin",
     "PNode",
     "PPathNode",
     "PProvisionalNode",
@@ -134,12 +149,15 @@ __all__ = [
     "PathNode",
     "Persisted",
     "PickleNode",
+    "PluginConfigView",
+    "PluginSchema",
     "Product",
     "PytaskError",
     "PytaskWarning",
     "PythonNode",
     "ResolvingDependenciesError",
     "Resources",
+    "RuntimeState",
     "Session",
     "ShowCapture",
     "Skipped",

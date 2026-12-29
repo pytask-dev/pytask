@@ -11,6 +11,7 @@ from typing import Any
 from _pytask.config.resolver import _expand_nested_values
 from _pytask.config.runtime import ConfigInvocation
 from _pytask.config.runtime import LegacyConfigDict
+from _pytask.config.runtime import create_legacy_config
 from _pytask.config.runtime import get_active_invocation
 from _pytask.config.runtime import prepare_programmatic_invocation
 from _pytask.config.runtime import resolve_invocation
@@ -18,6 +19,7 @@ from _pytask.config.schema import ConfigSchema
 from _pytask.config.schema import is_unset
 from _pytask.config.setup import build_schema
 from _pytask.config.utils import is_experimental_execution
+from _pytask.config.validation import validate_config
 from _pytask.console import console
 from _pytask.exceptions import ConfigurationError
 from _pytask.exclusive import parse_group_limits
@@ -111,9 +113,7 @@ def _overlay_raw_config(
 
 
 @hookimpl
-def pytask_configure(  # noqa: C901, PLR0915
-    pm: PluginManager, raw_config: dict[str, Any]
-) -> dict[str, Any]:
+def pytask_configure(pm: PluginManager, raw_config: dict[str, Any]) -> dict[str, Any]:
     """Configure pytask."""
     schema = build_schema(pm)
     invocation = get_active_invocation()
@@ -125,27 +125,11 @@ def pytask_configure(  # noqa: C901, PLR0915
         )
 
     resolved = resolve_invocation(pm, invocation, schema)
-    config = LegacyConfigDict()
-    flat = resolved.to_flat_dict()
-    for key, value in flat.items():
-        config[key] = value
-    config.attach_resolved(resolved)
-    config["pm"] = pm
-    config["root"] = resolved.root
-    config["config"] = resolved.config_path
-    config["command"] = resolved.command
-    config["paths"] = resolved.value("paths")
-    config._unknown_candidates = set(resolved.unknown)  # type: ignore[attr-defined]
+    config = create_legacy_config(resolved, pm=pm)
+    config._unknown_candidates = set(resolved.unknown)
 
     _overlay_raw_config(config, schema, raw_config, invocation)
     config._touched.clear()  # type: ignore[attr-defined]
-
-    if "database_url" in config:
-        msg = (
-            "Remove database_url from your configuration. Since pytask 0.8, "
-            "task state is stored in pytask.lock."
-        )
-        raise ValueError(msg)
 
     with catch_configured_warnings(config, record=False):
         for message in [*resolved.warnings, *resolved.deprecated]:
@@ -156,12 +140,8 @@ def pytask_configure(  # noqa: C901, PLR0915
         msg = "'markers' must be a mapping or a sequence of marker definitions."
         raise TypeError(msg)
 
-    experimental = config.get("experimental", {})
-    if not isinstance(experimental, dict) or not isinstance(
-        experimental.get("execution-engine", False), bool
-    ):
-        msg = "experimental.execution-engine must be a boolean."
-        raise TypeError(msg)
+    validate_config(config, pm=pm)
+
     if is_experimental_execution(config):
         config["markers"]["exclusive_group"] = (
             "Run only members of this group together on the same executor."
@@ -169,21 +149,6 @@ def pytask_configure(  # noqa: C901, PLR0915
         config["_named_executors"] = config.pop("executors", {})
         config["executors"] = ExecutorRegistry()
         config["executors"].register("sequential", SequentialExecutor)
-    else:
-        if "exclusive_groups" in config:
-            msg = "exclusive_groups requires experimental.execution-engine = true."
-            raise ValueError(msg)
-        if any(
-            key in config
-            for key in (
-                "executors",
-                "default_executor",
-                "default_async_executor",
-                "executor",
-            )
-        ):
-            msg = "Named executors require experimental.execution-engine = true."
-            raise ValueError(msg)
 
     with catch_configured_warnings(config, record=False):
         pm.hook.pytask_parse_config(config=config)

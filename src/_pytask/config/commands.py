@@ -20,12 +20,14 @@ from _pytask.config.migrate import _migrate_document
 from _pytask.config.migrate import _parse_migration_file
 from _pytask.config.migrate import _validate_migrated_text
 from _pytask.config.runtime import ConfigInvocation
+from _pytask.config.runtime import create_legacy_config
 from _pytask.config.runtime import resolve_invocation
 from _pytask.config.schema import ConfigSchema
 from _pytask.config.schema import OptionSpec
 from _pytask.config.schema import read_config_file
 from _pytask.config.setup import build_schema
 from _pytask.config.utils import find_project_root_and_config
+from _pytask.config.validation import validate_config
 from _pytask.exceptions import ConfigurationError
 from _pytask.outcomes import ExitCode
 from _pytask.pluginmanager import hookimpl
@@ -102,14 +104,8 @@ def _drop_consumed_legacy_unknowns(pm: PluginManager, resolved: ResolvedConfig) 
     """Ignore unknown keys that a legacy plugin's parse hook consumes."""
     if not resolved.unknown:
         return
-    from _pytask.config.runtime import LegacyConfigDict  # noqa: PLC0415
 
-    config = LegacyConfigDict(resolved.to_flat_dict())
-    config["pm"] = pm
-    config["root"] = resolved.root
-    config["config"] = resolved.config_path
-    config["command"] = resolved.command
-    config["paths"] = resolved.value("paths")
+    config = create_legacy_config(resolved, pm=pm)
     hook_caller = getattr(pm.hook, "pytask_parse_config", None)
     if hook_caller is None:
         return
@@ -549,6 +545,13 @@ def validate_command(
             "Unknown configuration options in strict mode:\n"
             + "\n".join(unknown_messages)
         )
+        return
+
+    try:
+        config = create_legacy_config(resolved, pm=storage.get())
+        validate_config(config, pm=storage.get())
+    except Exception as exc:  # noqa: BLE001
+        _fail_from_exception(exc)
         return
 
     for message in resolved.warnings:

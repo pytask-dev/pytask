@@ -3,16 +3,24 @@
 from __future__ import annotations
 
 import contextvars
+from collections.abc import Iterator
+from collections.abc import Mapping
+from collections.abc import MutableMapping
 from dataclasses import dataclass
 from dataclasses import field
 from pathlib import Path
 from typing import TYPE_CHECKING
 from typing import Any
+from typing import overload
 
+from _pytask.config.resolver import RawEntry
 from _pytask.config.resolver import resolve_config
 from _pytask.config.schema import ConfigSchema
 from _pytask.config.schema import ConfigValue
+from _pytask.config.schema import OptionKey
+from _pytask.config.schema import OptionSpec
 from _pytask.config.schema import Origin
+from _pytask.config.schema import T
 from _pytask.config.schema import read_config_file
 
 if TYPE_CHECKING:
@@ -26,6 +34,8 @@ __all__ = [
     "ConfigInvocation",
     "LegacyConfigDict",
     "PluginConfigView",
+    "RuntimeState",
+    "create_legacy_config",
     "get_active_invocation",
     "prepare_programmatic_invocation",
     "reset_active_invocation",
@@ -73,119 +83,297 @@ def reset_active_invocation(token: Any) -> None:
 
 _MISSING = object()
 
+_OMIT_DEFAULTS = frozenset(
+    {
+        "experimental",
+        "executor",
+        "executors",
+        "default_executor",
+        "default_async_executor",
+        "exclusive_groups",
+        "lockfile_path",
+        "hook_module",
+    }
+)
 
-class LegacyConfigDict(dict):
-    """Dict-compatible configuration with schema-aware accessors and provenance."""
 
-    def __init__(self, *args: Any, **kwargs: Any) -> None:
-        super().__init__(*args, **kwargs)
+@dataclass
+class RuntimeState:
+    """Runtime-only state kept separate from resolved user settings."""
+
+    plugin_states: dict[str, Any] = field(default_factory=dict)
+    extras: dict[str, Any] = field(default_factory=dict)
+
+    def set_plugin_state(self, namespace: str, state: Any) -> None:
+        """Store derived runtime state for a plugin namespace."""
+        self.plugin_states[namespace] = state
+
+    def get_plugin_state(self, namespace: str, default: Any = _MISSING) -> Any:
+        """Return plugin runtime state or a default."""
+        if namespace in self.plugin_states:
+            return self.plugin_states[namespace]
+        if default is not _MISSING:
+            return default
+        msg = f"No runtime state registered for plugin {namespace!r}."
+        raise KeyError(msg)
+
+    def has_plugin_state(self, namespace: str) -> bool:
+        """Return whether a plugin registered runtime state."""
+        return namespace in self.plugin_states
+
+
+class LegacyConfigDict(MutableMapping[str, Any]):
+    """Thin mutable adapter over resolved settings and runtime state.
+
+    Canonical schema values live only in ``ResolvedConfig.values``. Legacy
+    flat aliases are translated to their canonical key on access and are
+    never stored as duplicate authoritative values.
+    """
+
+    def __init__(
+        self,
+        resolved: ResolvedConfig | Mapping[str, Any] | None = None,
+        *,
+        runtime: RuntimeState | None = None,
+    ) -> None:
         self._touched: set[str] = set()
-        self._schema: ConfigSchema | None = None
-        self._plugin_states: dict[str, Any] = {}
-        self.origins: dict[str, Any] = {}
-        self.resolved: ResolvedConfig | None = None
         self._unknown_candidates: set[str] = set()
+        self.runtime = runtime or RuntimeState()
+        self.resolved: ResolvedConfig | None = None
+        self._schema: ConfigSchema | None = None
+        if isinstance(resolved, Mapping):
+            self.runtime.extras.update(resolved)
+        elif resolved is not None:
+            self.attach_resolved(resolved)
+        elif resolved is None:
+            self.resolved = None
 
     def attach_resolved(self, resolved: ResolvedConfig) -> None:
-        """Attach the resolved configuration and schema to this mapping."""
+        """Attach the resolved settings that back this adapter."""
         self.resolved = resolved
         self._schema = resolved.schema
-        self.origins = {
-            key: config_value.origin for key, config_value in resolved.values.items()
+
+    @property
+    def origins(self) -> dict[str, Origin]:
+        """Return a read-only view of canonical origins by key."""
+        if self.resolved is None:
+            return {}
+        return {
+            key: config_value.origin
+            for key, config_value in self.resolved.values.items()
         }
+
+    @property
+    def schema(self) -> ConfigSchema | None:
+        """Return the schema attached to this configuration, if any."""
+        return self._schema
 
     def _touch(self, key: Any) -> None:
         if isinstance(key, str):
-            self._touched.add(key)
-            self._touched.add(key.split(".")[-1])
+            self._touched.add(str(key))
+            self._touched.add(str(key).split(".")[-1])
 
-    def _canonical_key(self, key: str) -> str:
+    def _resolve(self, key: Any) -> tuple[str | None, OptionSpec | None]:
+        if not isinstance(key, str):
+            return None, None
+        key_text = str(key)
         if self._schema is None:
-            return key
-        canonical, _, _ = self._schema.resolve_alias(key)
-        return canonical
-
-    def _sync_aliases(self, key: Any, value: Any) -> None:
-        if self._schema is None or not isinstance(key, str):
-            return
-        canonical = self._canonical_key(key)
+            return key_text, None
+        canonical, _, _ = self._schema.resolve_alias(key_text)
         spec = self._schema.get(canonical)
-        if spec is None:
-            return
-        for alias_key in (canonical, *spec.aliases):
-            if alias_key != key:
-                super().__setitem__(alias_key, value)
+        if spec is not None:
+            return spec.key, spec
+        return None, None
 
-    def __getitem__(self, key: Any) -> Any:
+    def _keys_for_spec(self, spec: OptionSpec) -> tuple[str, ...]:
+        return (spec.key, *spec.aliases)
+
+    def _is_omitted_default(self, canonical: str) -> bool:
+        if self.resolved is None or canonical not in _OMIT_DEFAULTS:
+            return False
+        config_value = self.resolved.values.get(canonical)
+        return config_value is not None and config_value.origin.layer == "default"
+
+    def __getitem__(self, key: str) -> Any:
         self._touch(key)
-        return super().__getitem__(key)
+        if self.resolved is not None:
+            canonical, spec = self._resolve(key)
+            if spec is not None and canonical is not None:
+                if self._is_omitted_default(canonical):
+                    raise KeyError(key)
+                config_value = self.resolved.values.get(canonical)
+                if config_value is None:
+                    raise KeyError(key)
+                return config_value.value
+            key_text = str(key)
+            if key_text in self.resolved.unknown:
+                return self.resolved.unknown[key_text].value
+        key_text = str(key)
+        if key_text in self.runtime.extras:
+            return self.runtime.extras[key_text]
+        raise KeyError(key)
+
+    def __setitem__(self, key: str, value: Any) -> None:
+        self._touch(key)
+        key_text = str(key)
+        if self.resolved is not None:
+            canonical, spec = self._resolve(key)
+            if spec is not None and canonical is not None:
+                existing = self.resolved.values.get(canonical)
+                origin = Origin("legacy", "config")
+                shadowed = list(existing.shadowed) if existing is not None else []
+                self.resolved.values[canonical] = ConfigValue(
+                    key=canonical,
+                    value=value,
+                    origin=origin,
+                    shadowed=shadowed,
+                )
+                return
+            if key_text in self.resolved.unknown:
+                existing_entry = self.resolved.unknown[key_text]
+                self.resolved.unknown[key_text] = RawEntry(
+                    key=key_text,
+                    value=value,
+                    origin=existing_entry.origin,
+                    base_dir=existing_entry.base_dir,
+                )
+                return
+        self.runtime.extras[key_text] = value
+
+    def __delitem__(self, key: str) -> None:
+        self._touch(key)
+        key_text = str(key)
+        if self.resolved is not None:
+            canonical, spec = self._resolve(key)
+            if spec is not None and canonical is not None:
+                if canonical in self.resolved.values and not self._is_omitted_default(
+                    canonical
+                ):
+                    del self.resolved.values[canonical]
+                    return
+                raise KeyError(key)
+            if key_text in self.resolved.unknown:
+                del self.resolved.unknown[key_text]
+                return
+        if key_text in self.runtime.extras:
+            del self.runtime.extras[key_text]
+            return
+        raise KeyError(key)
 
     def __contains__(self, key: object) -> bool:
+        if not isinstance(key, str):
+            return False
         self._touch(key)
-        return super().__contains__(key)
+        if self.resolved is not None:
+            canonical, spec = self._resolve(key)
+            if spec is not None and canonical is not None:
+                return (
+                    canonical in self.resolved.values
+                    and not self._is_omitted_default(canonical)
+                )
+            if key in self.resolved.unknown:
+                return True
+        return key in self.runtime.extras
 
-    def get(self, key: Any, default: Any = None) -> Any:
-        self._touch(key)
-        return super().get(key, default)
+    def __iter__(self) -> Iterator[str]:  # noqa: C901
+        seen: set[str] = set()
+        if self.resolved is not None:
+            for key in self.resolved.values:
+                if not self._is_omitted_default(key) and key not in seen:
+                    seen.add(key)
+                    yield key
+                if self._is_omitted_default(key):
+                    continue
+                spec = self._schema.get(key) if self._schema is not None else None
+                if spec is not None:
+                    for alias in spec.aliases:
+                        if alias not in seen:
+                            seen.add(alias)
+                            yield alias
+            for key in self.resolved.unknown:
+                if key not in seen:
+                    seen.add(key)
+                    yield key
+        for key in self.runtime.extras:
+            if key not in seen:
+                seen.add(key)
+                yield key
 
-    def setdefault(self, key: Any, default: Any = None) -> Any:
+    def __len__(self) -> int:
+        return sum(1 for _ in self)
+
+    def __getattr__(self, name: str) -> Any:
+        if name == "origins":
+            return self.origins
+        raise AttributeError(name)
+
+    def __repr__(self) -> str:
+        return repr(dict(self.items()))
+
+    def copy(self) -> dict[str, Any]:
+        """Return a plain dictionary snapshot of the compatibility view."""
+        return dict(self.items())
+
+    def get(self, key: str, default: Any = None) -> Any:
         self._touch(key)
-        if dict.__contains__(self, key):
-            return dict.__getitem__(self, key)
+        try:
+            return self[key]
+        except KeyError:
+            return default
+
+    def setdefault(self, key: str, default: Any = None) -> Any:
+        if key in self:
+            return self[key]
         self[key] = default
         return default
 
-    def pop(self, key: Any, *args: Any) -> Any:
-        self._touch(key)
-        value = super().pop(key, *args)
-        if args == () and self._schema is not None and isinstance(key, str):
-            canonical = self._canonical_key(key)
-            spec = self._schema.get(canonical)
-            if spec is not None:
-                for alias_key in (canonical, *spec.aliases):
-                    if alias_key != key and dict.__contains__(self, alias_key):
-                        super().pop(alias_key, None)
+    def pop(self, key: str, *args: Any) -> Any:
+        if len(args) > 1:
+            msg = f"pop expected at most 2 arguments, got {len(args) + 1}"
+            raise TypeError(msg)
+        has_default = len(args) == 1
+        try:
+            value = self[key]
+        except KeyError:
+            if has_default:
+                return args[0]
+            raise
+        del self[key]
         return value
 
     def update(self, *args: Any, **kwargs: Any) -> None:
         if args:
             other = args[0]
-            if hasattr(other, "keys"):
-                items = [(key, other[key]) for key in other]
-            else:
-                items = list(other)
+            items = other.items() if isinstance(other, Mapping) else other
             for key, value in items:
                 self[key] = value
         for key, value in kwargs.items():
             self[key] = value
 
-    def __setitem__(self, key: Any, value: Any) -> None:
-        self._touch(key)
-        super().__setitem__(key, value)
-        self._sync_aliases(key, value)
-
     # -- schema-aware accessors ------------------------------------------------
 
     def _lookup_schema_value(self, key: str) -> tuple[bool, Any]:
-        """Look up a value in dict storage or resolved defaults."""
+        """Look up a value in canonical settings, unknown keys or runtime extras."""
         self._touch(key)
-        canonical = self._canonical_key(key)
-        if dict.__contains__(self, canonical):
-            return True, dict.__getitem__(self, canonical)
-        if dict.__contains__(self, key):
-            return True, dict.__getitem__(self, key)
         if self.resolved is not None:
-            config_value = self.resolved.values.get(canonical)
-            if config_value is None:
-                config_value = self.resolved.values.get(key)
-            if config_value is not None:
-                return True, config_value.value
-            entry = self.resolved.unknown.get(key)
-            if entry is None:
-                entry = self.resolved.unknown.get(canonical)
-            if entry is not None:
-                return True, entry.value
+            canonical, spec = self._resolve(key)
+            if spec is not None and canonical is not None:
+                config_value = self.resolved.values.get(canonical)
+                if config_value is not None:
+                    return True, config_value.value
+            key_text = str(key)
+            if key_text in self.resolved.unknown:
+                return True, self.resolved.unknown[key_text].value
+        key_text = str(key)
+        if key_text in self.runtime.extras:
+            return True, self.runtime.extras[key_text]
         return False, None
+
+    @overload
+    def get_value(self, key: OptionKey[T], default: Any = ...) -> T: ...
+
+    @overload
+    def get_value(self, key: str, default: Any = ...) -> Any: ...
 
     def get_value(self, key: str, default: Any = _MISSING) -> Any:
         """Return a resolved value, resolving aliases to canonical keys."""
@@ -202,32 +390,35 @@ class LegacyConfigDict(dict):
         found, _ = self._lookup_schema_value(key)
         return found
 
-    def get_config_value(self, key: str) -> ConfigValue:
+    @overload
+    def get_config_value(self, key: OptionKey[T]) -> ConfigValue[T]: ...
+
+    @overload
+    def get_config_value(self, key: str) -> ConfigValue[Any]: ...
+
+    def get_config_value(self, key: str) -> ConfigValue[Any]:
         """Return the value and provenance for a configuration key."""
         found, value = self._lookup_schema_value(key)
         if not found:
             msg = f"Configuration option {key!r} is not defined."
             raise KeyError(msg)
-        canonical = self._canonical_key(key)
         if self.resolved is not None:
-            config_value = self.resolved.values.get(canonical)
-            if config_value is None:
-                config_value = self.resolved.values.get(key)
-            if config_value is not None:
-                origin = self.origins.get(config_value.key, config_value.origin)
-                return ConfigValue(
-                    key=config_value.key,
-                    value=value,
-                    origin=origin,
-                    shadowed=list(config_value.shadowed),
-                )
-            entry = self.resolved.unknown.get(key)
-            if entry is None:
-                entry = self.resolved.unknown.get(canonical)
+            canonical, spec = self._resolve(key)
+            if spec is not None and canonical is not None:
+                config_value = self.resolved.values.get(canonical)
+                if config_value is not None:
+                    return ConfigValue(
+                        key=canonical,
+                        value=value,
+                        origin=config_value.origin,
+                        shadowed=list(config_value.shadowed),
+                    )
+            key_text = str(key)
+            entry = self.resolved.unknown.get(key_text)
             if entry is not None:
-                return ConfigValue(key=key, value=value, origin=entry.origin)
+                return ConfigValue(key=key_text, value=value, origin=entry.origin)
         return ConfigValue(
-            key=key,
+            key=str(key),
             value=value,
             origin=Origin("legacy", "config"),
         )
@@ -239,12 +430,49 @@ class LegacyConfigDict(dict):
         except KeyError:
             return None
 
+    @overload
+    def set_value(
+        self, key: OptionKey[T], value: T, *, origin: Origin | None = None
+    ) -> T: ...
+
+    @overload
+    def set_value(
+        self, key: str, value: Any, *, origin: Origin | None = None
+    ) -> Any: ...
+
     def set_value(self, key: str, value: Any, *, origin: Origin | None = None) -> Any:
-        """Set a value by canonical key or alias, syncing legacy aliases."""
-        canonical = self._canonical_key(key)
-        self[canonical] = value
-        if origin is not None:
-            self.origins[canonical] = origin
+        """Set a value by canonical key or alias without duplicate alias storage."""
+        self._touch(key)
+        key_text = str(key)
+        if self.resolved is not None:
+            canonical, spec = self._resolve(key)
+            if spec is not None and canonical is not None:
+                existing = self.resolved.values.get(canonical)
+                chosen_origin = origin
+                if chosen_origin is None:
+                    chosen_origin = (
+                        existing.origin
+                        if existing is not None
+                        else Origin("legacy", "config")
+                    )
+                shadowed = list(existing.shadowed) if existing is not None else []
+                self.resolved.values[canonical] = ConfigValue(
+                    key=canonical,
+                    value=value,
+                    origin=chosen_origin,
+                    shadowed=shadowed,
+                )
+                return value
+            if key_text in self.resolved.unknown:
+                existing_entry = self.resolved.unknown[key_text]
+                self.resolved.unknown[key_text] = RawEntry(
+                    key=key_text,
+                    value=value,
+                    origin=origin or existing_entry.origin,
+                    base_dir=existing_entry.base_dir,
+                )
+                return value
+        self.runtime.extras[key_text] = value
         return value
 
     def for_plugin(self, namespace: str) -> PluginConfigView:
@@ -255,20 +483,15 @@ class LegacyConfigDict(dict):
 
     def set_plugin_state(self, namespace: str, state: Any) -> None:
         """Store derived runtime state for a plugin namespace."""
-        self._plugin_states[namespace] = state
+        self.runtime.set_plugin_state(namespace, state)
 
     def get_plugin_state(self, namespace: str, default: Any = _MISSING) -> Any:
         """Return plugin runtime state or a default."""
-        if namespace in self._plugin_states:
-            return self._plugin_states[namespace]
-        if default is not _MISSING:
-            return default
-        msg = f"No runtime state registered for plugin {namespace!r}."
-        raise KeyError(msg)
+        return self.runtime.get_plugin_state(namespace, default)
 
     def has_plugin_state(self, namespace: str) -> bool:
         """Return whether a plugin registered runtime state."""
-        return namespace in self._plugin_states
+        return self.runtime.has_plugin_state(namespace)
 
 
 class PluginConfigView:
@@ -280,9 +503,16 @@ class PluginConfigView:
         self._prefix = f"plugins.{namespace}."
 
     def _key(self, key: str) -> str:
-        if key.startswith("plugins."):
-            return key
-        return f"{self._prefix}{key}"
+        key_text = str(key)
+        if key_text.startswith("plugins."):
+            return key_text
+        return f"{self._prefix}{key_text}"
+
+    @overload
+    def get_value(self, key: OptionKey[T], default: Any = ...) -> T: ...
+
+    @overload
+    def get_value(self, key: str, default: Any = ...) -> Any: ...
 
     def get_value(self, key: str, default: Any = _MISSING) -> Any:
         """Return a plugin option value, resolving aliases."""
@@ -292,13 +522,29 @@ class PluginConfigView:
         """Return whether a plugin option exists."""
         return self._config.has_value(self._key(key))
 
-    def get_config_value(self, key: str) -> ConfigValue:
+    @overload
+    def get_config_value(self, key: OptionKey[T]) -> ConfigValue[T]: ...
+
+    @overload
+    def get_config_value(self, key: str) -> ConfigValue[Any]: ...
+
+    def get_config_value(self, key: str) -> ConfigValue[Any]:
         """Return a plugin option value with provenance."""
         return self._config.get_config_value(self._key(key))
 
     def get_origin(self, key: str) -> Origin | None:
         """Return the provenance of a plugin option."""
         return self._config.get_origin(self._key(key))
+
+    @overload
+    def set_value(
+        self, key: OptionKey[T], value: T, *, origin: Origin | None = None
+    ) -> T: ...
+
+    @overload
+    def set_value(
+        self, key: str, value: Any, *, origin: Origin | None = None
+    ) -> Any: ...
 
     def set_value(self, key: str, value: Any, *, origin: Origin | None = None) -> Any:
         """Set a plugin option value by short or canonical name."""
@@ -325,8 +571,24 @@ class PluginConfigView:
         return self._config.get_plugin_state(self.namespace, default)
 
     def has_state(self) -> bool:
-        """Return whether this plugin has registered runtime state."""
+        """Return whether this plugin registered runtime state."""
         return self._config.has_plugin_state(self.namespace)
+
+
+def create_legacy_config(
+    resolved: ResolvedConfig, *, pm: PluginManager | None = None
+) -> LegacyConfigDict:
+    """Create the compatibility adapter for resolved settings and runtime state."""
+    config = LegacyConfigDict(resolved)
+    extras: dict[str, Any] = {
+        "root": resolved.root,
+        "config": resolved.config_path,
+        "command": resolved.command,
+    }
+    if pm is not None:
+        extras["pm"] = pm
+    config.runtime.extras.update(extras)
+    return config
 
 
 def prepare_programmatic_invocation(  # noqa: C901, PLR0912

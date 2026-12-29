@@ -12,6 +12,8 @@ from difflib import get_close_matches
 from pathlib import Path
 from typing import TYPE_CHECKING
 from typing import Any
+from typing import Generic
+from typing import TypeVar
 
 import click
 
@@ -26,12 +28,31 @@ __all__ = [
     "CliOption",
     "ConfigSchema",
     "ConfigValue",
+    "OptionKey",
     "OptionSpec",
     "Origin",
+    "PluginSchema",
     "is_unset",
 ]
 
 UNSET: Any = object()
+T = TypeVar("T")
+
+
+class OptionKey(str, Generic[T]):
+    """Canonical configuration key with stable string identity and typed lookup."""
+
+    __slots__ = ()
+
+    def __new__(cls, key: str, *, namespace: str | None = None) -> OptionKey[T]:
+        if namespace is not None and not key.startswith("plugins."):
+            key = f"plugins.{namespace}.{key}"
+        return super().__new__(cls, key)
+
+    @property
+    def key(self) -> str:
+        """Return the canonical option key as a plain string."""
+        return str(self)
 
 
 def is_unset(value: Any) -> bool:
@@ -59,11 +80,11 @@ class Origin:
 
 
 @dataclass
-class ConfigValue:
+class ConfigValue(Generic[T]):
     """A resolved value and its provenance."""
 
     key: str
-    value: Any
+    value: T
     origin: Origin
     shadowed: list[Origin] = field(default_factory=list)
 
@@ -87,7 +108,7 @@ class CliOption:
     is_flag: bool | None = None
     hidden: bool = False
     show_default: bool | None = None
-    eager: bool = False
+    is_eager: bool = False
     expose_value: bool = True
     callback: Callable[..., Any] | None = None
     nargs: int | None = None
@@ -123,7 +144,7 @@ class OptionSpec:
     help: str = ""
     type_name: str = "value"
     value_type: Any = None
-    commands: tuple[str, ...] | None = None
+    commands: tuple[str, ...] = ("*",)
     cli_option: str | None = None
     cli_names: tuple[str, ...] = ()
     cli: tuple[CliOption, ...] = ()
@@ -162,8 +183,36 @@ class ConfigSchema:
         self._aliases: dict[str, tuple[str, str | None]] = {}
         self._cli_owned: dict[str, str] = {}
         self._cli_keys: dict[str, str] = {}
+        self._plugin_schemas: dict[str, PluginSchema] = {}
+        self._frozen = False
 
-    def add_option(  # noqa: PLR0913
+    def freeze(self) -> None:
+        """Freeze the schema after all option registration has finished."""
+        self._frozen = True
+
+    @property
+    def frozen(self) -> bool:
+        """Whether the schema no longer accepts registrations."""
+        return self._frozen
+
+    def _ensure_mutable(self) -> None:
+        if self._frozen:
+            msg = "Configuration schema is frozen and cannot be modified."
+            raise RuntimeError(msg)
+
+    def for_plugin(self, namespace: str) -> PluginSchema:
+        """Return a schema view with relative keys for a plugin namespace."""
+        if namespace.startswith("plugins."):
+            namespace = namespace.removeprefix("plugins.")
+        namespace = namespace.strip(".")
+        if not namespace:
+            msg = "Plugin namespace must not be empty."
+            raise ValueError(msg)
+        if namespace not in self._plugin_schemas:
+            self._plugin_schemas[namespace] = PluginSchema(self, namespace)
+        return self._plugin_schemas[namespace]
+
+    def add_option(  # noqa: C901, PLR0913
         self,
         key: str,
         *,
@@ -184,8 +233,10 @@ class ConfigSchema:
         path_base: bool = False,
         deprecated: str | None = None,
         alias_deprecation: bool = True,
-    ) -> OptionSpec:
+    ) -> OptionKey[Any]:
         """Register an option."""
+        self._ensure_mutable()
+        key = str(key)
         if key in self._specs or key in self._aliases:
             if key in self._specs:
                 existing = self._specs[key]
@@ -207,6 +258,10 @@ class ConfigSchema:
                 )
                 raise ValueError(msg)
 
+        if plugin is None and key.startswith("plugins."):
+            parts = key.split(".")
+            if len(parts) >= 3:  # noqa: PLR2004
+                plugin = parts[1]
         cli_options = _normalize_cli_options(cli)
         cli_names = tuple(
             dict.fromkeys(
@@ -231,7 +286,7 @@ class ConfigSchema:
             help=help or "",
             type_name=_describe_type(type),
             value_type=type,
-            commands=tuple(commands) if commands is not None else None,
+            commands=tuple(commands) if commands is not None else ("*",),
             cli_option=cli_option
             if cli_option is not None
             else (cli_names[0] if cli_names else None),
@@ -252,12 +307,13 @@ class ConfigSchema:
             self._cli_keys[cli_name] = key
         for alias in alias_tuple:
             self._aliases[alias] = (key, spec.deprecated)
-        return spec
+        return OptionKey(key)
 
-    def add_click_option(  # noqa: C901, PLR0911, PLR0912
+    def add_click_option(  # noqa: C901, PLR0911
         self, param: click.Parameter, command: str
     ) -> OptionSpec | None:
         """Register or merge an option derived from Click."""
+        self._ensure_mutable()
         if param.name is None or param.name in {"config", "help", "version"}:
             return None
         if getattr(param, "hidden", False):
@@ -272,10 +328,7 @@ class ConfigSchema:
         if param.name in self._cli_owned:
             spec = self._specs[self._cli_owned[param.name]]
             self._cli_keys.setdefault(param.name, spec.key)
-            if spec.commands is None:
-                spec.commands = (command,)
-            elif "*" not in spec.commands and command not in spec.commands:
-                spec.commands = (*spec.commands, command)
+            self._add_spec_command(spec, command)
             return spec
 
         if param.name in self._aliases:
@@ -284,10 +337,7 @@ class ConfigSchema:
             self._cli_keys[param.name] = canonical
             if spec.cli_option is None:
                 spec.cli_option = param.name
-            if spec.commands is None:
-                spec.commands = (command,)
-            elif "*" not in spec.commands and command not in spec.commands:
-                spec.commands = (*spec.commands, command)
+            self._add_spec_command(spec, command)
             self._cli_owned[param.name] = canonical
             return spec
 
@@ -301,10 +351,7 @@ class ConfigSchema:
             spec = self._specs[param.name]
             spec.cli_option = param.name
             self._cli_keys[param.name] = spec.key
-            if spec.commands is None:
-                spec.commands = (command,)
-            elif "*" not in spec.commands and command not in spec.commands:
-                spec.commands = (*spec.commands, command)
+            self._add_spec_command(spec, command)
             self._cli_owned[param.name] = spec.key
             return spec
 
@@ -325,6 +372,11 @@ class ConfigSchema:
         self._specs[param.name] = spec
         self._cli_owned[param.name] = param.name
         return spec
+
+    def _add_spec_command(self, spec: OptionSpec, command: str) -> None:
+        if spec.commands is None or "*" in spec.commands or command in spec.commands:
+            return
+        spec.commands = (*spec.commands, command)
 
     def get(self, key: str) -> OptionSpec | None:
         """Get an option spec by canonical key or alias."""
@@ -394,6 +446,77 @@ class ConfigSchema:
             }
             result[spec.key] = entry
         return result
+
+
+class PluginSchema:
+    """Registration view for one plugin configuration namespace."""
+
+    def __init__(self, schema: ConfigSchema, namespace: str) -> None:
+        self._schema = schema
+        self.namespace = namespace
+
+    def add_option(  # noqa: PLR0913
+        self,
+        key: str,
+        *,
+        default: Any = None,
+        type: Any = None,  # noqa: A002
+        converter: Callable[[Any, str], Any] | None = None,
+        help: str = "",  # noqa: A002
+        commands: Iterable[str] | None = None,
+        cli_option: str | None = None,
+        cli: CliOption
+        | Mapping[str, Any]
+        | Iterable[CliOption | Mapping[str, Any]]
+        | None = None,
+        aliases: Iterable[str] = (),
+        merge: str = "replace",
+        secret: bool = False,
+        plugin: str | None = None,
+        path_base: bool = False,
+        deprecated: str | None = None,
+        alias_deprecation: bool = True,
+    ) -> OptionKey[Any]:
+        """Register a namespaced option using a key relative to this plugin."""
+        key_text = str(key)
+        prefix = f"plugins.{self.namespace}."
+        if key_text.startswith("plugins."):
+            if not key_text.startswith(prefix):
+                msg = (
+                    f"Option {key_text!r} does not belong to plugin namespace "
+                    f"{self.namespace!r}."
+                )
+                raise ValueError(msg)
+            canonical = key_text
+        else:
+            canonical = f"{prefix}{key_text}"
+        return self._schema.add_option(
+            canonical,
+            default=default,
+            type=type,
+            converter=converter,
+            help=help,
+            commands=commands if commands is not None else ("*",),
+            cli_option=cli_option,
+            cli=cli,
+            aliases=aliases,
+            merge=merge,
+            secret=secret,
+            plugin=plugin or self.namespace,
+            path_base=path_base,
+            deprecated=deprecated,
+            alias_deprecation=alias_deprecation,
+        )
+
+    def key(self, key: str) -> OptionKey[Any]:
+        """Return the canonical option handle for a relative key."""
+        if key.startswith("plugins."):
+            return OptionKey(key)
+        return OptionKey(key, namespace=self.namespace)
+
+    def get(self, key: str) -> OptionSpec | None:
+        """Get an option spec by relative or canonical key."""
+        return self._schema.get(self.key(key))
 
 
 def _normalize_cli_options(

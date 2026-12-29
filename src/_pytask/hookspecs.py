@@ -90,6 +90,17 @@ def pytask_config_schema(schema: Any) -> None:
 
 
 @hookspec
+def pytask_validate_config(config: Any) -> None:
+    """Validate cross-option configuration without side effects.
+
+    Implementations are pure: they must not initialize backends, register plugins
+    or mutate the configuration. They run both during ``pytask config validate``
+    and before configuration execution.
+    """
+    _ = config
+
+
+@hookspec
 def pytask_parse_config(config: dict[str, Any]) -> None:
     """Parse legacy configuration from CLI or file.
 

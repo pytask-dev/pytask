@@ -88,6 +88,7 @@ def build_schema(pm: PluginManager, cli: click.Group | None = None) -> ConfigSch
         apply_schema_cli(schema, cli)
     else:
         scan_legacy_click_options(schema, get_cli())
+    schema.freeze()
 
     _SCHEMAS[pm] = schema
     return schema
@@ -213,8 +214,8 @@ def _build_click_option(  # noqa: C901, PLR0912
         kwargs["hidden"] = True
     if cli_option.show_default is not None:
         kwargs["show_default"] = cli_option.show_default
-    if cli_option.eager:
-        kwargs["eager"] = True
+    if cli_option.is_eager:
+        kwargs["is_eager"] = True
     if not cli_option.expose_value:
         kwargs["expose_value"] = False
     if cli_option.callback is not None:
