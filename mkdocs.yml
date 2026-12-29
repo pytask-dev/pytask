@@ -85,7 +85,7 @@ nav:
       - Developer's Guide: reference_guides/developers_guide.md
       - Glossary: reference_guides/glossary.md
   - Plugin List: plugin_list.md
-  - Changelog: changes.md
+  - Changelog: changelog.md
 
 theme:
   logo: _static/images/pytask.svg

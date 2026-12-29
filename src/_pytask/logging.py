@@ -7,6 +7,7 @@ import io
 import logging
 import platform
 import sys
+from collections import deque
 from pathlib import Path
 from threading import Lock
 from threading import get_ident
@@ -457,7 +458,7 @@ class LoggingManager:
         self.experimental = False
         self._coordinator = get_ident()
         self._lock = Lock()
-        self._pending: list[logging.LogRecord] = []
+        self._pending: deque[logging.LogRecord] = deque()
         self._notify: Callable[[], None] | None = None
         self.report_handler.setLevel(
             log_level if log_level is not None else logging.getLogger().level
@@ -488,7 +489,7 @@ class LoggingManager:
             # Wake the coordinator without polling or touching Rich on a worker.
             with self._lock:
                 self._pending.append(record)
-                notify = self._notify
+                notify = self._notify if len(self._pending) == 1 else None
             if notify is not None:
                 notify()
 
@@ -504,12 +505,19 @@ class LoggingManager:
                 self._notify = None
             self.drain()
 
-    def drain(self) -> None:
+    def drain(self, *, limit: int | None = None) -> None:
         """Flush a batch outside the lock so workers can continue logging."""
         with self._lock:
             if not self._pending:
                 return
-            batch, self._pending = self._pending, []
+            if limit is None or len(self._pending) <= limit:
+                batch, self._pending = self._pending, deque()
+                notify = None
+            else:
+                batch = deque(self._pending.popleft() for _ in range(limit))
+                notify = self._notify
+        if notify is not None:
+            notify()
         assert self.live_log_handler is not None
         for record in batch:
             _deliver(self.live_log_handler, record)

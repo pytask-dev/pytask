@@ -14,11 +14,14 @@ from _pytask.config.utils import is_experimental_execution
 from _pytask.debugging import debug_result
 from _pytask.debugging import trace_task
 from _pytask.mark_utils import get_marks
+from _pytask.resource_requests import normalize
+from _pytask.resource_requests import resolve_resources
 from _pytask.task_worker import TaskWorker
 from _pytask.typing import is_task_generator
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+    from collections.abc import Collection
     from collections.abc import Mapping
 
     from _pytask.config.runtime import Config
@@ -53,19 +56,29 @@ class ExecutorDefinition:
 
 @dataclass(frozen=True)
 class Capacity:
-    """A consistent snapshot accounting for all accepted submissions."""
+    """Maximum and current admission ceilings, including outstanding tasks."""
 
     total: Resources
-    available: Resources
+    limit: Resources
 
     def __post_init__(self) -> None:
-        available = self.available.n_workers
+        limit = self.limit.n_workers
         total = self.total.n_workers
-        if (available is not None and available < 0) or (
-            total is not None and (available is None or available > total)
+        if (limit is not None and limit < 0) or (
+            total is not None and (limit is None or limit > total)
         ):
-            msg = f"Invalid worker capacity: {available} available out of {total}."
+            msg = f"Invalid worker capacity: {limit} limit out of {total}."
             raise ValueError(msg)
+
+    @classmethod
+    def fixed(cls, n_workers: int) -> Capacity:
+        """Admit up to a constant number of tasks."""
+        return cls(Resources(n_workers), Resources(n_workers))
+
+    @classmethod
+    def unlimited(cls) -> Capacity:
+        """Let the backend manage its own queue."""
+        return cls(Resources(None), Resources(None))
 
 
 COORDINATOR = "__pytask_coordinator__"
@@ -89,8 +102,8 @@ class Executor(Protocol):
         If cancellation fails, keep the eventual result available.
         """
 
-    def shutdown(self) -> None:
-        """Wait for outstanding work to settle and release owned resources."""
+    def shutdown(self, pending: Collection[Future[TaskResult]], /) -> None:
+        """Drain this route's unfinished futures and release owned resources."""
 
 
 def _make_worker(
@@ -140,7 +153,7 @@ class SequentialExecutor:
         future.set_result(result)
         return future
 
-    def shutdown(self) -> None:
+    def shutdown(self, pending: Collection[Future[TaskResult]], /) -> None:
         """There are no background workers to stop."""
 
 
@@ -217,6 +230,7 @@ class ExecutorRegistry:
 
     def __init__(self) -> None:
         self._factories: dict[str, Callable[..., Executor]] = {}
+        self._progress: set[str] = set()
         self._environments: dict[str, tuple[bool, bool]] = {}
 
     def register(
@@ -226,6 +240,7 @@ class ExecutorRegistry:
         *,
         shared_memory: bool | None = None,
         exclusive_process: bool | None = None,
+        progress_notifications: bool = False,
     ) -> None:
         """Declare both properties to receive a configured worker keyword.
 
@@ -236,6 +251,11 @@ class ExecutorRegistry:
         zero-argument callback. Call it after publishing additional
         capacity while work is pending. Repeated notifications may coalesce.
         Task completions already wake the coordinator.
+
+        Set progress_notifications to receive report_progress(signature, progress).
+        Publish complete TaskProgress snapshots from any thread during submission
+        or execution. Only the latest observation is retained. Progress never
+        signals completion or reserves capacity.
         """
         if not name or name == "none" or name in self._factories:
             msg = f"Executor name {name!r} is reserved or already registered."
@@ -245,6 +265,8 @@ class ExecutorRegistry:
         elif shared_memory is not None or exclusive_process is not None:
             msg = "Declare both shared_memory and exclusive_process."
             raise ValueError(msg)
+        if progress_notifications:
+            self._progress.add(name)
         self._factories[name] = factory
 
     def resolve(self, name: str) -> Callable[..., Executor]:
@@ -274,6 +296,12 @@ class ExecutorRegistry:
         factories = {}
         for name, definition in definitions.items():
             options = dict(definition.options)
+            config.setdefault("_resource_settings", {})[name] = (
+                normalize(options.pop("resources", {})),
+                normalize(options.pop("default_resources", {})),
+            )
+            if definition.kind in self._progress:
+                config.setdefault("_progress_routes", set()).add(name)
             if definition.kind in self._environments:
                 shared, exclusive = self._environments[definition.kind]
                 options["worker"] = _make_worker(
@@ -287,6 +315,11 @@ class ExecutorRegistry:
 
 def resolve_route(task: PTask, config: Config) -> None:
     """Resolve explicit and default routes for collected and generated tasks."""
+    if "resources" in task.attributes and (
+        not is_experimental_execution(config) or is_task_generator(task)
+    ):
+        msg = "Use resources on ordinary tasks with experimental execution."
+        raise ValueError(msg)
     explicit = task.attributes.get("executor")
     if not is_experimental_execution(config):
         # A task object can be reused across builds with different engines.
@@ -313,3 +346,4 @@ def resolve_route(task: PTask, config: Config) -> None:
         msg = f"Unknown executor {name!r} for task {task.name!r}."
         raise ValueError(msg)
     task.attributes["_executor"] = name
+    resolve_resources(task.attributes, config, name)

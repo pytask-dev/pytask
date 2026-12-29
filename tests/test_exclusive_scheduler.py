@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from decimal import localcontext
+
 import pytest
 
 from _pytask.dag_graph import DAG
@@ -145,3 +147,49 @@ def test_dependency_blocked_members_do_not_reserve_executor():
     assert ready(scheduler) == ["b"]
     scheduler.done("b")
     assert ready(scheduler) == ["c"]
+
+
+def test_fit_within_priority_only():
+    graph = make_graph(dict.fromkeys("abcd"))
+    for name, value in zip("abcd", [2, 3, 1, 1], strict=True):
+        graph.nodes[name].attributes.update(_resources={"cpus": value})
+    scheduler = SimpleScheduler(
+        graph, priorities={"d": -1}, resource_limits={"default": {"cpus": 3}}
+    )
+    assert ready(scheduler) == ["a", "c"]
+    scheduler.done("c")
+    assert not ready(scheduler)
+    scheduler.done("a")
+    assert ready(scheduler) == ["b"]
+    scheduler.done("b")
+    assert ready(scheduler) == ["d"]
+
+
+def test_fractional_budget_across_rebuild():
+    graph = DAG()
+    for name in "abcd":
+        task = TaskWithoutPath(name=name, function=noop)
+        task.attributes.update(_resources={"token": 0.1})
+        graph.add_node(task.signature, task)
+    scheduler = SimpleScheduler.from_dag(
+        graph, resource_limits={"default": {"token": 0.3}}
+    )
+    claims = ready(scheduler)
+    assert len(claims) == 3
+    scheduler = scheduler.rebuild(graph)
+    assert ready(scheduler) == []
+    scheduler.done(claims[0])
+    assert len(ready(scheduler)) == 1
+
+
+def test_group_equal_requests_and_ignore_decimal_context():
+    graph = make_graph(dict.fromkeys("abcd"))
+    for name, value in zip("abcd", [100, 1, 1, 1], strict=True):
+        graph.nodes[name].attributes["_resources"] = {"cpus": value}
+    scheduler = SimpleScheduler(graph, resource_limits={"default": {"cpus": 100}})
+    with localcontext() as context:
+        context.prec = 2
+        assert ready(scheduler) == ["a"]
+        assert len(scheduler._routes["default"].ready[0][None]) == 1
+        scheduler.done("a")
+        assert len(ready(scheduler)) == 3

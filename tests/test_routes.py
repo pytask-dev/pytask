@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from concurrent.futures import Future
-from concurrent.futures import wait
 
 import pytest
 
@@ -13,6 +12,7 @@ from pytask import ExitCode
 from pytask import Resources
 from pytask import TaskResult
 from pytask import build
+from pytask import get_task_resources
 
 OPT_IN = {"execution-engine": True}
 
@@ -98,13 +98,12 @@ def task_waiting(): pass
 
     monkeypatch.setattr(execution, "run_generator", track_generator)
 
-    def wait_for_completed(futures, **kwargs):
+    def wait_for_completed(_inbox):
         # Only task_other releases task_first. Waiting before dispatching it
         # would deadlock when the generator replaces the scheduler.
         assert first.done()
-        return wait(futures, **kwargs)
 
-    monkeypatch.setattr("_pytask.execution.wait", wait_for_completed)
+    monkeypatch.setattr(execution.CoordinatorInbox, "_wait", wait_for_completed)
 
     class Backend:
         def __init__(self, _session, *, label, notify_capacity_changed):
@@ -114,8 +113,7 @@ def task_waiting(): pass
 
         def capacity(self):
             snapshots.append(self.label)
-            busy = self.label == "a" and "task_first" in events and not first.done()
-            return Capacity(Resources(1), Resources(0 if busy else 1))
+            return Capacity(Resources(1), Resources(1))
 
         def submit(self, task):
             events.append(task.base_name)
@@ -129,12 +127,13 @@ def task_waiting(): pass
                 stderr="",
             )
             if task.base_name == "task_other":
+                assert get_task_resources(task) == {"cpus": 2}
                 first.set_result(result)
             future = Future()
             future.set_result(result)
             return future
 
-        def shutdown(self):
+        def shutdown(self, _pending):
             events.append(f"shutdown {self.label}")
 
     monkeypatch.setattr(ExecutorRegistry, "resolve", lambda *_: Backend)
@@ -143,7 +142,13 @@ def task_waiting(): pass
         experimental=OPT_IN,
         default_executor="a" if generate else "b",
         executors={
-            name: {"type": "fake", "label": name} for name in ("a", "b", "unused")
+            name: {
+                "type": "fake",
+                "label": name,
+                "resources": {"cpus": 2},
+                "default_resources": {"cpus": 2 if name == "b" else 1},
+            }
+            for name in ("a", "b", "unused")
         },
     )
     assert session.exit_code == ExitCode.OK

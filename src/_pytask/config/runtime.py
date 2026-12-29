@@ -790,6 +790,9 @@ def make_invocation_from_click(
         if source in {ParameterSource.COMMANDLINE, ParameterSource.ENVIRONMENT}:
             explicit[name] = value
 
+    if explicit.pop("very_verbose", False):
+        explicit["verbose"] = 2
+
     overrides = ctx.params.pop("override", ()) or ()
     strict = bool(ctx.params.pop("strict_config", False)) or bool(
         state.get("strict_config", False)

@@ -30,6 +30,11 @@ releases are available on [PyPI](https://pypi.org/project/pytask) and
   commands, and stop masking configuration errors during cleanup.
 - Add warnings for unknown configuration keys and support deduplicated provenance-aware
   configuration resolution. Legacy plugin hooks continue to work unchanged.
+- [#1090](https://github.com/pytask-dev/pytask/pull/1090) and
+  [#1091](https://github.com/pytask-dev/pytask/pull/1091) make `pytask --explain`
+  trace affected tasks back through all their upstream producers that would run.
+  Shared causes are expanded only once. Use `pytask --explain -vv` to see every
+  task in a collapsed chain.
 
 - `-k` and string expressions in `@task(after=...)` now match the full task name,
   even when pytask shortens it for display. Expressions can now match directory

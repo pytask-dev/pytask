@@ -51,12 +51,16 @@ def test_cancel_every_route_before_draining_and_report_late_result():
     running = Future()
     running.set_running_or_notify_cancel()
     queued = Future()
-    loop.pending = {running: (Mock(), 0), queued: (Mock(), 0)}
+    loop.pending = {
+        running: (Mock(attributes={"_executor": "second"}), 0),
+        queued: (Mock(), 0),
+    }
     loop._finish = Mock()
     first, second = Mock(), Mock()
     loop.executors = {"first": first, "second": second}
 
-    def drain():
+    def drain(pending):
+        assert pending == [running]
         assert queued.cancelled()
         running.set_result(
             TaskResult(
@@ -71,8 +75,8 @@ def test_cancel_every_route_before_draining_and_report_late_result():
     second.shutdown.side_effect = drain
     loop._shutdown()
     loop._finish.assert_called_once_with(running)
-    first.shutdown.assert_called_once_with()
-    second.shutdown.assert_called_once_with()
+    first.shutdown.assert_called_once_with(())
+    second.shutdown.assert_called_once_with([running])
 
 
 def test_cleanup_attempts_every_future_and_executor():
@@ -99,7 +103,7 @@ def test_cleanup_attempts_every_future_and_executor():
         "Task 'lost' may still be running after executor shutdown.",
     ]
     assert queued.cancelled()
-    first.shutdown.assert_called_once_with()
+    first.shutdown.assert_called_once_with(())
     loop._finish.assert_called_once_with(completed)
 
 
@@ -118,7 +122,7 @@ def test_cleanup_preserves_original_exception():
     with pytest.raises(ValueError, match="startup failed") as exc:
         ExecutionLoop(session).run()
     assert "shutdown failed" in exc.value.__notes__[0]
-    executor.shutdown.assert_called_once_with()
+    executor.shutdown.assert_called_once_with(())
 
 
 def test_unresolved_future_after_shutdown():
