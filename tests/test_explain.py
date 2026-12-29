@@ -391,6 +391,23 @@ def test_compact_plan(tmp_path, runner, monkeypatch):
     assert "::" not in result.output
 
 
+def test_compact_plan_disambiguates_producers(tmp_path, runner, monkeypatch):
+    monkeypatch.setattr(console, "is_interactive", True)
+    for side in ("left", "right"):
+        (tmp_path / f"task_{side}.py").write_text(
+            "from pathlib import Path\n"
+            f"def task_create(produces=Path('{side}.csv')): pass"
+        )
+    (tmp_path / "task_join.py").write_text(
+        "from pathlib import Path\n"
+        "def task_merge(paths=[Path('left.csv'), Path('right.csv')]): pass"
+    )
+    result = runner.invoke(cli, ["--explain", str(tmp_path)])
+    assert result.exit_code == ExitCode.OK, result.output
+    assert "task_left.py::task_create would run." in result.output
+    assert "task_right.py::task_create would run." in result.output
+
+
 def test_explain_collects_all_producers_once(tmp_path):
     source = """
     from pathlib import Path

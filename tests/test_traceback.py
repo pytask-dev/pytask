@@ -163,6 +163,20 @@ def test_tb_modes(runner, tmp_path, mode, monkeypatch):
         assert "Traceback (most recent call last):" in output
 
 
+@pytest.mark.parametrize("width", [40, 80])
+def test_tb_line_reserves_space_for_error(runner, tmp_path, monkeypatch, width):
+    monkeypatch.setattr(console, "width", width)
+    (tmp_path / "task_estimate_regression_coefficients.py").write_text(
+        "def task_bootstrap_standard_errors_by_region(): raise ValueError('bad input')"
+    )
+    result = runner.invoke(cli, [str(tmp_path), "--tb=line"])
+    assert result.exit_code == ExitCode.FAILED
+    line = next(line for line in result.output.splitlines() if "ValueError" in line)
+    assert line.startswith("…")
+    assert line.endswith("region - ValueError: bad input")
+    assert len(line) <= width
+
+
 def test_tb_auto_is_default(runner, tmp_path, monkeypatch):
     monkeypatch.setattr(console, "width", 240)
     (tmp_path / "task_tb.py").write_text(

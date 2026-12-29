@@ -21,8 +21,22 @@
     color: inherit;
     background: transparent;
 }
+/* If the script fails to initialize, fall back to the static transcript. */
+@keyframes replay-show-transcript {
+    to { clip-path: none; }
+}
+@keyframes replay-hide-prompt {
+    to { visibility: hidden; }
+}
+
 /* Paint the prompt before JavaScript initializes the viewport observer. */
 @media (scripting: enabled) and (prefers-reduced-motion: no-preference) {
+    .pytask-replay:not([data-state]) .transcript {
+        animation: replay-show-transcript 0s 3s forwards;
+    }
+    .pytask-replay:not([data-state])::before {
+        animation: replay-hide-prompt 0s 3s forwards;
+    }
     .pytask-replay:is(:not([data-state]), [data-state="waiting"])::before {
         content: "$ ▌" / "";
         position: absolute;

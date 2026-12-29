@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 from typing import ClassVar
 from typing import Self
 
+from rich.cells import get_character_cell_size
 from rich.rule import Rule
 from rich.text import Text
 from rich.theme import Theme
@@ -89,6 +90,28 @@ _COMPACT_TRACEBACK = Theme(
 )
 
 
+def _failure_line(name: Text, summary: str, width: int) -> Text:
+    """Reserve room for the error and keep the most specific end of the task name."""
+    error = Text(summary, style="red")
+    # Leave some space for the task even when the message itself is very long.
+    reserved = min(
+        error.cell_len, max(width * 2 // 3, Text(summary.partition(":")[0]).cell_len)
+    )
+    budget = width - reserved - len(" - ")
+    if budget <= 1:
+        return error
+    if name.cell_len > budget:
+        remaining = budget - 1
+        start = len(name)
+        for char in reversed(name.plain):
+            remaining -= get_character_cell_size(char)
+            if remaining < 0:
+                break
+            start -= 1
+        name = Text.assemble("…", name[start:])
+    return Text.assemble(name, " - ", error)
+
+
 @dataclass
 class ExecutionReport:
     """A report for an executed task."""
@@ -140,8 +163,8 @@ class ExecutionReport:
         if self.tb == "no":
             return
         if self.tb == "line":
-            yield Text.assemble(
-                task_name, " - ", (exception_summary(self.exc_info), "red")
+            yield _failure_line(
+                task_name, exception_summary(self.exc_info), console_options.max_width
             )
             return
         traceback = Traceback(self.exc_info, mode=self.tb)

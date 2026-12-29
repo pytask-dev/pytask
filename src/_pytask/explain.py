@@ -304,6 +304,7 @@ def _print_grouped_explanations(
 
 def _print_plan(session: Session, reports: list[ExecutionReport]) -> None:
     """Keep decisions and reasons together in execution order."""
+    names = Counter(report.task.name.rpartition("::")[2] for report in reports)
     previous = None
     for report in reports:
         task = report.task
@@ -319,13 +320,15 @@ def _print_plan(session: Session, reports: list[ExecutionReport]) -> None:
         ]
         marker, color = terminal.task_marker(report.outcome)
         console.print(Text.assemble((f"{marker} ", color), name))
-        for reason in _plan_reasons(session, report):
+        for reason in _plan_reasons(session, report, names):
             console.print(Text(f"  {reason}", style=terminal.CONTEXT))
     if reports:
         console.print()
 
 
-def _plan_reasons(session: Session, report: ExecutionReport) -> Iterator[str]:
+def _plan_reasons(
+    session: Session, report: ExecutionReport, names: Counter[str]
+) -> Iterator[str]:
     messages = {
         TaskOutcome.SKIP: "Skipped by marker.",
         TaskOutcome.SKIP_PREVIOUS_FAILED: "A previous task failed.",
@@ -349,7 +352,8 @@ def _plan_reasons(session: Session, report: ExecutionReport) -> Iterator[str]:
             session.config["root"].name + "/"
         )
         if reason.reason == "cascade":
-            yield f"{name.rpartition('::')[2]} would run."
+            short = name.rpartition("::")[2]
+            yield f"{name if names[short] > 1 else short} would run."
         elif reason.reason == "missing":
             yield f"{name} is missing."
         elif reason.reason == "changed":
