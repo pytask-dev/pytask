@@ -10,7 +10,6 @@ import pytest
 from _pytask.config.resolver import resolve_config
 from _pytask.config.runtime import Config
 from _pytask.config.runtime import ConfigInvocation
-from _pytask.config.runtime import RuntimeState
 from _pytask.config.runtime import Settings
 from _pytask.config.runtime import create_legacy_config
 from _pytask.config.schema import ConfigSchema
@@ -18,6 +17,8 @@ from _pytask.config.schema import Option
 from _pytask.config.schema import Origin
 from _pytask.config.schema import PluginSchema
 from _pytask.session import Session
+from _pytask.stash import Stash
+from _pytask.stash import StashKey
 
 
 def _make_schema():
@@ -309,19 +310,22 @@ def test_runtime_adapter_deleted_defaults_and_unknown_keys_do_not_resurrect(tmp_
     assert unknown_config.pop("unknown_contract_option", "fallback") == "fallback"
 
 
-def test_plugin_state_is_separate_from_settings_and_preserves_origin(tmp_path):
+def test_config_stash_is_separate_from_settings_and_preserves_origin(tmp_path):
     schema, key, _ = _make_schema()
     config, resolved = _config_with_level(schema, tmp_path)
+    demo_state = StashKey[dict[str, int]]()
+    other_state = StashKey[dict[str, str]]()
 
-    assert not config.has_plugin_state("demo")
-    assert config.get_plugin_state("demo", "missing") == "missing"
+    assert isinstance(config.stash, Stash)
+    assert demo_state not in config.stash
+    assert config.stash.get(demo_state, "missing") == "missing"
     with pytest.raises(KeyError):
-        config.get_plugin_state("demo")
-    config.set_plugin_state("demo", {"effective_level": 8})
-    assert config.get_plugin_state("demo") == {"effective_level": 8}
-    assert config.has_plugin_state("demo")
+        _ = config.stash[demo_state]
+    config.stash[demo_state] = {"effective_level": 8}
+    assert config.stash[demo_state] == {"effective_level": 8}
+    assert demo_state in config.stash
 
-    # Plugin runtime state is not a user setting or a mapping key.
+    # Stash state is not a user setting or a mapping key.
     assert config.get_value(key) == 4
     assert config.get_config_value(key).origin.layer == "file"
     assert config.get_origin("level") == config.get_origin("plugins.demo.level")
@@ -332,23 +336,14 @@ def test_plugin_state_is_separate_from_settings_and_preserves_origin(tmp_path):
 
     config["effective_level"] = 1
     assert config["effective_level"] == 1
-    assert config.get_plugin_state("demo") == {"effective_level": 8}
+    assert config.stash[demo_state] == {"effective_level": 8}
     assert "effective_level" not in resolved.values
 
-    config.set_plugin_state("other", {"derived": "other"})
-    assert config.get_plugin_state("demo") == {"effective_level": 8}
-    assert config.get_plugin_state("other") == {"derived": "other"}
+    config.stash[other_state] = {"derived": "other"}
+    assert config.stash[demo_state] == {"effective_level": 8}
+    assert config.stash[other_state] == {"derived": "other"}
     assert Settings(resolved)["plugins.demo.level"] == 4
     assert Settings(resolved)["plugins.demo.level"] != 8
-
-    state = RuntimeState()
-    assert not state.has_plugin_state("demo")
-    assert state.get_plugin_state("demo", "fallback") == "fallback"
-    with pytest.raises(KeyError):
-        state.get_plugin_state("demo")
-    state.set_plugin_state("demo", {"cached": True})
-    assert state.plugin_states == {"demo": {"cached": True}}
-    assert state.get_plugin_state("demo") == {"cached": True}
 
 
 def test_runtime_adapter_mapping_operations_agree(tmp_path):
@@ -417,7 +412,7 @@ def test_runtime_adapter_isolates_nested_mutable_settings(tmp_path):
         cast("Any", settings)["nested"] = []
 
 
-def test_session_settings_and_runtime_for_early_and_manual_sessions(tmp_path):
+def test_session_settings_and_config_stash_for_early_and_manual_sessions(tmp_path):
     schema, _, _ = _make_schema()
     resolved = _resolve(
         schema,
@@ -428,20 +423,24 @@ def test_session_settings_and_runtime_for_early_and_manual_sessions(tmp_path):
     )
     config = create_legacy_config(resolved)
     session = Session(config=config)
+    state_key = StashKey[str]()
     assert isinstance(session.config, Config)
-    assert session.runtime is config.runtime
+    assert isinstance(session.config.stash, Stash)
+    session.config.stash[state_key] = "derived"
+    assert session.config.stash[state_key] == "derived"
+    assert not hasattr(session, "stash")
     assert session.settings.get_value("level") == 3
     assert session.settings.get_config_value("level").origin.layer == "file"
     assert session.settings["plugins.demo.level"] == 3
 
     early = Session()
-    assert isinstance(early.runtime, RuntimeState)
+    assert isinstance(early.config.stash, Stash)
     assert early.settings.get_value("missing", "fallback") == "fallback"
     assert dict(early.settings) == {}
 
     manual = Session(config={"force": True})
     assert isinstance(manual.config, Config)
-    assert manual.runtime is manual.config.runtime
+    assert isinstance(manual.config.stash, Stash)
     assert manual.settings.get_value("force") is True
     assert manual.settings.get_origin("force") == Origin("legacy", "config")
 

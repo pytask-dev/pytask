@@ -18,7 +18,6 @@ from _pytask.outcomes import ExitCode
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
-    from _pytask.config.runtime import RuntimeState
     from _pytask.dag_integrity import DAGIntegrity
     from _pytask.node_protocols import PTask
     from _pytask.reports import CollectionReport
@@ -101,11 +100,6 @@ class Session:
     def settings(self) -> Settings:
         """Return a read-only view of the original resolved settings."""
         return self.config.settings
-
-    @property
-    def runtime(self) -> RuntimeState:
-        """Return runtime-only state separate from resolved user settings."""
-        return self.config.runtime
 
     @classmethod
     def from_config(cls, config: Config | Mapping[str, Any]) -> Session:

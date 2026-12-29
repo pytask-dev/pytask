@@ -18,7 +18,7 @@ redact secret values and share validation with builds.
 
 `Settings` exposes the resolved snapshot. `Config` isolates mutable hook values from
 that snapshot and translates aliases on access. An alias and its canonical key share one
-entry. Derived objects such as a detected executable belong in `RuntimeState` so they
+entry. Derived objects such as a detected executable belong in `config.stash` so they
 cannot overwrite the original value or its origin.
 
 The mutable resolution result remains internal to resolution and inspection. Keeping

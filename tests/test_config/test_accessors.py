@@ -7,7 +7,10 @@ import pytest
 
 from _pytask.pluginmanager import hookimpl
 from pytask import ExitCode
+from pytask import StashKey
 from pytask import build
+
+DEMO_STATE = StashKey[dict[str, int]]()
 
 
 def _register_plugin_for_build(monkeypatch: pytest.MonkeyPatch, plugin: object) -> None:
@@ -38,7 +41,7 @@ class DemoPlugin:
 
     @hookimpl
     def pytask_parse_config(self, config):
-        config.set_plugin_state("demo", {"level": config["plugins.demo.level"]})
+        config.stash[DEMO_STATE] = {"level": config["plugins.demo.level"]}
 
 
 def test_config_accessors_and_plugin_state(tmp_path, monkeypatch, pytestconfig):
@@ -73,10 +76,9 @@ def test_config_accessors_and_plugin_state(tmp_path, monkeypatch, pytestconfig):
     assert config_value.value == 2
     assert config_value.origin.layer == "file"
 
-    assert config.get_plugin_state("demo") == {"level": 2}
-    assert session.runtime is config.runtime
-    assert session.runtime is not None
-    assert session.runtime.get_plugin_state("demo") == {"level": 2}
+    assert config.stash[DEMO_STATE] == {"level": 2}
+    assert not hasattr(session, "stash")
+    assert not hasattr(session, "runtime")
     assert session.settings.get_value("level") == 2
     assert session.settings.get_value("plugins.demo.level") == 2
     assert "plugins.demo.level" in session.settings

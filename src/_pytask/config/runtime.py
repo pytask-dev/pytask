@@ -24,6 +24,7 @@ from _pytask.config.schema import T
 from _pytask.config.schema import _clone_config_value
 from _pytask.config.schema import is_unset
 from _pytask.config.schema import read_config_file
+from _pytask.stash import Stash
 
 if TYPE_CHECKING:
     import click
@@ -37,7 +38,6 @@ _D = TypeVar("_D")
 __all__ = [
     "Config",
     "ConfigInvocation",
-    "RuntimeState",
     "Settings",
     "create_legacy_config",
     "get_active_invocation",
@@ -101,30 +101,6 @@ _OMIT_DEFAULTS = frozenset(
 )
 
 
-@dataclass
-class RuntimeState:
-    """Runtime-only state kept separate from resolved user settings."""
-
-    plugin_states: dict[str, Any] = field(default_factory=dict)
-
-    def set_plugin_state(self, namespace: str, state: Any) -> None:
-        """Store derived runtime state for a plugin namespace."""
-        self.plugin_states[namespace] = state
-
-    def get_plugin_state(self, namespace: str, default: Any = _MISSING) -> Any:
-        """Return plugin runtime state or a default."""
-        if namespace in self.plugin_states:
-            return self.plugin_states[namespace]
-        if default is not _MISSING:
-            return default
-        msg = f"No runtime state registered for plugin {namespace!r}."
-        raise KeyError(msg)
-
-    def has_plugin_state(self, namespace: str) -> bool:
-        """Return whether a plugin registered runtime state."""
-        return namespace in self.plugin_states
-
-
 class _SchemaLookup:
     """Shared schema-aware, read-only configuration lookup."""
 
@@ -183,16 +159,18 @@ class _SchemaLookup:
 
 
 class Config(_SchemaLookup, MutableMapping[str, Any]):
-    """Mutable hook configuration with one entry per canonical key."""
+    """Mutable hook configuration with one entry per canonical key.
+
+    ``stash`` holds typed process-local plugin state and is separate from
+    configuration values, settings snapshots and provenance.
+    """
 
     def __init__(
         self,
         resolved: ResolvedConfig | Mapping[str, Any] | None = None,
-        *,
-        runtime: RuntimeState | None = None,
     ) -> None:
         self.settings = Settings(resolved)
-        self.runtime = runtime or RuntimeState()
+        self.stash = Stash()
         self._touched: set[str] = set()
         super().__init__(
             self.settings.schema,
@@ -284,18 +262,6 @@ class Config(_SchemaLookup, MutableMapping[str, Any]):
                 previous.origin = origin
             previous.value = value
         return value
-
-    def set_plugin_state(self, namespace: str, state: Any) -> None:
-        """Store derived runtime state for a plugin namespace."""
-        self.runtime.set_plugin_state(namespace, state)
-
-    def get_plugin_state(self, namespace: str, default: Any = _MISSING) -> Any:
-        """Return plugin runtime state or a default."""
-        return self.runtime.get_plugin_state(namespace, default)
-
-    def has_plugin_state(self, namespace: str) -> bool:
-        """Return whether a plugin registered runtime state."""
-        return self.runtime.has_plugin_state(namespace)
 
 
 class Settings(_SchemaLookup, Mapping[str, Any]):

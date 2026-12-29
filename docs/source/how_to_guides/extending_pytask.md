@@ -135,7 +135,9 @@ Plugins can read their options through the schema-aware config accessors. Aliase
 resolved automatically and values expose provenance:
 
 ```py
-from pytask import Config, hookimpl
+from pytask import Config, StashKey, hookimpl
+
+MY_PLUGIN_STATE = StashKey[dict[str, int]]()
 
 
 @hookimpl
@@ -144,14 +146,17 @@ def pytask_parse_config(config: Config) -> None:
     origin = config.get_origin(TIMEOUT)
 
     # Store derived runtime state separately from the raw user input.
-    config.set_plugin_state("my_plugin", {"effective_timeout": timeout * 2})
+    config.stash[MY_PLUGIN_STATE] = {"effective_timeout": timeout * 2}
 
 
 @hookimpl
 def pytask_post_parse(config: Config) -> None:
-    state = config.get_plugin_state("my_plugin")
+    state = config.stash[MY_PLUGIN_STATE]
     ...
 ```
+
+`config.stash` is process-local and is not serialized to workers. Store only
+coordinator-side derived state there, and create stash keys once at module level.
 
 Use `pytask_validate_config(config: Config)` for pure cross-option validation that
 should run both in `pytask config validate` and before execution. Validators must not
@@ -160,7 +165,7 @@ initialize backends, register plugins, or mutate configuration.
 Legacy flat-key access (`config["timeout"]`, `config.get(...)`) and mutations remain
 supported for backward compatibility. `config` exposes effective legacy state, while
 `session.settings` is a read-only, isolated view of the original resolved settings and
-their provenance. `session.runtime` holds derived runtime state. See the
+their provenance. `config.stash` holds typed process-local derived plugin state. See the
 [configuration migration guide](migrating_configuration.md#plugin-authors).
 
 ## Packaging a plugin

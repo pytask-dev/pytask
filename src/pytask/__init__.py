@@ -19,7 +19,6 @@ from _pytask.collect_utils import parse_products_from_task_function
 from _pytask.compat import check_for_optional_program
 from _pytask.compat import import_optional_dependency
 from _pytask.config.runtime import Config
-from _pytask.config.runtime import RuntimeState
 from _pytask.config.runtime import Settings
 from _pytask.config.schema import CliOption
 from _pytask.config.schema import ConfigSchema
@@ -160,7 +159,6 @@ __all__ = [
     "PythonNode",
     "ResolvingDependenciesError",
     "Resources",
-    "RuntimeState",
     "Session",
     "Settings",
     "ShowCapture",
