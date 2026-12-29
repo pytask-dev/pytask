@@ -79,7 +79,7 @@ test = [
 typing = ["ty>=0.0.91"]
 
 [project.urls]
-Changelog = "https://pytask-dev.readthedocs.io/en/stable/changes.html"
+Changelog = "https://pytask-dev.readthedocs.io/en/stable/changelog.html"
 Documentation = "https://pytask-dev.readthedocs.io/en/stable"
 Github = "https://github.com/pytask-dev/pytask"
 Homepage = "https://pytask-dev.readthedocs.io/en/stable"
