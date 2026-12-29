@@ -19,6 +19,7 @@ from _pytask.config.migrate import _locate_migration_file
 from _pytask.config.migrate import _migrate_document
 from _pytask.config.migrate import _parse_migration_file
 from _pytask.config.migrate import _validate_migrated_text
+from _pytask.config.resolver import _scrub_secret
 from _pytask.config.runtime import ConfigInvocation
 from _pytask.config.runtime import create_legacy_config
 from _pytask.config.runtime import resolve_invocation
@@ -190,9 +191,22 @@ def _resolve_cli_config(
 
 
 def _redact_entry(entry: dict[str, Any], spec: OptionSpec | None) -> dict[str, Any]:
-    if spec is not None and spec.secret:
-        entry = {**entry, "value": "<redacted>"}
-    return entry
+    if spec is None or not spec.secret:
+        return entry
+    secret_value = entry.get("value")
+    redacted = {**entry, "value": "<redacted>"}
+
+    def _clean(text: Any) -> str:
+        value = str(text)
+        if "<redacted>" in value:
+            return value
+        return _scrub_secret(value, secret_value)
+
+    if "origin" in redacted:
+        redacted["origin"] = _clean(redacted["origin"])
+    if "shadowed" in redacted:
+        redacted["shadowed"] = [_clean(origin) for origin in redacted["shadowed"]]
+    return redacted
 
 
 def _selected_entries(  # noqa: C901, PLR0912, PLR0915
@@ -260,13 +274,15 @@ def _selected_entries(  # noqa: C901, PLR0912, PLR0915
                     break
             if found:
                 parent_spec = schema.get(prefix)
-                redacted = parent_spec is not None and parent_spec.secret
-                entry = {
-                    "key": canonical,
-                    "value": "<redacted>" if redacted else _jsonable(value),
-                    "origin": str(parent.origin),
-                    "shadowed": [str(origin) for origin in parent.shadowed],
-                }
+                entry = _redact_entry(
+                    {
+                        "key": canonical,
+                        "value": _jsonable(value),
+                        "origin": str(parent.origin),
+                        "shadowed": [str(origin) for origin in parent.shadowed],
+                    },
+                    parent_spec,
+                )
                 if canonical not in seen:
                     seen.add(canonical)
                     selected.append(entry)
@@ -521,7 +537,7 @@ def describe_command(
     default=False,
     help="Treat configuration warnings as errors.",
 )
-def validate_command(
+def validate_command(  # noqa: C901, PLR0912
     config_path: Path | None,
     no_config: bool,
     overrides: tuple[str, ...],
@@ -551,7 +567,19 @@ def validate_command(
         config = create_legacy_config(resolved, pm=storage.get())
         validate_config(config, pm=storage.get())
     except Exception as exc:  # noqa: BLE001
-        _fail_from_exception(exc)
+        if isinstance(exc, click.ClickException):
+            message = exc.format_message().removeprefix("Error: ")
+        else:
+            message = str(exc)
+        schema = resolved.schema
+        if schema is not None:
+            for spec in schema.specs():
+                if not spec.secret:
+                    continue
+                config_value = resolved.values.get(spec.key)
+                if config_value is not None:
+                    message = _scrub_secret(message, config_value.value)
+        _fail(message)
         return
 
     for message in resolved.warnings:
