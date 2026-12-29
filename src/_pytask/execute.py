@@ -55,11 +55,12 @@ from _pytask.typing import is_task_generator
 if TYPE_CHECKING:
     from collections.abc import Generator
 
+    from _pytask.config.runtime import Config
     from _pytask.session import Session
 
 
 @hookimpl
-def pytask_post_parse(config: dict[str, Any]) -> None:
+def pytask_post_parse(config: Config) -> None:
     """Adjust the configuration after intermediate values have been parsed."""
     if config["show_errors_immediately"]:
         config["pm"].register(ShowErrorsImmediatelyPlugin)

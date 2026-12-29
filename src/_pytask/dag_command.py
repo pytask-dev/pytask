@@ -35,6 +35,7 @@ from _pytask.traceback import Traceback
 if TYPE_CHECKING:
     import networkx as nx
 
+    from _pytask.config.schema import ConfigSchema
     from _pytask.dag_graph import DAG
 
 
@@ -70,7 +71,7 @@ _HELP_TEXT_RANK_DIRECTION: str = (
 
 
 @hookimpl
-def pytask_config_schema(schema: Any) -> None:
+def pytask_config_schema(schema: ConfigSchema) -> None:
     from _pytask.config.schema import CliOption  # noqa: PLC0415
 
     """Register DAG configuration options."""

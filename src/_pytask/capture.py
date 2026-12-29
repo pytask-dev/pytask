@@ -58,12 +58,13 @@ if TYPE_CHECKING:
     from types import TracebackType
 
     from _pytask.config.runtime import Config
+    from _pytask.config.schema import ConfigSchema
     from _pytask.node_protocols import PTask
     from _pytask.session import Session
 
 
 @hookimpl
-def pytask_config_schema(schema: Any) -> None:
+def pytask_config_schema(schema: ConfigSchema) -> None:
     from _pytask.config.schema import CliOption  # noqa: PLC0415
 
     """Register capture configuration options."""

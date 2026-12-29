@@ -19,15 +19,13 @@ from _pytask.config.migrate import _locate_migration_file
 from _pytask.config.migrate import _migrate_document
 from _pytask.config.migrate import _parse_migration_file
 from _pytask.config.migrate import _validate_migrated_text
-from _pytask.config.runtime import ConfigInvocation
+from _pytask.config.resolver import resolve_config
 from _pytask.config.runtime import create_legacy_config
-from _pytask.config.runtime import resolve_invocation
+from _pytask.config.runtime import discover_config
 from _pytask.config.schema import REDACTED
 from _pytask.config.schema import ConfigSchema
 from _pytask.config.schema import OptionSpec
-from _pytask.config.schema import read_config_file
 from _pytask.config.setup import build_schema
-from _pytask.config.utils import find_project_root_and_config
 from _pytask.config.validation import validate_config
 from _pytask.exceptions import ConfigurationError
 from _pytask.outcomes import ExitCode
@@ -135,50 +133,13 @@ def _resolve_cli_config(
     """Resolve configuration for a config subcommand."""
     pm = storage.get()
     schema = build_schema(pm)
-    cwd = Path.cwd()
-
-    if no_config:
-        file_path: Path | None = None
-        file_values: dict[str, Any] = {}
-        file_table: str | None = None
-        root = cwd
-        explicit_config = False
-    elif config_path is not None:
-        path = Path(config_path)
-        if not path.is_absolute():
-            path = cwd / path
-        path = path.resolve()
-        file_values, meta = read_config_file(path)
-        file_path = path
-        file_table = meta["table"]
-        root = path.parent
-        explicit_config = True
-    else:
-        root, file_path = find_project_root_and_config([cwd])
-        if file_path is not None:
-            file_values, meta = read_config_file(file_path)
-            file_table = meta["table"]
-        else:
-            file_values = {}
-            file_table = None
-        explicit_config = False
-
-    invocation = ConfigInvocation(
-        command=command,
-        file_values=file_values,
-        file_path=file_path,
-        file_table=file_table,
-        root=root,
-        overrides=[str(override) for override in overrides],
-        strict=strict,
-        no_config=no_config,
-        fallback_paths=[root] if explicit_config else [cwd],
-        explicit_config=explicit_config,
-    )
+    invocation = discover_config(command, [Path.cwd()], config_path, isolated=no_config)
+    invocation.overrides = list(overrides)
+    invocation.strict = strict
 
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", PytaskWarning)
-        resolved = resolve_invocation(pm, invocation, schema)
+        resolved = resolve_config(schema, invocation)
 
     _drop_consumed_legacy_unknowns(pm, resolved)
 

@@ -23,6 +23,8 @@ if TYPE_CHECKING:
 
     from pluggy import PluginManager
 
+    from _pytask.config.schema import ConfigSchema
+
 
 _LOADED_HOOK_MODULES: weakref.WeakKeyDictionary[Any, set[str]] = (
     weakref.WeakKeyDictionary()
@@ -251,7 +253,7 @@ def _parse_ignore(value: Any, _layer: str) -> list[str]:
 
 
 @hookimpl
-def pytask_config_schema(schema: Any) -> None:
+def pytask_config_schema(schema: ConfigSchema) -> None:
     from _pytask.config.schema import CliOption  # noqa: PLC0415
 
     """Register common CLI and configuration options."""

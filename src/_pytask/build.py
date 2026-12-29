@@ -39,6 +39,8 @@ if TYPE_CHECKING:
 
     from _pytask.capture_utils import CaptureMethod
     from _pytask.capture_utils import ShowCapture
+    from _pytask.config.runtime import Config
+    from _pytask.config.schema import ConfigSchema
     from _pytask.node_protocols import PTask
 
 
@@ -49,7 +51,7 @@ def pytask_extend_command_line_interface(cli: click.Group) -> None:
 
 
 @hookimpl
-def pytask_post_parse(config: dict[str, Any]) -> None:
+def pytask_post_parse(config: Config) -> None:
     """Fill cache of file hashes with stored hashes."""
     with suppress(Exception):
         path = config["root"] / ".pytask" / "file_hashes.json"
@@ -310,7 +312,7 @@ def build(  # noqa: PLR0913
 
 
 @hookimpl
-def pytask_config_schema(schema: Any) -> None:
+def pytask_config_schema(schema: ConfigSchema) -> None:
     from _pytask.config.schema import CliOption  # noqa: PLC0415
 
     """Register build configuration options."""

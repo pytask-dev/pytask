@@ -84,9 +84,8 @@ def pytask_configure(pm: PluginManager, raw_config: dict[str, Any]) -> Config:
 def pytask_config_schema(schema: ConfigSchema) -> None:
     """Register typed configuration options and namespaces.
 
-    Use ``schema.for_plugin(namespace)`` to register options with relative keys,
-    default command scope and inferred ownership. Options may include
-    ``cli=CliOption(...)`` metadata; pytask derives the Click option from the same
+    Pass typed options to ``schema.register(*options)``. The canonical key
+    determines plugin ownership. With ``cli=CliOption(...)``, pytask uses the same
     declaration for configuration files, ``-O`` overrides, programmatic arguments and
     the CLI.
     """

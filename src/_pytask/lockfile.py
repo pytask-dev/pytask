@@ -7,7 +7,6 @@ from dataclasses import dataclass
 from itertools import chain
 from pathlib import Path
 from typing import TYPE_CHECKING
-from typing import Any
 
 import msgspec
 from packaging.version import InvalidVersion
@@ -24,6 +23,7 @@ from _pytask.pluginmanager import hookimpl
 from _pytask.tree_util import tree_leaves
 
 if TYPE_CHECKING:
+    from _pytask.config.runtime import Config
     from _pytask.session import Session
     from _pytask.typing import NodePath
 
@@ -419,7 +419,7 @@ class LockfileState:
 
 
 @hookimpl
-def pytask_post_parse(config: dict[str, Any]) -> None:
+def pytask_post_parse(config: Config) -> None:
     """Initialize the lockfile state."""
     if not _should_initialize_lockfile_state(config.get("command")):
         return

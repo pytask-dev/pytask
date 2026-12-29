@@ -30,6 +30,8 @@ from _pytask.pluginmanager import hookimpl
 if TYPE_CHECKING:
     from collections.abc import Generator
 
+    from _pytask.config.runtime import Config
+    from _pytask.config.schema import ConfigSchema
     from _pytask.node_protocols import PTask
     from _pytask.reports import CollectionReport
     from _pytask.reports import ExecutionReport
@@ -40,7 +42,7 @@ _LIVE_DISPLAY_OWNER: LiveManager | None = None
 
 
 @hookimpl
-def pytask_config_schema(schema: Any) -> None:
+def pytask_config_schema(schema: ConfigSchema) -> None:
     from _pytask.config.schema import CliOption  # noqa: PLC0415
 
     """Register live table configuration options."""
@@ -66,7 +68,7 @@ def pytask_config_schema(schema: Any) -> None:
 
 
 @hookimpl
-def pytask_post_parse(config: dict[str, Any]) -> None:
+def pytask_post_parse(config: Config) -> None:
     """Post-parse the configuration."""
     live_manager = LiveManager()
     config["pm"].register(live_manager, "live_manager")

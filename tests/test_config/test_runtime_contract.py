@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from enum import Enum
 from typing import Any
 from typing import cast
 
@@ -8,11 +9,12 @@ import pytest
 
 from _pytask.config.resolver import resolve_config
 from _pytask.config.runtime import Config
+from _pytask.config.runtime import ConfigInvocation
 from _pytask.config.runtime import RuntimeState
 from _pytask.config.runtime import Settings
 from _pytask.config.runtime import create_legacy_config
 from _pytask.config.schema import ConfigSchema
-from _pytask.config.schema import OptionKey
+from _pytask.config.schema import Option
 from _pytask.config.schema import Origin
 from _pytask.config.schema import PluginSchema
 from _pytask.session import Session
@@ -40,21 +42,10 @@ def _make_schema():
 
 
 def _resolve(schema, tmp_path, **kwargs):
-    params = {
-        "command": "build",
-        "file_values": {},
-        "file_path": None,
-        "file_table": None,
-        "cli_values": {},
-        "api_values": {},
-        "overrides": [],
-        "command_paths": None,
-        "strict": False,
-        "root": tmp_path,
-        "fallback_paths": [tmp_path],
-    }
-    params.update(kwargs)
-    return resolve_config(schema, **params)
+    return resolve_config(
+        schema,
+        ConfigInvocation("build", root=tmp_path, fallback_paths=[tmp_path], **kwargs),
+    )
 
 
 def _config_with_level(schema, tmp_path, level=4):
@@ -83,8 +74,6 @@ def test_plugin_schema_relative_keys_defaults_and_ownership():
         aliases=("level",),
     )
 
-    assert isinstance(handle, OptionKey)
-    assert str(handle) == handle.key == "plugins.demo.level"
     assert handle == "plugins.demo.level"
     assert hash(handle) == hash("plugins.demo.level")
 
@@ -135,7 +124,7 @@ def test_plugin_schema_relative_keys_defaults_and_ownership():
     assert core_spec.commands == ("*",)
 
 
-def test_option_key_typed_lookup_through_config_and_view(tmp_path):
+def test_typed_lookup_through_config_and_settings(tmp_path):
     schema, key, _ = _make_schema()
     file_path = tmp_path / "pyproject.toml"
     resolved = _resolve(
@@ -165,17 +154,11 @@ def test_option_key_typed_lookup_through_config_and_view(tmp_path):
     assert config.get_origin("level") == config_value.origin
     assert config.get_origin("plugins.demo.level") == config_value.origin
 
-    view = config.for_plugin("demo")
-    assert view.get_value(key) == 4
-    assert view.get_value("level") == 4
-    assert view.get_value("plugins.demo.level") == 4
-    assert view.has_value(key)
-    assert view.get_config_value(key).key == "plugins.demo.level"
-    assert view.get_config_value(key).value == 4
-    assert view.get_origin(key) == config_value.origin
-    assert view.values() == {"level": 4}
+    option = Option[int]("plugins.demo.level", default=1, type=int)
+    assert config[option] == Settings(resolved)[option] == 4
+    assert config.get_origin(option) == config_value.origin
 
-    missing = OptionKey("missing", namespace="demo")
+    missing = Option[int]("plugins.demo.missing", default=0)
     assert config.get_value(missing, "fallback") == "fallback"
     with pytest.raises(KeyError):
         config.get_value(missing)
@@ -246,8 +229,7 @@ def test_runtime_adapter_updates_canonical_values_and_aliases(tmp_path):
     assert config["level"] == 11
     assert config.get_origin("level") == Origin("cli", "cli:contract")
 
-    view = config.for_plugin("demo")
-    view.set_value("level", 12)
+    config.set_value("plugins.demo.level", 12)
     assert config.get_value(key) == 12
     assert config.get_origin("level") == Origin("cli", "cli:contract")
 
@@ -255,7 +237,7 @@ def test_runtime_adapter_updates_canonical_values_and_aliases(tmp_path):
     assert config["plugins.demo.level"] == 13
     assert config.get_origin("level").layer == "legacy"
     assert [k for k in resolved.values if k.endswith("level")] == ["plugins.demo.level"]
-    assert resolved.to_flat_dict()["level"] == 4
+    assert create_legacy_config(resolved).copy()["level"] == 4
 
 
 def test_runtime_adapter_pop_and_deletion_do_not_resurrect_values(tmp_path):
@@ -331,20 +313,12 @@ def test_plugin_state_is_separate_from_settings_and_preserves_origin(tmp_path):
     schema, key, _ = _make_schema()
     config, resolved = _config_with_level(schema, tmp_path)
 
-    view = config.for_plugin("demo")
-    assert not view.has_state()
     assert not config.has_plugin_state("demo")
-    assert view.get_state("missing") == "missing"
     assert config.get_plugin_state("demo", "missing") == "missing"
     with pytest.raises(KeyError):
-        view.get_state()
-    with pytest.raises(KeyError):
         config.get_plugin_state("demo")
-
-    view.set_state({"effective_level": 8})
-    assert view.get_state() == {"effective_level": 8}
+    config.set_plugin_state("demo", {"effective_level": 8})
     assert config.get_plugin_state("demo") == {"effective_level": 8}
-    assert view.has_state()
     assert config.has_plugin_state("demo")
 
     # Plugin runtime state is not a user setting or a mapping key.
@@ -353,20 +327,19 @@ def test_plugin_state_is_separate_from_settings_and_preserves_origin(tmp_path):
     assert config.get_origin("level") == config.get_origin("plugins.demo.level")
     assert "effective_level" not in config
     assert "effective_level" not in resolved.values
-    assert "effective_level" not in resolved.to_public_dict()
+    assert "effective_level" not in Settings(resolved)
     assert "effective_level" not in config.copy()
 
     config["effective_level"] = 1
     assert config["effective_level"] == 1
-    assert view.get_state() == {"effective_level": 8}
+    assert config.get_plugin_state("demo") == {"effective_level": 8}
     assert "effective_level" not in resolved.values
 
-    other_view = config.for_plugin("other")
-    other_view.set_state({"derived": "other"})
-    assert view.get_state() == {"effective_level": 8}
+    config.set_plugin_state("other", {"derived": "other"})
+    assert config.get_plugin_state("demo") == {"effective_level": 8}
     assert config.get_plugin_state("other") == {"derived": "other"}
-    assert resolved.to_public_dict()["plugins.demo.level"] == 4
-    assert resolved.to_public_dict()["plugins.demo.level"] != 8
+    assert Settings(resolved)["plugins.demo.level"] == 4
+    assert Settings(resolved)["plugins.demo.level"] != 8
 
     state = RuntimeState()
     assert not state.has_plugin_state("demo")
@@ -459,7 +432,7 @@ def test_session_settings_and_runtime_for_early_and_manual_sessions(tmp_path):
     assert session.runtime is config.runtime
     assert session.settings.get_value("level") == 3
     assert session.settings.get_config_value("level").origin.layer == "file"
-    assert session.settings.for_plugin("demo").get_value("level") == 3
+    assert session.settings["plugins.demo.level"] == 3
 
     early = Session()
     assert isinstance(early.runtime, RuntimeState)
@@ -471,3 +444,18 @@ def test_session_settings_and_runtime_for_early_and_manual_sessions(tmp_path):
     assert manual.runtime is manual.config.runtime
     assert manual.settings.get_value("force") is True
     assert manual.settings.get_origin("force") == Origin("legacy", "config")
+
+
+def test_api_values_are_never_override_instructions(tmp_path):
+    class Choice(Enum):
+        UNSET = "user-value"
+
+    schema = ConfigSchema()
+    schema.add_option("choice", default=None)
+    schema.add_option("items", type=list, default=[])
+    for items in [("__append__", "jobs*.py"), ("__nested__", "a", "b", "c")]:
+        result = _resolve(
+            schema, tmp_path, api_values={"items": items, "choice": Choice.UNSET}
+        )
+        assert result.values["items"].value == list(items)
+        assert result.values["choice"].value is Choice.UNSET

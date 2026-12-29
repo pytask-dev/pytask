@@ -38,6 +38,7 @@ if TYPE_CHECKING:
     from typing import NoReturn
 
     from _pytask.config.runtime import Config
+    from _pytask.config.schema import ConfigSchema
     from _pytask.reports import ExecutionReport
 
 
@@ -124,7 +125,7 @@ class DurationNameSpace:
 
 
 @hookimpl
-def pytask_config_schema(schema: Any) -> None:
+def pytask_config_schema(schema: ConfigSchema) -> None:
     from _pytask.config.schema import CliOption  # noqa: PLC0415
 
     """Register profile configuration options."""

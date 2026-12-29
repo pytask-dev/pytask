@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
-from typing import Any
 
 from _pytask.config.utils import is_experimental_execution
 from _pytask.dag_utils import node_and_neighbors
@@ -15,6 +14,7 @@ from _pytask.pluginmanager import hookimpl
 from _pytask.provisional_utils import collect_provisional_products
 
 if TYPE_CHECKING:
+    from _pytask.config.runtime import Config
     from _pytask.node_protocols import PNode
     from _pytask.node_protocols import PTask
     from _pytask.reports import ExecutionReport
@@ -22,7 +22,7 @@ if TYPE_CHECKING:
 
 
 @hookimpl
-def pytask_parse_config(config: dict[str, Any]) -> None:
+def pytask_parse_config(config: Config) -> None:
     """Add the marker to the configuration."""
     config["markers"]["persist"] = (
         "Prevent execution of a task if all products exist and even if something has "

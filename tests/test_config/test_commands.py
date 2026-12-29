@@ -4,29 +4,14 @@ import json
 import textwrap
 import tomllib
 
-import click
-
 from _pytask.config import commands as config_command
-from _pytask.config.commands import pytask_extend_command_line_interface
 from _pytask.config.schema import ConfigSchema
-
-
-@click.group()
-def config_cli() -> None:
-    """Root CLI with the config command group for isolated tests."""
-
-
-pytask_extend_command_line_interface(config_cli)
-
-
-def _write_config(tmp_path, content: str):
-    path = tmp_path / "pyproject.toml"
-    path.write_text(textwrap.dedent(content), encoding="utf-8")
-    return path
+from tests.test_config.cli_helpers import config_cli
+from tests.test_config.cli_helpers import write_config
 
 
 def test_show_text_marks_unknown_and_includes_values(runner, tmp_path, monkeypatch):
-    _write_config(
+    write_config(
         tmp_path,
         """
         [tool.pytask]
@@ -46,7 +31,7 @@ def test_show_text_marks_unknown_and_includes_values(runner, tmp_path, monkeypat
 
 
 def test_show_json_with_origins_and_override(runner, tmp_path, monkeypatch):
-    _write_config(
+    write_config(
         tmp_path,
         """
         [tool.pytask]
@@ -81,7 +66,7 @@ def test_show_json_with_origins_and_override(runner, tmp_path, monkeypatch):
 def test_show_origin_flag_and_key_filter_by_alias_and_dotted_path(
     runner, tmp_path, monkeypatch
 ):
-    _write_config(
+    write_config(
         tmp_path,
         """
         [tool.pytask]
@@ -168,7 +153,7 @@ def test_show_toml_and_redacts_secret_values(runner, tmp_path, monkeypatch):
 
 
 def test_show_no_config_uses_defaults(runner, tmp_path, monkeypatch):
-    _write_config(
+    write_config(
         tmp_path,
         """
         [tool.pytask]
@@ -200,7 +185,7 @@ def test_show_missing_explicit_config_fails(runner, tmp_path):
 
 
 def test_show_unknown_key_filter_fails(runner, tmp_path, monkeypatch):
-    _write_config(tmp_path, "[tool.pytask]\ncheck_casing_of_paths = false\n")
+    write_config(tmp_path, "[tool.pytask]\ncheck_casing_of_paths = false\n")
     monkeypatch.chdir(tmp_path)
 
     result = runner.invoke(config_cli, ["config", "show", "not_a_key"])
@@ -242,7 +227,7 @@ def test_describe_json_and_table(runner):
 
 
 def test_validate_success(runner, tmp_path, monkeypatch):
-    _write_config(
+    write_config(
         tmp_path,
         """
         [tool.pytask]
@@ -259,7 +244,7 @@ def test_validate_success(runner, tmp_path, monkeypatch):
 
 
 def test_validate_invalid_value_fails(runner, tmp_path, monkeypatch):
-    _write_config(
+    write_config(
         tmp_path,
         """
         [tool.pytask]
@@ -275,7 +260,7 @@ def test_validate_invalid_value_fails(runner, tmp_path, monkeypatch):
 
 
 def test_validate_strict_rejects_unknown_key(runner, tmp_path, monkeypatch):
-    _write_config(tmp_path, "[tool.pytask]\nnot_an_option = 1\n")
+    write_config(tmp_path, "[tool.pytask]\nnot_an_option = 1\n")
     monkeypatch.chdir(tmp_path)
 
     result = runner.invoke(config_cli, ["config", "validate", "--strict-config"])

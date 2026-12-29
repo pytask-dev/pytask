@@ -375,8 +375,7 @@ def test_schema_generated_cli_option_integrates_with_config_precedence(
 
             @hookimpl
             def pytask_parse_config(config):
-                view = config.for_plugin("demo")
-                value = view.get_config_value("level")
+                value = config.get_config_value("plugins.demo.level")
                 Path({str(output)!r}).write_text(
                     f"{{value.value}}|{{value.origin.layer}}"
                 )

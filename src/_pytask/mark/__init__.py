@@ -31,6 +31,8 @@ if TYPE_CHECKING:
     from pathlib import Path
     from typing import NoReturn
 
+    from _pytask.config.runtime import Config
+    from _pytask.config.schema import ConfigSchema
     from _pytask.dag_graph import DAG
     from _pytask.node_protocols import PTask
 
@@ -82,7 +84,7 @@ def pytask_extend_command_line_interface(cli: click.Group) -> None:
 
 
 @hookimpl
-def pytask_config_schema(schema: Any) -> None:
+def pytask_config_schema(schema: ConfigSchema) -> None:
     from _pytask.config.schema import CliOption  # noqa: PLC0415
 
     """Register marker and expression configuration options."""
@@ -122,7 +124,7 @@ def pytask_config_schema(schema: Any) -> None:
 
 
 @hookimpl
-def pytask_parse_config(config: dict[str, Any]) -> None:
+def pytask_parse_config(config: Config) -> None:
     """Parse marker related options."""
     MARK_GEN.config = config
 
@@ -134,7 +136,7 @@ def pytask_unconfigure() -> None:
 
 
 @hookimpl
-def pytask_post_parse(config: dict[str, Any]) -> None:
+def pytask_post_parse(config: Config) -> None:
     config["markers"] = parse_markers(config["markers"])
 
 

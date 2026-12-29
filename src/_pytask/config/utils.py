@@ -7,16 +7,12 @@ import tomllib
 from pathlib import Path
 from typing import TYPE_CHECKING
 from typing import Any
-from typing import cast
 
 import click
 
 from _pytask.config.runtime import build_bootstrap_state
-from _pytask.config.schema import is_unset
 from _pytask.config.schema import read_config_file
 from _pytask.exceptions import ConfigurationError
-from _pytask.shared import parse_paths
-from _pytask.shared import to_list
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -25,8 +21,6 @@ if TYPE_CHECKING:
 __all__ = [
     "find_project_root_and_config",
     "is_experimental_execution",
-    "normalize_programmatic_config",
-    "read_config",
     "set_defaults_from_config",
 ]
 
@@ -43,8 +37,8 @@ def set_defaults_from_config(  # noqa: C901
     except ConfigurationError as e:
         raise click.FileError(filename=str(value or "<config>"), hint=str(e)) from None
 
-    config_path = state["config_path"]
-    root = state["root"]
+    config_path = state.file_path
+    root = state.root
 
     # Keep context.params populated for the hook-module callback and legacy code.
     context.params["config"] = config_path
@@ -59,7 +53,7 @@ def set_defaults_from_config(  # noqa: C901
         declared_names = {
             param.name for param in context.command.params if param.name is not None
         }
-        file_values = state["file_values"]
+        file_values = state.file_values
         # Backward compatibility: legacy option callbacks may inspect non-Click
         # configuration values through ``ctx.params``.
         expanded = file_values
@@ -96,60 +90,6 @@ def set_defaults_from_config(  # noqa: C901
                     break
             context.default_map[default_key] = default_value
     return config_path
-
-
-def normalize_programmatic_config(
-    raw_config: dict[str, Any],
-    *,
-    command: str,
-    defaults_from_cli: dict[str, Any],
-) -> dict[str, Any]:
-    """Normalize programmatic raw_config inputs (legacy compatibility helper)."""
-    raw_config = {**defaults_from_cli, **raw_config}
-    raw_config["command"] = command
-    raw_config["paths"] = _normalize_paths_value(raw_config["paths"])
-    _normalize_config_value(raw_config)
-
-    if raw_config["config"] is not None:
-        config_from_file, _ = read_config_file(Path(raw_config["config"]))
-        if "paths" in config_from_file:
-            paths = config_from_file["paths"]
-            paths = [
-                raw_config["config"].parent.joinpath(path).resolve()
-                for path in to_list(paths)
-            ]
-            config_from_file["paths"] = paths
-        raw_config = {**config_from_file, **raw_config}
-
-    return raw_config
-
-
-def _normalize_paths_value(paths_value: Any) -> list[Path]:
-    """Normalize paths from programmatic inputs."""
-    if isinstance(paths_value, tuple):
-        paths_value = list(paths_value)
-    if not isinstance(paths_value, (Path, list)):
-        msg = f"paths must be Path or list, got {type(paths_value)}"
-        raise TypeError(msg)
-    return parse_paths(cast("Path | list[Path]", paths_value))
-
-
-def _normalize_config_value(raw_config: dict[str, Any]) -> None:
-    """Normalize config value from programmatic inputs."""
-    config_value = raw_config["config"]
-    if is_unset(config_value):
-        config_value = None
-        raw_config["config"] = None
-    if config_value is not None:
-        if not isinstance(config_value, (str, Path)):
-            msg = f"config must be str or Path, got {type(config_value)}"
-            raise TypeError(msg)
-        raw_config["config"] = Path(config_value).resolve()
-        raw_config["root"] = raw_config["config"].parent
-    else:
-        raw_config["root"], raw_config["config"] = find_project_root_and_config(
-            raw_config["paths"]
-        )
 
 
 def find_project_root_and_config(
@@ -194,38 +134,6 @@ def find_project_root_and_config(
         root = common_ancestor
 
     return root, config_path
-
-
-def read_config(
-    path: Path, sections: str = "tool.pytask.ini_options"
-) -> dict[str, Any]:
-    """Read pytask configuration from a TOML file.
-
-    Supports both the legacy ``[tool.pytask.ini_options]`` and the canonical
-    ``[tool.pytask]`` table.
-    """
-    values, meta = read_config_file(path)
-    if meta["table"] is None:
-        sections_ = sections.split(".")
-        config = tomllib.loads(path.read_text(encoding="utf-8"))
-        for section in sections_:
-            config = config[section]
-        return config
-    if meta["table"] != sections and sections == "tool.pytask.ini_options":
-        return values
-    if meta["table"] == sections or sections == "tool.pytask.ini_options":
-        if "paths" in values:
-            paths = values["paths"]
-            if isinstance(paths, str):
-                values["paths"] = [path.parent.joinpath(paths).resolve()]
-            elif isinstance(paths, list) and all(isinstance(p, str) for p in paths):
-                values["paths"] = [path.parent.joinpath(p).resolve() for p in paths]
-        return values
-    sections_ = sections.split(".")
-    config = tomllib.loads(path.read_text(encoding="utf-8"))
-    for section in sections_:
-        config = config[section]
-    return config
 
 
 def is_experimental_execution(config: Mapping[str, Any]) -> bool:

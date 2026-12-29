@@ -28,11 +28,14 @@ from _pytask.traceback import Traceback
 
 if TYPE_CHECKING:
     from collections.abc import Generator
+    from collections.abc import Mapping
     from types import FrameType
     from types import TracebackType
 
     from pluggy import PluginManager
 
+    from _pytask.config.runtime import Config
+    from _pytask.config.schema import ConfigSchema
     from _pytask.session import Session
     from _pytask.task_result import TaskResult
 
@@ -44,7 +47,7 @@ def _parse_pdbcls_config_value(value: Any, _layer: str) -> Any:
 
 
 @hookimpl
-def pytask_config_schema(schema: Any) -> None:
+def pytask_config_schema(schema: ConfigSchema) -> None:
     from _pytask.config.schema import CliOption  # noqa: PLC0415
 
     """Register debugger configuration options."""
@@ -117,13 +120,13 @@ def _pdbcls_callback(
 
 
 @hookimpl
-def pytask_parse_config(config: dict[str, Any]) -> None:
+def pytask_parse_config(config: Config) -> None:
     """Parse the debugger configuration."""
     config["pdbcls"] = _parse_pdbcls(config.get("pdbcls"))
 
 
 @hookimpl(trylast=True)
-def pytask_post_parse(config: dict[str, Any]) -> None:
+def pytask_post_parse(config: Config) -> None:
     """Post parse the configuration.
 
     Register the plugins in this step to let other plugins influence the pdb or trace
@@ -161,7 +164,7 @@ class PytaskPDB:
     """Pseudo PDB that defers to the real pdb."""
 
     _pluginmanager: PluginManager | None = None
-    _config: dict[str, Any] | None = None
+    _config: Mapping[str, Any] | None = None
     _saved: ClassVar[list[tuple[Any, ...]]] = []
     _recursive_debug: int = 0
     _wrapped_pdb_cls: tuple[type[pdb.Pdb], type[pdb.Pdb]] | None = None

@@ -10,17 +10,14 @@ plugin-local runtime state.
 ## Accessors and plugin state
 
 ::: _pytask.config.runtime.Config
-::: _pytask.config.runtime.LegacyConfigDict
 ::: _pytask.config.runtime.Settings
-::: _pytask.config.runtime.PluginConfigView
-::: _pytask.config.runtime.PluginSettingsView
 ::: _pytask.config.runtime.RuntimeState
 
 ## Schema registration
 
 ::: _pytask.config.schema.ConfigSchema
 ::: _pytask.config.schema.PluginSchema
-::: _pytask.config.schema.OptionKey
+::: _pytask.config.schema.Option
 ::: _pytask.config.schema.CliOption
 ::: _pytask.config.schema.OptionSpec
 

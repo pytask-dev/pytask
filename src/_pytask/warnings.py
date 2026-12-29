@@ -9,7 +9,6 @@ from __future__ import annotations
 from collections import defaultdict
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
-from typing import Any
 
 from rich.padding import Padding
 from rich.panel import Panel
@@ -28,12 +27,14 @@ if TYPE_CHECKING:
     from rich.console import ConsoleOptions
     from rich.console import RenderResult
 
+    from _pytask.config.runtime import Config
+    from _pytask.config.schema import ConfigSchema
     from _pytask.node_protocols import PTask
     from _pytask.session import Session
 
 
 @hookimpl
-def pytask_config_schema(schema: Any) -> None:
+def pytask_config_schema(schema: ConfigSchema) -> None:
     from _pytask.config.schema import CliOption  # noqa: PLC0415
 
     """Register warning configuration options."""
@@ -48,14 +49,14 @@ def pytask_config_schema(schema: Any) -> None:
 
 
 @hookimpl
-def pytask_parse_config(config: dict[str, Any]) -> None:
+def pytask_parse_config(config: Config) -> None:
     """Parse the configuration."""
     config["filterwarnings"] = parse_filterwarnings(config.get("filterwarnings"))
     config["markers"]["filterwarnings"] = "Add a filter for a warning to a task."
 
 
 @hookimpl
-def pytask_post_parse(config: dict[str, Any]) -> None:
+def pytask_post_parse(config: Config) -> None:
     """Activate the warnings plugin if not disabled."""
     if not config["disable_warnings"]:
         config["pm"].register(WarningsNameSpace)

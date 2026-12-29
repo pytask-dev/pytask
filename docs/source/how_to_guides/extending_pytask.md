@@ -81,36 +81,34 @@ participate in validation, `-O/--override`, `pytask config show/describe` and
 
 ```py title="my_plugin.py"
 import click
-from pytask import CliOption, ConfigSchema, OptionKey, hookimpl
+from pytask import CliOption, ConfigSchema, Option, hookimpl
 
-TIMEOUT: OptionKey[int] = OptionKey("timeout", namespace="my_plugin")
+TIMEOUT = Option[int](
+    "plugins.my_plugin.timeout",
+    type=click.IntRange(1, 300),
+    default=30,
+    help="Timeout in seconds.",
+    aliases=("timeout",),
+    cli=CliOption("--timeout", metavar="SECONDS"),
+)
 
 
 @hookimpl
 def pytask_config_schema(schema: ConfigSchema) -> None:
-    schema.for_plugin("my_plugin").add_option(
-        TIMEOUT,
-        type=click.IntRange(1, 300),
-        default=30,
-        help="Timeout in seconds.",
-        aliases=("timeout",),  # old flat key for backward compatibility
-        cli=CliOption(("--timeout",), metavar="SECONDS"),
-    )
+    schema.register(TIMEOUT)
 ```
 
-`schema.for_plugin(namespace)` prefixes relative keys with `plugins.<namespace>.`,
-defaults the command scope to all commands and infers plugin ownership. The option is
-stored canonically under `plugins.my_plugin.timeout`. `OptionKey` is a typed string
-handle with stable canonical identity: `str(TIMEOUT) == "plugins.my_plugin.timeout"` and
-equality with the plain canonical string holds. Old flat names remain available as
-deprecated aliases for input and compatibility access during the 0.8 cycle.
+The declaration carries the type through registration, reads, and writes. `TIMEOUT.key`
+is the canonical string `plugins.my_plugin.timeout`. The schema infers the plugin owner
+from this key. Existing projects can still use `timeout` during the 0.8 migration
+period. New projects should use the canonical name.
 
 `cli=` is optional. Without it, the option is config-only. With `cli=`, pytask generates
 the Click option for the listed commands from the same declaration, so validation, help
 text, defaults, and types cannot drift between the CLI and configuration file. Supported
 metadata includes `param_decls`, `commands`, `help`, `metavar`, `type`, `multiple`,
 `count`, `is_flag`, `hidden`, `show_default`, `is_eager`, `expose_value`, `callback`,
-`nargs`, and an escape hatch `click_kwargs`. `cli` may also be a list of `CliOption`
+`nargs`, and an escape hatch `click_kwargs`. `cli` may also be a tuple of `CliOption`
 objects when a flag has different help text or command scopes per command.
 
 For example, a repeatable flag uses the normal Click metadata while configuration files
@@ -142,7 +140,7 @@ from pytask import Config, hookimpl
 
 @hookimpl
 def pytask_parse_config(config: Config) -> None:
-    timeout: int = config.get_value(TIMEOUT)  # typed lookup by OptionKey
+    timeout: int = config[TIMEOUT]
     origin = config.get_origin(TIMEOUT)
 
     # Store derived runtime state separately from the raw user input.

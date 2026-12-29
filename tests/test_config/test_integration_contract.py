@@ -9,7 +9,6 @@ import pytest
 
 from _pytask import pluginmanager as pluginmanager_module
 from _pytask.config.runtime import Config
-from _pytask.config.runtime import LegacyConfigDict
 from _pytask.config.schema import CliOption
 from _pytask.warnings_utils import PytaskWarning
 from pytask import ExitCode
@@ -75,9 +74,8 @@ def _write_hook_plugin(tmp_path, record_path):
 
             @hookimpl
             def pytask_parse_config(config):
-                view = config.for_plugin("contract")
                 Path({str(record_path)!r}).write_text(
-                    str(view.get_value("level"))
+                    str(config.get_value("plugins.contract.level"))
                 )
             """
         ).lstrip(),
@@ -104,11 +102,11 @@ class ContractPlugin:
 
     @hookimpl
     def pytask_validate_config(self, config):
-        self.validated.append(config.for_plugin("contract").get_value("level"))
+        self.validated.append(config.get_value("plugins.contract.level"))
 
     @hookimpl
     def pytask_parse_config(self, config):
-        self.parsed.append(config.for_plugin("contract").get_value("level"))
+        self.parsed.append(config.get_value("plugins.contract.level"))
 
 
 class ValidationPlugin:
@@ -127,8 +125,7 @@ class ValidationPlugin:
     @hookimpl
     def pytask_validate_config(self, config):
         assert isinstance(config, Config)
-        assert LegacyConfigDict is Config
-        limit = config.for_plugin("check").get_value("limit")
+        limit = config.get_value("plugins.check.limit")
         self.events.append(("validate", limit))
         if limit > 10:
             msg = "check.limit must be at most 10"
@@ -136,13 +133,11 @@ class ValidationPlugin:
 
     @hookimpl
     def pytask_parse_config(self, config):
-        self.events.append(("parse", config.for_plugin("check").get_value("limit")))
+        self.events.append(("parse", config.get_value("plugins.check.limit")))
 
     @hookimpl
     def pytask_post_parse(self, config):
-        self.events.append(
-            ("post_parse", config.for_plugin("check").get_value("limit"))
-        )
+        self.events.append(("post_parse", config.get_value("plugins.check.limit")))
 
 
 def test_precedence_defaults_file_override_cli_and_python(

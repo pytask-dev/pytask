@@ -215,6 +215,13 @@ missing-attribute = "ignore"
 unresolved-reference = "ignore"
 unsupported-operator = "ignore"
 
+[[tool.ty.overrides]]
+include = ["tests/test_config/test_schema_contract.py"]
+
+[tool.ty.overrides.rules]
+invalid-argument-type = "error"
+unused-ignore-comment = "error"
+
 [tool.ty.src]
 include = ["src", "tests"]
 exclude = ["src/_pytask/_hashlib.py"]

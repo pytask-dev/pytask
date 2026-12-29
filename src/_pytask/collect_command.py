@@ -42,6 +42,7 @@ from _pytask.tree_util import tree_leaves
 if TYPE_CHECKING:
     from typing import NoReturn
 
+    from _pytask.config.schema import ConfigSchema
     from _pytask.typing import NodePath
 
 
@@ -61,7 +62,7 @@ def pytask_extend_command_line_interface(cli: click.Group) -> None:
 
 
 @hookimpl
-def pytask_config_schema(schema: Any) -> None:
+def pytask_config_schema(schema: ConfigSchema) -> None:
     from _pytask.config.schema import CliOption  # noqa: PLC0415
 
     """Register collect configuration options."""

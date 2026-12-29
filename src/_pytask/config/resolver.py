@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import enum
-import os
 import tomllib
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -18,13 +16,14 @@ from _pytask.config.schema import ConfigValue
 from _pytask.config.schema import OptionSpec
 from _pytask.config.schema import Origin
 from _pytask.config.schema import _jsonable
+from _pytask.config.schema import is_unset
 from _pytask.config.schema import parse_override_value
 from _pytask.exceptions import ConfigurationError
 from _pytask.shared import parse_paths
 from _pytask.shared import to_list
 
 if TYPE_CHECKING:
-    from _pytask.warnings_utils import PytaskWarning  # noqa: F401
+    from _pytask.config.runtime import ConfigInvocation
 
 
 @dataclass
@@ -35,20 +34,8 @@ class RawEntry:
     value: Any
     origin: Origin
     base_dir: Path | None = None
-
-
-_OMIT_DEFAULTS = frozenset(
-    {
-        "experimental",
-        "executor",
-        "executors",
-        "default_executor",
-        "default_async_executor",
-        "exclusive_groups",
-        "lockfile_path",
-        "hook_module",
-    }
-)
+    append: bool = False
+    path: tuple[str, ...] = ()
 
 
 def _secret_text_candidates(value: Any) -> list[str]:
@@ -104,36 +91,23 @@ def _convert_spec(
 class ResolvedConfig:
     """Resolved configuration with provenance."""
 
-    def __init__(self) -> None:
-        self.values: dict[str, ConfigValue] = {}
+    def __init__(self, schema: ConfigSchema, invocation: ConfigInvocation) -> None:
+        self.values: dict[str, ConfigValue[Any]] = {}
         self.unknown: dict[str, RawEntry] = {}
         self.warnings: list[str] = []
         self.deprecated: list[str] = []
-        self.all_keys: list[str] = []
-        self.file_table: str | None = None
-        self.config_path: Path | None = None
-        self.root: Path | None = None
-        self.command: str = "build"
-        self.schema: ConfigSchema | None = None
-        self.strict: bool = False
-
-    def value(self, key: str) -> Any:
-        """Return the resolved value for a key."""
-        if key in self.values:
-            return self.values[key].value
-        return None
-
-    def origin(self, key: str) -> Origin | None:
-        """Return the origin for a key."""
-        if key in self.values:
-            return self.values[key].origin
-        return None
+        self.file_table = invocation.file_table
+        self.config_path = invocation.file_path
+        self.root = invocation.root or (
+            self.config_path.parent if self.config_path else Path.cwd()
+        )
+        self.command = invocation.command
+        self.schema = schema
+        self.strict = invocation.strict
 
     def redact_text(self, text: str) -> str:
         """Scrub resolved secret values from arbitrary diagnostic text."""
         schema = self.schema
-        if schema is None:
-            return text
         for spec in schema.specs():
             if not spec.secret:
                 continue
@@ -142,43 +116,13 @@ class ResolvedConfig:
                 text = _scrub_secret(text, config_value.value)
         return text
 
-    def to_flat_dict(self) -> dict[str, Any]:
-        """Derive a legacy flat compatibility mapping from canonical values."""
-        result: dict[str, Any] = {
-            "root": self.root,
-            "config": self.config_path,
-            "command": self.command,
-        }
-        schema = self.schema
-        for key, config_value in self.values.items():
-            if key in _OMIT_DEFAULTS and config_value.origin.layer == "default":
-                continue
-            result[key] = config_value.value
-            if schema is not None:
-                spec = schema.get(key)
-                if spec is not None:
-                    for alias in spec.aliases:
-                        result[alias] = config_value.value
-        for key, entry in self.unknown.items():
-            result[key] = entry.value
-        return result
-
-    def to_public_dict(self) -> dict[str, Any]:
-        """Return dotted keys mapped to resolved values."""
-        result = {}
-        for key, config_value in self.values.items():
-            result[key] = config_value.value
-        for key, entry in self.unknown.items():
-            result[key] = entry.value
-        return result
-
     def entries(self, *, redact: bool = True) -> list[dict[str, Any]]:
         """Return serializable entries including provenance."""
         out = []
         schema = self.schema
         for key in sorted(self.values):
             cv = self.values[key]
-            spec = schema.get(key) if schema is not None else None
+            spec = schema.get(key)
             value: Any = (
                 REDACTED
                 if redact and spec is not None and spec.secret
@@ -226,29 +170,15 @@ def _expand_nested_values(
     return result
 
 
-def resolve_config(  # noqa: C901, PLR0913
-    schema: ConfigSchema,
-    *,
-    command: str,
-    file_values: dict[str, Any] | None,
-    file_path: Path | None,
-    file_table: str | None,
-    cli_values: dict[str, Any] | None,
-    api_values: dict[str, Any] | None,
-    overrides: list[str] | None,
-    command_paths: list[Path] | None,
-    strict: bool,
-    root: Path | None = None,
-    fallback_paths: list[Path] | None = None,
-    default_paths: list[Path] | None = None,
+def resolve_config(  # noqa: C901
+    schema: ConfigSchema, invocation: ConfigInvocation
 ) -> ResolvedConfig:
-    """Resolve all layers into a typed configuration with provenance."""
-    resolved = ResolvedConfig()
-    resolved.command = command
-    resolved.schema = schema
-    resolved.strict = strict
-    resolved.config_path = file_path
-    resolved.file_table = file_table
+    """Resolve the supplied layers in increasing precedence order."""
+    file_values = invocation.file_values
+    file_path = invocation.file_path
+    file_table = invocation.file_table
+    strict = invocation.strict
+    resolved = ResolvedConfig(schema, invocation)
 
     # Defaults layer.
     for spec in schema.specs():
@@ -302,28 +232,21 @@ def resolve_config(  # noqa: C901, PLR0913
                 RawEntry(key=key, value=value, origin=origin, base_dir=base)
             )
 
-    override_entries = _parse_overrides(schema, overrides or [])
-    cli_entries = _field_entries(schema, cli_values or {}, "cli", "cli")
-    api_entries = _field_entries(schema, api_values or {}, "programmatic", "api")
+    override_entries = _parse_overrides(schema, invocation.overrides)
+    cli_entries = _field_entries(invocation.cli_values, "cli", "cli")
+    api_entries = _field_entries(invocation.api_values, "programmatic", "api")
 
     for entries in (file_entries, override_entries, cli_entries, api_entries):
         for entry in entries:
             _apply_entry(schema, resolved, entry)
 
-    # Resolve paths specially: determine root/config first.
-    resolved.root = root or _resolve_root(
-        resolved,
-        command_paths=command_paths,
-        file_path=file_path,
-        default_paths=default_paths,
-    )
-    _finalize_paths(resolved, schema, fallback_paths=fallback_paths)
+    _finalize_paths(resolved, fallback_paths=invocation.fallback_paths)
 
     resolved.warnings = [
-        resolved.redact_text(message) for message in _dedupe(resolved.warnings)
+        resolved.redact_text(message) for message in dict.fromkeys(resolved.warnings)
     ]
     resolved.deprecated = [
-        resolved.redact_text(message) for message in _dedupe(resolved.deprecated)
+        resolved.redact_text(message) for message in dict.fromkeys(resolved.deprecated)
     ]
 
     if strict and (resolved.warnings or resolved.deprecated):
@@ -335,44 +258,12 @@ def resolve_config(  # noqa: C901, PLR0913
     return resolved
 
 
-def _dedupe(items: list[str]) -> list[str]:
-    seen: set[str] = set()
-    out: list[str] = []
-    for item in items:
-        if item not in seen:
-            seen.add(item)
-            out.append(item)
-    return out
-
-
-def _field_entries(
-    schema: ConfigSchema, values: dict[str, Any], layer: str, ref_prefix: str
-) -> list[RawEntry]:
-    entries: list[RawEntry] = []
-    for key, value in values.items():
-        if value is UNSET or (isinstance(value, enum.Enum) and value.name == "UNSET"):
-            continue
-        canonical, _is_alias, _ = schema.resolve_alias(key)
-        spec = schema.get(canonical)
-        if spec is not None:
-            # Ignore values for options that belong to another command when
-            # sourced from Click entries.
-            entries.append(
-                RawEntry(
-                    key=key,
-                    value=value,
-                    origin=Origin(layer, f"{ref_prefix}:{key}"),
-                )
-            )
-        else:
-            entries.append(
-                RawEntry(
-                    key=key,
-                    value=value,
-                    origin=Origin(layer, f"{ref_prefix}:{key}"),
-                )
-            )
-    return entries
+def _field_entries(values: dict[str, Any], layer: str, prefix: str) -> list[RawEntry]:
+    return [
+        RawEntry(key, value, Origin(layer, f"{prefix}:{key}"))
+        for key, value in values.items()
+        if not is_unset(value)
+    ]
 
 
 def _match_nested_prefix(schema: ConfigSchema, key: str) -> str | None:
@@ -386,7 +277,7 @@ def _match_nested_prefix(schema: ConfigSchema, key: str) -> str | None:
     return max(candidates, key=len)
 
 
-def _parse_overrides(  # noqa: C901, PLR0912, PLR0915
+def _parse_overrides(  # noqa: C901, PLR0912
     schema: ConfigSchema, overrides: list[str]
 ) -> list[RawEntry]:
     entries: list[RawEntry] = []
@@ -434,7 +325,6 @@ def _parse_overrides(  # noqa: C901, PLR0912, PLR0915
             except tomllib.TOMLDecodeError:
                 # Allow bare strings for nested values.
                 value = raw_value.strip()
-            wrapped: Any = ("__nested__", nested, value, sign)
         else:
             try:
                 value = parse_override_value(spec, raw_value)
@@ -446,12 +336,13 @@ def _parse_overrides(  # noqa: C901, PLR0912, PLR0915
                     )
                     raise ConfigurationError(msg) from None
                 raise
-            wrapped = value if sign == "=" else ("__append__", value)
         origin_ref = f"-O {key}{sign}"
         origin = Origin("override", origin_ref)
         # Keep the original spelling so deprecated aliases are diagnosed in
         # _apply_entry instead of being silently canonicalized.
-        entries.append(RawEntry(key=key, value=wrapped, origin=origin))
+        entries.append(
+            RawEntry(key, value, origin, append=sign == "+=", path=nested or ())
+        )
     return entries
 
 
@@ -515,24 +406,10 @@ def _apply_entry(  # noqa: C901, PLR0912, PLR0915
         raise ConfigurationError(msg)
 
     value = entry.value
-    merge = spec.merge
-    nested_info: tuple[tuple[str, ...], Any, str] | None = None
-    if isinstance(value, tuple) and len(value) == 2 and value[0] == "__append__":  # noqa: PLR2004
-        merge = "append"
-        value = value[1]
-    elif isinstance(value, tuple) and len(value) == 4 and value[0] == "__nested__":  # noqa: PLR2004
-        nested_info = (value[1], value[2], value[3])
-        value = value[2]
-
+    merge = "append" if entry.append and not entry.path else spec.merge
     base_dir = entry.base_dir
-    if nested_info is not None:
-        if not _is_mapping_option(spec):
-            msg = (
-                f"Option {spec.key!r} is not mapping-valued and does not "
-                "support nested overrides."
-            )
-            raise ConfigurationError(msg)
-        parts, nested_value, sign = nested_info
+    if entry.path:
+        parts, nested_value = entry.path, entry.value
         nested_key = ".".join((canonical, *parts))
         existing_parent = resolved.values.get(canonical)
         if existing_parent is not None:
@@ -561,7 +438,7 @@ def _apply_entry(  # noqa: C901, PLR0912, PLR0915
                 target[part] = {}
             target = target[part]
         leaf = parts[-1]
-        if sign == "+=":
+        if entry.append:
             existing_leaf = target.get(leaf)
             if isinstance(existing_leaf, list):
                 value_append = list(existing_leaf)
@@ -615,7 +492,7 @@ def _apply_entry(  # noqa: C901, PLR0912, PLR0915
     else:
         shadowed = []
 
-    if nested_info is not None:
+    if entry.path:
         value = _convert_spec(spec, value, layer=entry.origin.layer, base_dir=base_dir)
 
     resolved.values[canonical] = ConfigValue(
@@ -668,34 +545,8 @@ def _resolve_relative_path_value(spec: OptionSpec, value: Any, base_dir: Path) -
     return value
 
 
-def _resolve_root(
-    resolved: ResolvedConfig,  # noqa: ARG001
-    *,
-    command_paths: list[Path] | None,
-    file_path: Path | None,
-    default_paths: list[Path] | None,
-) -> Path:
-    if file_path is not None:
-        return file_path.parent
-    if command_paths:
-        try:
-            common = Path(os.path.commonpath([str(p) for p in command_paths]))
-        except ValueError:
-            common = Path.cwd()
-        if common.is_file():
-            common = common.parent
-        return common
-    if default_paths:
-        try:
-            return Path(os.path.commonpath([str(p) for p in default_paths]))
-        except ValueError:
-            return Path.cwd()
-    return Path.cwd()
-
-
 def _finalize_paths(
     resolved: ResolvedConfig,
-    schema: ConfigSchema,  # noqa: ARG001
     *,
     fallback_paths: list[Path] | None = None,
 ) -> None:

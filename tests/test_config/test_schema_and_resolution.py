@@ -541,10 +541,9 @@ def test_schema_cli_metadata_supports_flags_multiple_and_count(tmp_path, runner)
 
             @hookimpl
             def pytask_parse_config(config):
-                view = config.for_plugin("demo")
                 Path(VALUE_FILE).write_text(
-                    f"{view.get_value('flag')}|{view.get_value('tags')}|"
-                    f"{view.get_value('verbosity')}"
+                    f"{config.get_value('plugins.demo.flag')}|{config.get_value('plugins.demo.tags')}|"
+                    f"{config.get_value('plugins.demo.verbosity')}"
                 )
             """
         ).replace("VALUE_FILE", repr((tmp_path / "values.txt").as_posix()))

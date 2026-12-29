@@ -16,7 +16,6 @@ from _pytask.config.schema import CliOption
 from _pytask.config.schema import ConfigSchema
 from _pytask.config.schema import OptionSpec
 from _pytask.shared import parse_markers
-from _pytask.shared import parse_paths
 from _pytask.shared import to_list
 from _pytask.warnings_utils import parse_filterwarnings
 
@@ -361,15 +360,6 @@ def _parse_task_files(value: Any, _layer: str) -> list[str]:
         msg = "'task_files' must be a list of patterns."
         raise TypeError(msg)
     return values
-
-
-def _path_list(value: Any, _layer: str) -> list[Path]:
-    if isinstance(value, (str, Path)):
-        value = [value]
-    if not isinstance(value, (list, tuple)):
-        msg = f"paths must be Path or list, got {type(value)}"
-        raise TypeError(msg)
-    return parse_paths([Path(p) for p in value])
 
 
 def _register_core_specs(schema: ConfigSchema) -> None:

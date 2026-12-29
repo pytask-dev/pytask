@@ -38,8 +38,7 @@ class DemoPlugin:
 
     @hookimpl
     def pytask_parse_config(self, config):
-        view = config.for_plugin("demo")
-        view.set_state({"level": view.get_value("level")})
+        config.set_plugin_state("demo", {"level": config["plugins.demo.level"]})
 
 
 def test_config_accessors_and_plugin_state(tmp_path, monkeypatch, pytestconfig):
@@ -74,23 +73,13 @@ def test_config_accessors_and_plugin_state(tmp_path, monkeypatch, pytestconfig):
     assert config_value.value == 2
     assert config_value.origin.layer == "file"
 
-    view = config.for_plugin("demo")
-    assert view.get_value("level") == 2
-    assert view.has_value("level")
-    view_origin = view.get_origin("level")
-    assert view_origin is not None
-    assert view_origin.layer == "file"
-    assert view.values() == {"level": 2}
     assert config.get_plugin_state("demo") == {"level": 2}
-    assert view.get_state() == {"level": 2}
-    assert view.has_state()
     assert session.runtime is config.runtime
     assert session.runtime is not None
     assert session.runtime.get_plugin_state("demo") == {"level": 2}
     assert session.settings.get_value("level") == 2
     assert session.settings.get_value("plugins.demo.level") == 2
     assert "plugins.demo.level" in session.settings
-    assert session.settings.for_plugin("demo").values() == {"level": 2}
 
     # Defaults for config-only and omitted keys remain accessible.
     assert config.has_value("experimental")
@@ -104,7 +93,7 @@ def test_config_accessors_and_plugin_state(tmp_path, monkeypatch, pytestconfig):
         config.get_value("missing_key")
 
     # Legacy and canonical keys stay synchronized on writes.
-    view.set_value("level", 5)
+    config.set_value("plugins.demo.level", 5)
     assert config["level"] == 5
     assert config["plugins.demo.level"] == 5
     config["level"] = 7

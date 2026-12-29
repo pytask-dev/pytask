@@ -19,15 +19,12 @@ from _pytask.collect_utils import parse_products_from_task_function
 from _pytask.compat import check_for_optional_program
 from _pytask.compat import import_optional_dependency
 from _pytask.config.runtime import Config
-from _pytask.config.runtime import LegacyConfigDict
-from _pytask.config.runtime import PluginConfigView
-from _pytask.config.runtime import PluginSettingsView
 from _pytask.config.runtime import RuntimeState
 from _pytask.config.runtime import Settings
 from _pytask.config.schema import CliOption
 from _pytask.config.schema import ConfigSchema
 from _pytask.config.schema import ConfigValue
-from _pytask.config.schema import OptionKey
+from _pytask.config.schema import Option
 from _pytask.config.schema import OptionSpec
 from _pytask.config.schema import Origin
 from _pytask.config.schema import PluginSchema
@@ -136,7 +133,6 @@ __all__ = [
     "Exit",
     "ExitCode",
     "ImportPathMismatchError",
-    "LegacyConfigDict",
     "Mark",
     "MarkDecorator",
     "MarkGenerator",
@@ -144,7 +140,7 @@ __all__ = [
     "NodeLoadError",
     "NodeNotCollectedError",
     "NodeNotFoundError",
-    "OptionKey",
+    "Option",
     "OptionSpec",
     "Origin",
     "PNode",
@@ -155,9 +151,7 @@ __all__ = [
     "PathNode",
     "Persisted",
     "PickleNode",
-    "PluginConfigView",
     "PluginSchema",
-    "PluginSettingsView",
     "Product",
     "PytaskError",
     "PytaskWarning",

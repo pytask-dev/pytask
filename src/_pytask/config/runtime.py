@@ -3,23 +3,26 @@
 from __future__ import annotations
 
 import contextvars
+import os
 from collections.abc import Iterator
 from collections.abc import Mapping
 from collections.abc import MutableMapping
 from dataclasses import dataclass
 from dataclasses import field
+from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING
 from typing import Any
+from typing import TypeVar
 from typing import overload
 
-from _pytask.config.resolver import resolve_config
 from _pytask.config.schema import ConfigSchema
 from _pytask.config.schema import ConfigValue
-from _pytask.config.schema import OptionKey
+from _pytask.config.schema import Option
 from _pytask.config.schema import Origin
 from _pytask.config.schema import T
 from _pytask.config.schema import _clone_config_value
+from _pytask.config.schema import is_unset
 from _pytask.config.schema import read_config_file
 
 if TYPE_CHECKING:
@@ -29,12 +32,11 @@ if TYPE_CHECKING:
     from _pytask.config.resolver import ResolvedConfig
 
 
+_D = TypeVar("_D")
+
 __all__ = [
     "Config",
     "ConfigInvocation",
-    "LegacyConfigDict",
-    "PluginConfigView",
-    "PluginSettingsView",
     "RuntimeState",
     "Settings",
     "create_legacy_config",
@@ -132,16 +134,19 @@ class _SchemaLookup:
         self.schema = schema
         self._entries = entries
 
-    def _canonical(self, key: str) -> str:
-        return self.schema.resolve_alias(key)[0] if self.schema else str(key)
+    def _canonical(self, key: str | Option[Any]) -> str:
+        return self.schema.resolve_alias(str(key))[0] if self.schema else str(key)
 
     @overload
-    def get_value(self, key: OptionKey[T], default: Any = ...) -> T: ...
+    def get_value(self, key: Option[T]) -> T: ...
+
+    @overload
+    def get_value(self, key: Option[T], default: _D) -> T | _D: ...
 
     @overload
     def get_value(self, key: str, default: Any = ...) -> Any: ...
 
-    def get_value(self, key: str, default: Any = _MISSING) -> Any:
+    def get_value(self, key: str | Option[Any], default: Any = _MISSING) -> Any:
         """Return an isolated configuration value, resolving aliases."""
         entry = self._entries.get(self._canonical(key))
         if entry is not None:
@@ -151,17 +156,17 @@ class _SchemaLookup:
         msg = f"Configuration option {key!r} is not defined."
         raise KeyError(msg)
 
-    def has_value(self, key: str) -> bool:
+    def has_value(self, key: str | Option[Any]) -> bool:
         """Return whether a configuration value exists."""
         return self._canonical(key) in self._entries
 
     @overload
-    def get_config_value(self, key: OptionKey[T]) -> ConfigValue[T]: ...
+    def get_config_value(self, key: Option[T]) -> ConfigValue[T]: ...
 
     @overload
     def get_config_value(self, key: str) -> ConfigValue[Any]: ...
 
-    def get_config_value(self, key: str) -> ConfigValue[Any]:
+    def get_config_value(self, key: str | Option[Any]) -> ConfigValue[Any]:
         """Return an isolated value and provenance for a configuration key."""
         entry = self._entries[self._canonical(key)]
         return ConfigValue(
@@ -171,7 +176,7 @@ class _SchemaLookup:
             list(entry.shadowed),
         )
 
-    def get_origin(self, key: str) -> Origin | None:
+    def get_origin(self, key: str | Option[Any]) -> Origin | None:
         """Return the origin for a key, or None when absent."""
         entry = self._entries.get(self._canonical(key))
         return entry.origin if entry else None
@@ -194,7 +199,8 @@ class Config(_SchemaLookup, MutableMapping[str, Any]):
             {key: self.settings.get_config_value(key) for key in self.settings},
         )
 
-    def _canonical(self, key: str) -> str:
+    def _canonical(self, key: str | Option[Any]) -> str:
+        key = str(key)
         self._touched.add(key)
         self._touched.add(key.rsplit(".", maxsplit=1)[-1])
         return super()._canonical(key)
@@ -204,15 +210,27 @@ class Config(_SchemaLookup, MutableMapping[str, Any]):
         """Return effective canonical origins."""
         return {key: entry.origin for key, entry in self._entries.items()}
 
-    def __getitem__(self, key: str) -> Any:
-        if not isinstance(key, str):
+    @overload
+    def __getitem__(self, key: Option[T]) -> T: ...
+
+    @overload
+    def __getitem__(self, key: str) -> Any: ...
+
+    def __getitem__(self, key: str | Option[Any]) -> Any:
+        if not isinstance(key, (str, Option)):
             raise KeyError(key)
         entry = self._entries[self._canonical(key)]
         if entry.key in _OMIT_DEFAULTS and entry.origin.layer == "default":
             raise KeyError(key)
         return entry.value
 
-    def __setitem__(self, key: str, value: Any) -> None:
+    @overload
+    def __setitem__(self, key: Option[T], value: T) -> None: ...
+
+    @overload
+    def __setitem__(self, key: str, value: Any) -> None: ...
+
+    def __setitem__(self, key: str | Option[Any], value: Any) -> None:
         self.set_value(key, value, origin=Origin("legacy", "config"))
 
     def __delitem__(self, key: str) -> None:
@@ -240,7 +258,7 @@ class Config(_SchemaLookup, MutableMapping[str, Any]):
 
     @overload
     def set_value(
-        self, key: OptionKey[T], value: T, *, origin: Origin | None = None
+        self, key: Option[T], value: T, *, origin: Origin | None = None
     ) -> T: ...
 
     @overload
@@ -248,7 +266,9 @@ class Config(_SchemaLookup, MutableMapping[str, Any]):
         self, key: str, value: Any, *, origin: Origin | None = None
     ) -> Any: ...
 
-    def set_value(self, key: str, value: Any, *, origin: Origin | None = None) -> Any:
+    def set_value(
+        self, key: str | Option[Any], value: Any, *, origin: Origin | None = None
+    ) -> Any:
         """Set a legacy effective value without changing resolved settings."""
         canonical = self._canonical(key)
         previous = self._entries.get(canonical)
@@ -265,10 +285,6 @@ class Config(_SchemaLookup, MutableMapping[str, Any]):
             previous.value = value
         return value
 
-    def for_plugin(self, namespace: str) -> PluginConfigView:
-        """Return a schema-aware mutable view scoped to a plugin namespace."""
-        return PluginConfigView(self, namespace)
-
     def set_plugin_state(self, namespace: str, state: Any) -> None:
         """Store derived runtime state for a plugin namespace."""
         self.runtime.set_plugin_state(namespace, state)
@@ -280,9 +296,6 @@ class Config(_SchemaLookup, MutableMapping[str, Any]):
     def has_plugin_state(self, namespace: str) -> bool:
         """Return whether a plugin registered runtime state."""
         return self.runtime.has_plugin_state(namespace)
-
-
-LegacyConfigDict = Config
 
 
 class Settings(_SchemaLookup, Mapping[str, Any]):
@@ -310,7 +323,13 @@ class Settings(_SchemaLookup, Mapping[str, Any]):
             )
             super().__init__(resolved.schema, entries)
 
-    def __getitem__(self, key: str) -> Any:
+    @overload
+    def __getitem__(self, key: Option[T]) -> T: ...
+
+    @overload
+    def __getitem__(self, key: str) -> Any: ...
+
+    def __getitem__(self, key: str | Option[Any]) -> Any:
         return self.get_value(key)
 
     def __iter__(self) -> Iterator[str]:
@@ -318,97 +337,6 @@ class Settings(_SchemaLookup, Mapping[str, Any]):
 
     def __len__(self) -> int:
         return len(self._entries)
-
-    def for_plugin(self, namespace: str) -> PluginSettingsView:
-        """Return a read-only view scoped to a plugin namespace."""
-        return PluginSettingsView(self, namespace)
-
-
-class PluginSettingsView:
-    """Read-only view of one plugin's configuration namespace."""
-
-    def __init__(self, config: _SchemaLookup, namespace: str) -> None:
-        self._config = config
-        self.namespace = namespace
-        self._prefix = f"plugins.{namespace}."
-
-    def _key(self, key: str) -> str:
-        text = str(key)
-        return text if text.startswith("plugins.") else f"{self._prefix}{text}"
-
-    @overload
-    def get_value(self, key: OptionKey[T], default: Any = ...) -> T: ...
-
-    @overload
-    def get_value(self, key: str, default: Any = ...) -> Any: ...
-
-    def get_value(self, key: str, default: Any = _MISSING) -> Any:
-        """Return a plugin option value, resolving aliases."""
-        return self._config.get_value(self._key(key), default)
-
-    def has_value(self, key: str) -> bool:
-        """Return whether a plugin option exists."""
-        return self._config.has_value(self._key(key))
-
-    @overload
-    def get_config_value(self, key: OptionKey[T]) -> ConfigValue[T]: ...
-
-    @overload
-    def get_config_value(self, key: str) -> ConfigValue[Any]: ...
-
-    def get_config_value(self, key: str) -> ConfigValue[Any]:
-        """Return a plugin option value with provenance."""
-        return self._config.get_config_value(self._key(key))
-
-    def get_origin(self, key: str) -> Origin | None:
-        """Return the provenance of a plugin option."""
-        return self._config.get_origin(self._key(key))
-
-    def values(self) -> dict[str, Any]:
-        """Return the currently registered options for this namespace."""
-        schema = self._config.schema
-        if schema is None:
-            return {}
-        return {
-            spec.key[len(self._prefix) :]: self._config.get_value(spec.key)
-            for spec in schema.specs()
-            if spec.key.startswith(self._prefix)
-        }
-
-
-class PluginConfigView(PluginSettingsView):
-    """Plugin settings with mutable runtime state."""
-
-    _config: Config
-
-    def __init__(self, config: Config, namespace: str) -> None:
-        super().__init__(config, namespace)
-
-    @overload
-    def set_value(
-        self, key: OptionKey[T], value: T, *, origin: Origin | None = None
-    ) -> T: ...
-
-    @overload
-    def set_value(
-        self, key: str, value: Any, *, origin: Origin | None = None
-    ) -> Any: ...
-
-    def set_value(self, key: str, value: Any, *, origin: Origin | None = None) -> Any:
-        """Set a plugin option value by short or canonical name."""
-        return self._config.set_value(self._key(key), value, origin=origin)
-
-    def set_state(self, state: Any) -> None:
-        """Store derived runtime state for this plugin."""
-        self._config.set_plugin_state(self.namespace, state)
-
-    def get_state(self, default: Any = _MISSING) -> Any:
-        """Return derived runtime state for this plugin."""
-        return self._config.get_plugin_state(self.namespace, default)
-
-    def has_state(self) -> bool:
-        """Return whether this plugin registered runtime state."""
-        return self._config.has_plugin_state(self.namespace)
 
 
 def create_legacy_config(
@@ -427,18 +355,16 @@ def create_legacy_config(
     return config
 
 
-def prepare_programmatic_invocation(  # noqa: C901, PLR0912
+def prepare_programmatic_invocation(
     raw_config: dict[str, Any],
     *,
     command: str,
     explicit_keys: set[str] | None = None,
 ) -> ConfigInvocation:
     """Prepare a configuration invocation from programmatic arguments."""
-    from _pytask.config.utils import find_project_root_and_config  # noqa: PLC0415
-
     api_values: dict[str, Any] = {}
     config_value = raw_config.get("config")
-    if config_value is not None and not _is_unset(config_value):
+    if config_value is not None and not is_unset(config_value):
         if isinstance(config_value, (str, Path)):
             config_value = Path(config_value).resolve()
         else:
@@ -450,7 +376,7 @@ def prepare_programmatic_invocation(  # noqa: C901, PLR0912
     for key, value in raw_config.items():
         if key in {"command", "config"}:
             continue
-        if _is_unset(value):
+        if is_unset(value):
             continue
         if explicit_keys is not None and key not in explicit_keys:
             continue
@@ -464,77 +390,43 @@ def prepare_programmatic_invocation(  # noqa: C901, PLR0912
         else:
             paths_list = [Path(p) for p in paths_values]
 
-    explicit_config = config_value is not None
-    if config_value is not None:
-        file_values, meta = read_config_file(config_value)
-        root = config_value.parent
-        file_path = config_value
-        file_table = meta["table"]
-        fallback_paths = [root]
-    else:
-        discovery_paths = paths_list or [Path.cwd()]
-        root, file_path = find_project_root_and_config(discovery_paths)
-        if file_path is not None:
-            file_values, meta = read_config_file(file_path)
-            file_table = meta["table"]
-        else:
-            file_values, file_table = {}, None
-        fallback_paths = paths_list if paths_list is not None else []
-
-    return ConfigInvocation(
-        command=command,
-        api_values=api_values,
-        file_values=file_values,
-        file_path=file_path,
-        file_table=file_table,
-        root=root,
-        fallback_paths=fallback_paths,
-        explicit_config=explicit_config,
-    )
+    invocation = discover_config(command, paths_list or [Path.cwd()], config_value)
+    invocation.api_values = api_values
+    if not invocation.explicit_config:
+        invocation.fallback_paths = paths_list or []
+    return invocation
 
 
-def _resolve_with_invocation(
-    pm: PluginManager | None,
-    invocation: ConfigInvocation,
-    schema: ConfigSchema | None,
-) -> ResolvedConfig:
-    from _pytask.config.setup import build_schema  # noqa: PLC0415
-
-    if schema is None:
-        assert pm is not None
-        schema = build_schema(pm)
-    return resolve_config(
-        schema,
-        command=invocation.command,
-        file_values=invocation.file_values,
-        file_path=invocation.file_path,
-        file_table=invocation.file_table,
-        cli_values=invocation.cli_values,
-        api_values=invocation.api_values,
-        overrides=invocation.overrides,
-        command_paths=None,
-        strict=invocation.strict,
-        root=invocation.root,
-        fallback_paths=invocation.fallback_paths,
-    )
-
-
-def resolve_invocation(
-    pm: PluginManager, invocation: ConfigInvocation, schema: ConfigSchema
-) -> ResolvedConfig:
-    """Resolve an invocation with a plugin manager and schema."""
-    return _resolve_with_invocation(pm, invocation, schema)
-
-
-def _is_unset(value: Any) -> bool:
-    from _pytask.config.schema import is_unset  # noqa: PLC0415
-
-    return is_unset(value)
-
-
-def build_bootstrap_state(ctx: click.Context) -> dict[str, Any]:
-    """Create bootstrap state from the Click context's early parameters."""
+def discover_config(
+    command: str, paths: list[Path], path: Path | None, *, isolated: bool = False
+) -> ConfigInvocation:
+    """Discover the same project and TOML table for every entry point."""
     from _pytask.config.utils import find_project_root_and_config  # noqa: PLC0415
+
+    explicit = path is not None and not isolated
+    if isolated:
+        path = None
+        root = Path(os.path.commonpath(paths))
+        if root.is_file():
+            root = root.parent
+    elif path is not None:
+        path = path.resolve()
+        root = path.parent
+    else:
+        root, path = find_project_root_and_config(paths)
+
+    result = ConfigInvocation(
+        command, root=root, file_path=path, explicit_config=explicit, no_config=isolated
+    )
+    if path is not None:
+        result.file_values, meta = read_config_file(path)
+        result.file_table = meta["table"]
+    result.fallback_paths = paths if isolated else [root if explicit else Path.cwd()]
+    return result
+
+
+def build_bootstrap_state(ctx: click.Context) -> ConfigInvocation:
+    """Create bootstrap state from the Click context's early parameters."""
     from _pytask.shared import parse_paths  # noqa: PLC0415
 
     no_config = bool(ctx.params.get("no_config", False))
@@ -550,55 +442,19 @@ def build_bootstrap_state(ctx: click.Context) -> dict[str, Any]:
         paths = [Path.cwd()]
 
     config_value = ctx.params.get("config")
-    if _is_unset(config_value):
+    if is_unset(config_value):
         config_value = None
 
-    if no_config:
-        file_path = None
-        file_values = {}
-        file_table = None
-        root = (
-            Path(__import__("os").path.commonpath([str(p) for p in paths]))
-            if paths
-            else Path.cwd()
-        )
-        if root.is_file():
-            root = root.parent
-        explicit_config = False
-        fallback_paths = paths or [Path.cwd()]
-    elif config_value is not None:
-        file_path = Path(config_value).resolve()
-        file_values, meta = read_config_file(file_path)
-        file_table = meta["table"]
-        root = file_path.parent
-        explicit_config = True
-        fallback_paths = [root]
-    else:
-        root, file_path = find_project_root_and_config(paths)
-        if file_path is not None:
-            file_values, meta = read_config_file(file_path)
-            file_table = meta["table"]
-        else:
-            file_values, file_table = {}, None
-        explicit_config = False
-        fallback_paths = [Path.cwd()]
-
-    state = {
-        "root": root,
-        "config_path": file_path,
-        "file_values": file_values,
-        "file_table": file_table,
-        "explicit_config": explicit_config,
-        "no_config": no_config,
-        "strict_config": strict_config,
-        "fallback_paths": fallback_paths,
-    }
-    ctx.meta["pytask_bootstrap"] = state
-    return state
+    invocation = discover_config(
+        _determine_command_key(ctx), paths, config_value, isolated=no_config
+    )
+    invocation.strict = strict_config
+    ctx.meta["pytask_bootstrap"] = invocation
+    return invocation
 
 
 def make_invocation_from_click(
-    ctx: click.Context, state: dict[str, Any]
+    ctx: click.Context, state: ConfigInvocation
 ) -> ConfigInvocation:
     """Build an invocation from a parsed Click context."""
     from click.core import ParameterSource  # noqa: PLC0415
@@ -619,24 +475,17 @@ def make_invocation_from_click(
         explicit["verbose"] = 2
 
     overrides = ctx.params.pop("override", ()) or ()
-    strict = bool(ctx.params.pop("strict_config", False)) or bool(
-        state.get("strict_config", False)
-    )
+    strict = bool(ctx.params.pop("strict_config", False)) or bool(state.strict)
     no_config = bool(ctx.params.pop("no_config", False))
     ctx.params.pop("config", None)
 
-    return ConfigInvocation(
+    return replace(
+        state,
         command=command,
         cli_values=explicit,
-        file_values=state.get("file_values") or {},
-        file_path=state.get("config_path"),
-        file_table=state.get("file_table"),
-        root=state.get("root"),
         overrides=[str(o) for o in overrides],
         strict=strict,
         no_config=no_config,
-        fallback_paths=state.get("fallback_paths"),
-        explicit_config=bool(state.get("explicit_config", False)),
     )
 
 

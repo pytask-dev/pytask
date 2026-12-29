@@ -12,23 +12,26 @@ from dataclasses import field
 from dataclasses import replace
 from difflib import get_close_matches
 from pathlib import Path
+from typing import TYPE_CHECKING
 from typing import Any
 from typing import Generic
 from typing import TypedDict
 from typing import TypeVar
 from typing import Unpack
-from typing import overload
 
 import click
 
 from _pytask.exceptions import ConfigurationError
 from _pytask.shared import to_list
 
+if TYPE_CHECKING:
+    import builtins
+
 __all__ = [
     "CliOption",
     "ConfigSchema",
     "ConfigValue",
-    "OptionKey",
+    "Option",
     "OptionSpec",
     "Origin",
     "PluginSchema",
@@ -38,22 +41,6 @@ __all__ = [
 UNSET: Any = object()
 REDACTED = "<redacted>"
 T = TypeVar("T")
-
-
-class OptionKey(str, Generic[T]):
-    """Canonical configuration key with stable string identity and typed lookup."""
-
-    __slots__ = ()
-
-    def __new__(cls, key: str, *, namespace: str | None = None) -> OptionKey[T]:
-        if namespace is not None and not key.startswith("plugins."):
-            key = f"plugins.{namespace}.{key}"
-        return super().__new__(cls, key)
-
-    @property
-    def key(self) -> str:
-        """Return the canonical option key as a plain string."""
-        return str(self)
 
 
 def is_unset(value: Any) -> bool:
@@ -133,6 +120,27 @@ class CliOption:
             if primary.startswith("--"):
                 return primary[2:].split("=", 1)[0].replace("-", "_")
         return decls[0].split("/", 1)[0].lstrip("-").split("=", 1)[0].replace("-", "_")
+
+
+@dataclass(frozen=True)
+class Option(Generic[T]):
+    """Declare one typed setting using its canonical name."""
+
+    key: str
+    default: T
+    type: builtins.type[T] | click.ParamType | tuple[object, ...] | None = None
+    converter: Callable[[object, str], T] | None = None
+    help: str = ""
+    aliases: tuple[str, ...] = ()
+    commands: tuple[str, ...] = ("*",)
+    cli: CliOption | tuple[CliOption, ...] | None = None
+    secret: bool = False
+    path_base: bool = False
+    merge: str = "replace"
+    deprecated: str | None = None
+
+    def __str__(self) -> str:
+        return self.key
 
 
 class _OptionKwargs(TypedDict, total=False):
@@ -216,79 +224,40 @@ class OptionSpec:
         return value
 
 
-class _Registration:
-    """Shared registration API for root and namespaced options."""
-
-    _schema: ConfigSchema
-
-    @overload
-    def add_option(
-        self,
-        key: OptionKey[T],
-        *,
-        default: T | None = ...,
-        type: Any = ...,
-        **kwargs: Unpack[_OptionKwargs],
-    ) -> OptionKey[T]: ...
-
-    @overload
-    def add_option(
-        self,
-        key: str,
-        *,
-        type: type[T],
-        default: T | None = ...,
-        **kwargs: Unpack[_OptionKwargs],
-    ) -> OptionKey[T]: ...
-
-    @overload
-    def add_option(
-        self,
-        key: str,
-        *,
-        default: T,
-        type: Any = ...,
-        **kwargs: Unpack[_OptionKwargs],
-    ) -> OptionKey[T]: ...
-
-    @overload
-    def add_option(
-        self,
-        key: str,
-        *,
-        default: Any = ...,
-        type: Any = ...,
-        **kwargs: Unpack[_OptionKwargs],
-    ) -> OptionKey[Any]: ...
-
-    def add_option(
-        self,
-        key: str | OptionKey[Any],
-        *,
-        default: Any = None,
-        type: Any = None,  # noqa: A002
-        **kwargs: Unpack[_OptionKwargs],
-    ) -> OptionKey[Any]:
-        """Register an option, qualifying relative plugin keys."""
-        return self._schema._register_option(
-            self._qualify(str(key)), default=default, type=type, **kwargs
-        )
-
-    def _qualify(self, key: str) -> str:
-        return key
-
-
-class ConfigSchema(_Registration):
+class ConfigSchema:
     """Registry of all configuration options known to pytask and its plugins."""
 
     def __init__(self) -> None:
-        self._schema = self
         self._specs: dict[str, OptionSpec] = {}
         self._aliases: dict[str, tuple[str, str | None]] = {}
         self._cli_owned: dict[str, str] = {}
         self._cli_keys: dict[str, str] = {}
         self._plugin_schemas: dict[str, PluginSchema] = {}
         self._frozen = False
+
+    def register(self, *options: Option[Any]) -> None:
+        """Compile declarations into the registry using canonical strings."""
+        for option in options:
+            value_type = option.type
+            if value_type is None and option.converter is None:
+                if type(option.default) not in (str, bool, int, float):
+                    msg = f"Specify a type or converter for {option.key}."
+                    raise ValueError(msg)
+                value_type = type(option.default)
+            self.add_option(
+                option.key,
+                default=option.default,
+                type=value_type,
+                converter=option.converter,
+                help=option.help,
+                commands=option.commands,
+                cli=option.cli,
+                aliases=option.aliases,
+                merge=option.merge,
+                secret=option.secret,
+                path_base=option.path_base,
+                deprecated=option.deprecated,
+            )
 
     def freeze(self) -> None:
         """Freeze the schema after all option registration has finished."""
@@ -317,7 +286,7 @@ class ConfigSchema(_Registration):
             self._plugin_schemas[namespace] = PluginSchema(self, namespace)
         return self._plugin_schemas[namespace]
 
-    def _register_option(  # noqa: C901, PLR0912, PLR0913
+    def add_option(  # noqa: C901, PLR0912, PLR0913
         self,
         key: str,
         *,
@@ -338,7 +307,7 @@ class ConfigSchema(_Registration):
         path_base: bool = False,
         deprecated: str | None = None,
         alias_deprecation: bool = True,
-    ) -> OptionKey[Any]:
+    ) -> str:
         self._ensure_mutable()
         if key in self._specs or key in self._aliases:
             if key in self._specs:
@@ -351,7 +320,7 @@ class ConfigSchema(_Registration):
             raise ValueError(msg)
 
         if converter is None:
-            converter = _make_converter(type, is_multiple=False)
+            converter = _make_converter(type)
 
         alias_tuple = tuple(aliases)
         for alias in alias_tuple:
@@ -412,7 +381,7 @@ class ConfigSchema(_Registration):
             self._cli_keys[cli_name] = key
         for alias in alias_tuple:
             self._aliases[alias] = (key, spec.deprecated)
-        return OptionKey(key)
+        return key
 
     def add_click_option(  # noqa: C901, PLR0911
         self, param: click.Parameter, command: str
@@ -555,14 +524,28 @@ class ConfigSchema(_Registration):
         return result
 
 
-class PluginSchema(_Registration):
+class PluginSchema:
     """Registration view for one plugin configuration namespace."""
 
     def __init__(self, schema: ConfigSchema, namespace: str) -> None:
         self._schema = schema
         self.namespace = namespace
 
-    def _qualify(self, key: str) -> str:
+    def add_option(
+        self,
+        key: str,
+        *,
+        default: Any = None,
+        type: Any = None,  # noqa: A002
+        **kwargs: Unpack[_OptionKwargs],
+    ) -> str:
+        """Register a relative or canonical plugin key."""
+        return self._schema.add_option(
+            self.key(key), default=default, type=type, **kwargs
+        )
+
+    def key(self, key: str) -> str:
+        """Qualify a key in this namespace."""
         prefix = f"plugins.{self.namespace}."
         if key.startswith("plugins.") and not key.startswith(prefix):
             msg = (
@@ -570,13 +553,7 @@ class PluginSchema(_Registration):
                 f"{self.namespace!r}."
             )
             raise ValueError(msg)
-        return str(self.key(key))
-
-    def key(self, key: str) -> OptionKey[Any]:
-        """Return the canonical option handle for a relative key."""
-        if key.startswith("plugins."):
-            return OptionKey(key)
-        return OptionKey(key, namespace=self.namespace)
+        return key if key.startswith(prefix) else prefix + key
 
     def get(self, key: str) -> OptionSpec | None:
         """Get an option spec by relative or canonical key."""
@@ -739,8 +716,6 @@ def _parse_enum(enum_type: type[enum.Enum]) -> Callable[[Any, str], Any]:
 
 def _make_converter(  # noqa: C901, PLR0911, PLR0912
     type_: Any,
-    *,
-    is_multiple: bool = False,  # noqa: ARG001
 ) -> Callable[[Any, str], Any] | None:
     if type_ is None:
         return None

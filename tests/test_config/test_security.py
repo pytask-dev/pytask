@@ -1,39 +1,23 @@
 from __future__ import annotations
 
 import json
-import textwrap
 import tomllib
 
 import click
-import pytest
 from pluggy import PluginManager
 
 from _pytask import hookspecs
 from _pytask.config import commands as config_command
-from _pytask.config.commands import pytask_extend_command_line_interface
 from _pytask.config.resolver import resolve_config
+from _pytask.config.runtime import ConfigInvocation
+from _pytask.config.runtime import create_legacy_config
 from _pytask.config.schema import CliOption
 from _pytask.config.schema import ConfigSchema
 from _pytask.config.setup import build_schema as build_runtime_schema
-from _pytask.exceptions import ConfigurationError
 from _pytask.pluginmanager import hookimpl
 from _pytask.shared import parse_markers
-from pytask import ExitCode
-from pytask import cli
-
-
-@click.group()
-def config_cli() -> None:
-    """Root CLI with the config command group for isolated tests."""
-
-
-pytask_extend_command_line_interface(config_cli)
-
-
-def _write_config(tmp_path, content: str):
-    path = tmp_path / "pyproject.toml"
-    path.write_text(textwrap.dedent(content), encoding="utf-8")
-    return path
+from tests.test_config.cli_helpers import config_cli
+from tests.test_config.cli_helpers import write_config
 
 
 def _secret_schema() -> ConfigSchema:
@@ -68,16 +52,9 @@ def test_flat_dict_is_derived_from_canonical_values(tmp_path):
 
     resolved = resolve_config(
         schema,
-        command="build",
-        file_values={"plugins.demo.level": 4},
-        file_path=None,
-        file_table=None,
-        cli_values=None,
-        api_values=None,
-        overrides=None,
-        command_paths=None,
-        strict=False,
-        root=tmp_path,
+        ConfigInvocation(
+            command="build", file_values={"plugins.demo.level": 4}, root=tmp_path
+        ),
     )
 
     assert not hasattr(resolved, "legacy_fields")
@@ -86,7 +63,7 @@ def test_flat_dict_is_derived_from_canonical_values(tmp_path):
         "plugins.demo.level",
         "plugins.demo.token",
     }
-    flat = resolved.to_flat_dict()
+    flat = create_legacy_config(resolved).copy()
     assert flat["plugins.demo.level"] == 4
     assert flat["level"] == 4
     assert flat["token"] == "default-token"  # noqa: S105
@@ -96,7 +73,7 @@ def test_flat_dict_is_derived_from_canonical_values(tmp_path):
 
     # Mutating canonical state is reflected immediately in derived aliases.
     resolved.values["plugins.demo.level"].value = 9
-    assert resolved.to_flat_dict()["level"] == 9
+    assert create_legacy_config(resolved).copy()["level"] == 9
 
     entries = {entry["key"]: entry for entry in resolved.entries()}
     assert entries["plugins.demo.token"]["value"] == "<redacted>"
@@ -105,168 +82,12 @@ def test_flat_dict_is_derived_from_canonical_values(tmp_path):
     assert raw_entries["plugins.demo.token"]["value"] == "default-token"
 
 
-def test_nested_override_rejects_scalar_option(tmp_path, runner):
-    (tmp_path / "task_x.py").write_text("def task_x(): pass\n")
-    result = runner.invoke(cli, [str(tmp_path), "-O", "verbose.foo=1"])
-    assert result.exit_code == ExitCode.CONFIGURATION_FAILED
-    assert "verbose" in result.output
-    assert "mapping" in result.output or "nested" in result.output
-
-
-def test_nested_override_rejects_traversal_through_scalar(tmp_path, runner):
-    path = _write_config(
-        tmp_path,
-        """
-        [tool.pytask.experimental]
-        execution-engine = true
-        """,
-    )
-    result = runner.invoke(
-        config_cli,
-        [
-            "config",
-            "show",
-            "-c",
-            str(path),
-            "-O",
-            "experimental.execution-engine.foo=1",
-        ],
-    )
-    assert result.exit_code == 2
-    assert "experimental.execution-engine.foo" in result.output
-    assert "not a mapping" in result.output
-
-    result = runner.invoke(
-        config_cli,
-        [
-            "config",
-            "show",
-            "--no-config",
-            "-O",
-            "experimental.execution-engine=true",
-            "-O",
-            "experimental.execution-engine.foo=1",
-        ],
-    )
-    assert result.exit_code == 2
-    assert "experimental.execution-engine.foo" in result.output
-    assert "not a mapping" in result.output
-
-
-def test_nested_overrides_work_for_valid_mappings(tmp_path, runner):
-    path = _write_config(
-        tmp_path,
-        """
-        [tool.pytask]
-        markers = { fast = "Fast tests" }
-        """,
-    )
-    result = runner.invoke(
-        config_cli,
-        [
-            "config",
-            "show",
-            "markers",
-            "-c",
-            str(path),
-            "--format",
-            "json",
-            "-O",
-            'markers.slow="Slow tests"',
-        ],
-    )
-    assert result.exit_code == 0, result.output
-    entry = json.loads(result.output)["values"][0]
-    assert entry["value"] == {
-        "fast": "Fast tests",
-        "slow": "Slow tests",
-    }
-
-    result = runner.invoke(
-        config_cli,
-        [
-            "config",
-            "show",
-            "experimental",
-            "--no-config",
-            "--format",
-            "json",
-            "-O",
-            "experimental.execution-engine=true",
-        ],
-    )
-    assert result.exit_code == 0, result.output
-    entry = json.loads(result.output)["values"][0]
-    assert entry["value"] == {"execution-engine": True}
-
-    result = runner.invoke(
-        config_cli,
-        [
-            "config",
-            "show",
-            "executors",
-            "--no-config",
-            "--format",
-            "json",
-            "-O",
-            'executors.foo.args+=["a"]',
-            "-O",
-            'executors.foo.args+=["b"]',
-        ],
-    )
-    assert result.exit_code == 0, result.output
-    entry = json.loads(result.output)["values"][0]
-    assert entry["value"] == {"foo": {"args": ["a", "b"]}}
-
-
-def test_nested_override_validates_merged_mapping_with_converter(tmp_path, runner):
-    result = runner.invoke(
-        config_cli,
-        [
-            "config",
-            "show",
-            "markers",
-            "--no-config",
-            "--format",
-            "json",
-            "-O",
-            "markers.foo=1",
-        ],
-    )
-    assert result.exit_code == 2
-    assert "markers" in result.output
-
-    path = _write_config(
-        tmp_path,
-        """
-        [tool.pytask]
-        markers = { fast = "Fast tests" }
-        """,
-    )
-    result = runner.invoke(
-        config_cli,
-        [
-            "config",
-            "show",
-            "markers",
-            "-c",
-            str(path),
-            "--format",
-            "json",
-            "-O",
-            'markers.bad-name="Invalid"',
-        ],
-    )
-    assert result.exit_code == 2
-    assert "markers" in result.output
-
-
 def test_secret_override_origin_and_shadowed_origins_are_redacted(
     tmp_path, runner, monkeypatch
 ):
     schema = _secret_schema()
     monkeypatch.setattr(config_command, "build_schema", lambda _pm: schema)
-    path = _write_config(
+    path = write_config(
         tmp_path,
         """
         [tool.pytask]
@@ -342,7 +163,7 @@ def test_secret_override_origin_and_shadowed_origins_are_redacted(
 def test_secret_conversion_errors_redact_values(tmp_path, runner, monkeypatch):
     schema = _secret_schema()
     monkeypatch.setattr(config_command, "build_schema", lambda _pm: schema)
-    path = _write_config(
+    path = write_config(
         tmp_path,
         """
         [tool.pytask]
@@ -389,7 +210,7 @@ def test_secret_conversion_errors_redact_values(tmp_path, runner, monkeypatch):
 def test_secret_strict_deprecation_redacts_values(tmp_path, runner, monkeypatch):
     schema = _secret_schema()
     monkeypatch.setattr(config_command, "build_schema", lambda _pm: schema)
-    path = _write_config(
+    path = write_config(
         tmp_path,
         """
         [tool.pytask]
@@ -430,7 +251,7 @@ def test_validate_command_uses_adapter_and_redacts_secret_override(
 ):
     schema = _secret_schema()
     monkeypatch.setattr(config_command, "build_schema", lambda _pm: schema)
-    path = _write_config(
+    path = write_config(
         tmp_path,
         """
         [tool.pytask]
@@ -454,252 +275,6 @@ def test_validate_command_uses_adapter_and_redacts_secret_override(
     assert "OK:" in result.output
     assert "file-top-secret" not in result.output
     assert "override-top-secret" not in result.output
-
-
-def _r_plugin_schema() -> ConfigSchema:
-    schema = ConfigSchema()
-    schema.add_option(
-        "plugins.r.serializer",
-        default="json",
-        type=str,
-        aliases=("r_serializer",),
-    )
-    schema.add_option(
-        "plugins.r.serializer_fallback",
-        default="pickle",
-        type=str,
-        aliases=("r_serializer_fallback",),
-    )
-    schema.add_option(
-        "plugins.r.cache_dir",
-        default=".cache",
-        type=str,
-        aliases=("r_cache_dir",),
-    )
-    return schema
-
-
-def test_migrate_maps_plugin_alias_to_canonical_plugin_table(
-    runner, tmp_path, monkeypatch
-):
-    schema = _r_plugin_schema()
-    monkeypatch.setattr(config_command, "build_schema", lambda _pm: schema)
-    path = tmp_path / "pyproject.toml"
-    path.write_text(
-        textwrap.dedent(
-            """\
-            # project config
-            [project]
-            name = "demo"
-
-            [tool.pytask]
-            # comment before serializer
-            r_serializer = "csv"  # inline serializer comment
-            r_serializer_fallback = "json"
-            unknown_option = true
-            """
-        ),
-        encoding="utf-8",
-    )
-
-    result = runner.invoke(config_cli, ["config", "migrate", "-c", str(path)])
-    assert result.exit_code == 0, result.output
-    content = path.read_text(encoding="utf-8")
-    assert "# comment before serializer" in content
-    assert "# inline serializer comment" in content
-    assert "# project config" in content
-    data = tomllib.loads(content)
-    pytask = data["tool"]["pytask"]
-    assert "r_serializer" not in pytask
-    assert "r_serializer_fallback" not in pytask
-    assert pytask["unknown_option"] is True
-    assert pytask["plugins"]["r"] == {
-        "serializer": "csv",
-        "serializer_fallback": "json",
-    }
-    assert "Unknown key left at [tool.pytask]: unknown_option" in result.output
-
-    before = path.read_text(encoding="utf-8")
-    second = runner.invoke(config_cli, ["config", "migrate", "-c", str(path)])
-    assert second.exit_code == 0, second.output
-    assert "Nothing to migrate." in second.output
-    assert path.read_text(encoding="utf-8") == before
-
-
-def test_migrate_preserves_existing_plugin_table_and_reports_conflicts(
-    runner, tmp_path, monkeypatch
-):
-    schema = _r_plugin_schema()
-    monkeypatch.setattr(config_command, "build_schema", lambda _pm: schema)
-    path = tmp_path / "pyproject.toml"
-    path.write_text(
-        textwrap.dedent(
-            """\
-            [tool.pytask]
-            r_serializer = "csv"  # moved inline
-            r_cache_dir = "build/cache"
-
-            [tool.pytask.plugins.r]
-            serializer_fallback = "json"  # existing inline
-            """
-        ),
-        encoding="utf-8",
-    )
-
-    result = runner.invoke(config_cli, ["config", "migrate", "-c", str(path)])
-    assert result.exit_code == 0, result.output
-    content = path.read_text(encoding="utf-8")
-    assert "# moved inline" in content
-    assert "# existing inline" in content
-    data = tomllib.loads(content)
-    assert data["tool"]["pytask"]["plugins"]["r"] == {
-        "serializer_fallback": "json",
-        "serializer": "csv",
-        "cache_dir": "build/cache",
-    }
-
-    conflict = tmp_path / "conflict.toml"
-    original = textwrap.dedent(
-        """\
-        [tool.pytask]
-        r_serializer = "csv"
-
-        [tool.pytask.plugins.r]
-        serializer = "json"
-        """
-    )
-    conflict.write_text(original, encoding="utf-8")
-    failed = runner.invoke(config_cli, ["config", "migrate", "-c", str(conflict)])
-    assert failed.exit_code == 2
-    assert "already defined" in failed.output
-    assert conflict.read_text(encoding="utf-8") == original
-
-
-def test_override_alias_warns_and_strict_rejects_it(runner, monkeypatch):
-    schema = ConfigSchema()
-    schema.add_option(
-        "plugins.contract.level",
-        default=2,
-        type=int,
-        aliases=("contract_level",),
-    )
-    monkeypatch.setattr(config_command, "build_schema", lambda _pm: schema)
-
-    result = runner.invoke(
-        config_cli,
-        [
-            "config",
-            "show",
-            "contract_level",
-            "--no-config",
-            "--format",
-            "json",
-            "-O",
-            "contract_level=4",
-        ],
-    )
-    assert result.exit_code == 0, result.output
-    data = json.loads(result.output)
-    assert data["values"][0]["value"] == 4
-    assert data["values"][0]["origin"] == "override:-O contract_level="
-    assert any(
-        "contract_level" in message and "plugins.contract.level" in message
-        for message in data["deprecated"]
-    )
-
-    canonical = runner.invoke(
-        config_cli,
-        [
-            "config",
-            "show",
-            "plugins.contract.level",
-            "--no-config",
-            "--format",
-            "json",
-            "-O",
-            "plugins.contract.level=4",
-        ],
-    )
-    assert canonical.exit_code == 0, canonical.output
-    assert json.loads(canonical.output)["deprecated"] == []
-
-    strict = runner.invoke(
-        config_cli,
-        [
-            "config",
-            "show",
-            "contract_level",
-            "--no-config",
-            "--format",
-            "json",
-            "--strict-config",
-            "-O",
-            "contract_level=4",
-        ],
-    )
-    assert strict.exit_code == 2
-    assert "contract_level" in strict.output
-    assert "deprecated" in strict.output
-
-
-def test_nested_mapping_alias_override_merges_and_warns(tmp_path):
-    schema = ConfigSchema()
-    schema.add_option(
-        "plugins.contract.settings",
-        default={"a": 1},
-        type=dict,
-        aliases=("contract_settings",),
-    )
-
-    resolved = resolve_config(
-        schema,
-        command="build",
-        file_values=None,
-        file_path=None,
-        file_table=None,
-        cli_values=None,
-        api_values=None,
-        overrides=["contract_settings.b=2"],
-        command_paths=None,
-        strict=False,
-        root=tmp_path,
-    )
-    assert resolved.value("plugins.contract.settings") == {"a": 1, "b": 2}
-    assert any(
-        "contract_settings" in message and "plugins.contract.settings" in message
-        for message in resolved.deprecated
-    )
-
-    canonical = resolve_config(
-        schema,
-        command="build",
-        file_values=None,
-        file_path=None,
-        file_table=None,
-        cli_values=None,
-        api_values=None,
-        overrides=["plugins.contract.settings.b=2"],
-        command_paths=None,
-        strict=False,
-        root=tmp_path,
-    )
-    assert canonical.value("plugins.contract.settings") == {"a": 1, "b": 2}
-    assert canonical.deprecated == []
-
-    with pytest.raises(ConfigurationError, match="contract_settings"):
-        resolve_config(
-            schema,
-            command="build",
-            file_values=None,
-            file_path=None,
-            file_table=None,
-            cli_values=None,
-            api_values=None,
-            overrides=["contract_settings.b=2"],
-            command_paths=None,
-            strict=True,
-            root=tmp_path,
-        )
 
 
 def test_secret_alias_override_keeps_alias_in_redacted_origin(runner, monkeypatch):
@@ -727,44 +302,6 @@ def test_secret_alias_override_keeps_alias_in_redacted_origin(runner, monkeypatc
     assert entry["origin"] == "override:-O token="
     assert any("token" in message for message in data["deprecated"])
     assert all("alias-top-secret" not in message for message in data["deprecated"])
-
-
-def test_resolver_rejects_nested_override_on_scalar_schema_option(tmp_path):
-    schema = ConfigSchema()
-    schema.add_option("count", default=1, type=int)
-    with pytest.raises(ConfigurationError, match="not mapping-valued"):
-        resolve_config(
-            schema,
-            command="build",
-            file_values=None,
-            file_path=None,
-            file_table=None,
-            cli_values=None,
-            api_values=None,
-            overrides=["count.foo=1"],
-            command_paths=None,
-            strict=False,
-            root=tmp_path,
-        )
-
-
-def test_resolver_parent_non_mapping_error_is_clear(tmp_path):
-    schema = ConfigSchema()
-    schema.add_option("settings", default={}, type=dict)
-    with pytest.raises(ConfigurationError, match="not a mapping"):
-        resolve_config(
-            schema,
-            command="build",
-            file_values={"settings": {"nested": "scalar"}},
-            file_path=None,
-            file_table=None,
-            cli_values=None,
-            api_values=None,
-            overrides=["settings.nested.child=1"],
-            command_paths=None,
-            strict=False,
-            root=tmp_path,
-        )
 
 
 _FAKE_SECRET_DEFAULT = "FAKE-SECRET-DEFAULT-12345"  # noqa: S105
@@ -883,7 +420,7 @@ def test_show_redacts_nested_alias_and_repeated_secret_overrides(
 ):
     schema = _synthetic_security_schema()
     monkeypatch.setattr(config_command, "build_schema", lambda _pm: schema)
-    path = _write_config(
+    path = write_config(
         tmp_path,
         """
         [tool.pytask]
@@ -1010,7 +547,7 @@ def test_invalid_secret_values_and_defaults_are_redacted_on_all_streams(
     _assert_secret_absent(override, "FAKE-INVALID-OVERRIDE-SECRET")
     assert "socket_secret" in override.output
 
-    path = _write_config(
+    path = write_config(
         tmp_path,
         """
         [tool.pytask]

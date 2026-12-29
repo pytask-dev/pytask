@@ -38,6 +38,7 @@ from _pytask.traceback import Traceback
 if TYPE_CHECKING:
     from collections.abc import Callable
 
+    from _pytask.config.schema import ConfigSchema
     from _pytask.lockfile import LockfileState
 
 
@@ -301,7 +302,7 @@ def _run_lock_command(
 
 
 @hookimpl
-def pytask_config_schema(schema: Any) -> None:
+def pytask_config_schema(schema: ConfigSchema) -> None:
     from _pytask.config.schema import CliOption  # noqa: PLC0415
 
     """Register lock command configuration options."""

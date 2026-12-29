@@ -9,12 +9,12 @@ from typing import TYPE_CHECKING
 from typing import Any
 
 from _pytask.config.resolver import _expand_nested_values
+from _pytask.config.resolver import resolve_config
 from _pytask.config.runtime import Config
 from _pytask.config.runtime import ConfigInvocation
 from _pytask.config.runtime import create_legacy_config
 from _pytask.config.runtime import get_active_invocation
 from _pytask.config.runtime import prepare_programmatic_invocation
-from _pytask.config.runtime import resolve_invocation
 from _pytask.config.schema import ConfigSchema
 from _pytask.config.schema import is_unset
 from _pytask.config.setup import build_schema
@@ -128,7 +128,7 @@ def pytask_configure(pm: PluginManager, raw_config: dict[str, Any]) -> Config:
             raw_config, command=command, explicit_keys=explicit_keys
         )
 
-    resolved = resolve_invocation(pm, invocation, schema)
+    resolved = resolve_config(schema, invocation)
     config = create_legacy_config(resolved, pm=pm)
 
     _overlay_raw_config(config, schema, raw_config, invocation)

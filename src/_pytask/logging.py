@@ -31,10 +31,13 @@ from _pytask.worker_logging import capture_logs
 if TYPE_CHECKING:
     from collections.abc import Callable
     from collections.abc import Generator
+    from collections.abc import Mapping
 
     from pluggy._manager import DistFacade
 
     from _pytask.capture import CaptureManager
+    from _pytask.config.runtime import Config
+    from _pytask.config.schema import ConfigSchema
     from _pytask.live import LiveManager
     from _pytask.node_protocols import PTask
     from _pytask.outcomes import CollectionOutcome
@@ -65,7 +68,7 @@ class _TimeUnit(NamedTuple):
 
 
 @hookimpl
-def pytask_config_schema(schema: Any) -> None:
+def pytask_config_schema(schema: ConfigSchema) -> None:
     from _pytask.config.schema import CliOption  # noqa: PLC0415
 
     """Register logging configuration options."""
@@ -179,7 +182,7 @@ def pytask_config_schema(schema: Any) -> None:
 
 
 @hookimpl
-def pytask_parse_config(config: dict[str, Any]) -> None:
+def pytask_parse_config(config: Config) -> None:
     config["log_cli_level"] = _parse_log_level(
         config["log_cli_level"], option_name="log_cli_level"
     )
@@ -199,7 +202,7 @@ def pytask_parse_config(config: dict[str, Any]) -> None:
 
 
 @hookimpl
-def pytask_post_parse(config: dict[str, Any]) -> None:
+def pytask_post_parse(config: Config) -> None:
     # Set class variables on traceback object.
     Traceback._show_locals = config["show_locals"]
     # Set class variables on Executionreport.
@@ -549,7 +552,7 @@ class LoggingManager:
             task.report_sections.append((when, "log", log))
 
     @classmethod
-    def from_config(cls, config: dict[str, Any]) -> LoggingManager:
+    def from_config(cls, config: Mapping[str, Any]) -> LoggingManager:
         log_cli_level = (
             config["log_cli_level"]
             if config["log_cli_level"] is not None
@@ -709,7 +712,7 @@ def _create_log_file_handler(
 
 
 def _create_live_log_handler(
-    *, config: dict[str, Any], log_cli_level: int | None
+    *, config: Mapping[str, Any], log_cli_level: int | None
 ) -> logging.Handler | None:
     if not config["log_cli"]:
         return None

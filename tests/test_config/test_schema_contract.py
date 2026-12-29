@@ -10,42 +10,29 @@ from pluggy import PluginManager
 from _pytask import hookspecs
 from _pytask.config.schema import CliOption
 from _pytask.config.schema import ConfigSchema
-from _pytask.config.schema import OptionKey
-from _pytask.config.schema import PluginSchema
+from _pytask.config.schema import Option
 from _pytask.config.setup import build_schema as build_runtime_schema
 from _pytask.pluginmanager import hookimpl
 
 if TYPE_CHECKING:
     from typing import assert_type
 
-    _typing_schema = ConfigSchema()
-    _typing_view: PluginSchema = _typing_schema.for_plugin("typed")
-    _typed_key: OptionKey[int] = OptionKey("count", namespace="typed")
-    assert_type(
-        _typing_schema.add_option("plugins.typed.level", type=int, default=1),
-        OptionKey[int],
-    )
-    assert_type(
-        _typing_view.add_option("name", type=str, default="x"),
-        OptionKey[str],
-    )
-    assert_type(
-        _typing_schema.add_option("plugins.typed.timeout", type=int),
-        OptionKey[int],
-    )
-    assert_type(
-        _typing_view.add_option("enabled", default=False),
-        OptionKey[bool],
-    )
-    assert_type(_typing_view.add_option(_typed_key, default=3), OptionKey[int])
-    assert_type(
-        _typing_schema.add_option("plugins.typed.enabled", default=False),
-        OptionKey[bool],
-    )
-    assert_type(
-        _typing_schema.add_option("plugins.typed.active", type=bool, default=False),
-        OptionKey[bool],
-    )
+    from _pytask.config.runtime import Config
+    from _pytask.config.runtime import Settings
+
+    def _check_types(config: Config, settings: Settings) -> None:
+        count = Option[int]("plugins.typed.count", default=3, type=int)
+        assert_type(config[count], int)
+        assert_type(settings[count], int)
+        assert_type(config.get_value(count, None), int | None)
+        assert_type(settings.get_config_value(count).value, int)
+        config[count] = 4
+        config.set_value(count, 5)
+        Option[int]("count", default="bad")  # ty: ignore[invalid-argument-type]
+        Option[int]("count", default=1, converter=lambda _x, _y: "bad")  # ty: ignore[invalid-argument-type]
+        Option[int]("count", default=1, type=str)  # ty: ignore[invalid-argument-type]
+        config[count] = "bad"  # ty: ignore[invalid-assignment]
+        config.set_value(count, "bad")  # ty: ignore[no-matching-overload]
 
 
 def _make_pm(plugin: object) -> PluginManager:
@@ -176,42 +163,22 @@ def test_freeze_preserves_legacy_click_binding_and_cli_generation():
         schema.add_click_option(click.Option(("--late",), type=int), "build")
 
 
-def test_add_option_accepts_option_keys_and_rejects_foreign_namespaces():
+def test_register_compiles_typed_declarations_under_canonical_keys():
     schema = ConfigSchema()
-    view = schema.for_plugin("demo")
-    typed_key: OptionKey[int] = OptionKey("timeout", namespace="demo")
-
-    returned = view.add_option(
-        typed_key,
-        type=int,
-        default=5,
-        aliases=("demo_timeout",),
+    timeout = Option[int](
+        "plugins.demo.timeout", default=5, type=int, aliases=("timeout",)
     )
-    assert isinstance(returned, OptionKey)
-    assert returned == typed_key == "plugins.demo.timeout"
-    assert str(returned) == "plugins.demo.timeout"
-    spec = schema.get(typed_key)
+    count = Option[int]("count", default=1)
+    schema.register(timeout, count)
+    spec = schema.get(timeout.key)
     assert spec is not None
-    assert spec.key == "plugins.demo.timeout"
+    assert spec.plugin == "demo"
     assert spec.default == 5
-    assert spec.aliases == ("demo_timeout",)
-    assert schema.resolve_alias("demo_timeout")[0] == "plugins.demo.timeout"
-
-    canonical_key = OptionKey("plugins.demo.level")
-    returned_level = view.add_option(canonical_key, type=str, default="x")
-    assert returned_level == canonical_key == "plugins.demo.level"
-
-    returned_plain = view.add_option("plain", type=int, default=1)
-    assert isinstance(returned_plain, OptionKey)
-    assert str(returned_plain) == "plugins.demo.plain"
-    assert returned_plain == "plugins.demo.plain"
-
-    core_key: OptionKey[int] = OptionKey("core_count")
-    returned_core = schema.add_option(core_key, type=int, default=2)
-    assert returned_core == core_key == "core_count"
-
-    foreign_key: OptionKey[int] = OptionKey("timeout", namespace="other")
-    with pytest.raises(ValueError, match="does not belong to plugin namespace"):
-        view.add_option(foreign_key, type=int, default=1)
-    with pytest.raises(ValueError, match="does not belong to plugin namespace"):
-        view.add_option("plugins.other.level", type=int, default=1)
+    assert spec.aliases == ("timeout",)
+    count_spec = schema.get("count")
+    assert count_spec is not None
+    assert count_spec.convert("2", layer="file", base_dir=None) == 2
+    with pytest.raises(ValueError, match="type or converter"):
+        schema.register(Option[str | None]("optional", default=None))
+    with pytest.raises(ValueError, match="already registered"):
+        schema.register(timeout)
