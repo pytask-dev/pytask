@@ -14,7 +14,11 @@ releases are available on [PyPI](https://pypi.org/project/pytask) and
   CLI-only control parameters.
 - Declare plugin options with `Option[T]` and `schema.register(...)`. Hooks can read
   typed values from `config[option]` and inspect their origins. `session.settings`
-  retains the initial values and `session.runtime` stores derived state.
+  retains the initial values and `config.stash` stores process-local plugin runtime
+  state.
+- Add a typed process-local `Stash` and `StashKey[T]` API for plugin-owned runtime
+  state. Stash entries are isolated from configuration and are not serialized to worker
+  processes.
 - Add a typed configuration schema with plugin registration via `pytask_config_schema`,
   plugin namespaces under `[tool.pytask.plugins.<namespace>]`, canonical
   `[tool.pytask]` configuration, `-O/--override`, `--strict-config` and `--no-config`. Deprecate `[tool.pytask.ini_options]` and flat plugin aliases while
