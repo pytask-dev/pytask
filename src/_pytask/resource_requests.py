@@ -10,6 +10,8 @@ from typing import TYPE_CHECKING
 from typing import Any
 
 if TYPE_CHECKING:
+    from collections.abc import MutableMapping
+
     from _pytask.node_protocols import PTask
 
 
@@ -68,7 +70,7 @@ def normalize(values: Any) -> dict[str, int | float]:
 
 
 def resolve_resources(
-    attributes: dict[str, Any], config: dict[str, Any], name: str
+    attributes: dict[str, Any], config: MutableMapping[str, Any], name: str
 ) -> None:
     """Apply route defaults and diagnose likely spelling mistakes once per route."""
     limits, defaults = config.get("_resource_settings", {}).get(name, ({}, {}))

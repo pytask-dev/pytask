@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import copy
 import enum
 import os
 import tomllib
@@ -227,7 +226,7 @@ def _expand_nested_values(
     return result
 
 
-def resolve_config(  # noqa: C901, PLR0912, PLR0913
+def resolve_config(  # noqa: C901, PLR0913
     schema: ConfigSchema,
     *,
     command: str,
@@ -255,8 +254,6 @@ def resolve_config(  # noqa: C901, PLR0912, PLR0913
     for spec in schema.specs():
         try:
             value = spec.default
-            if isinstance(value, (dict, list)):
-                value = copy.deepcopy(value)
             if spec.key != "paths" and value is not None:
                 value = _convert_spec(spec, value, layer="default", base_dir=None)
             resolved.values[spec.key] = ConfigValue(

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import copy
 import enum
 import tomllib
 from collections.abc import Callable
@@ -153,12 +152,22 @@ class _OptionKwargs(TypedDict, total=False):
     alias_deprecation: bool
 
 
-def _copy_default(value: Any) -> Any:
-    """Return a defensive copy so mutable defaults cannot leak into the schema."""
-    try:
-        return copy.deepcopy(value)
-    except Exception:  # noqa: BLE001
-        return value
+def _clone_config_value(value: Any) -> Any:
+    """Clone nested configuration containers while preserving leaf objects."""
+    if type(value) is dict:
+        return {key: _clone_config_value(item) for key, item in value.items()}
+    if type(value) is list:
+        return [_clone_config_value(item) for item in value]
+    if type(value) is tuple:
+        items = tuple(_clone_config_value(item) for item in value)
+        return (
+            items
+            if any(a is not b for a, b in zip(items, value, strict=False))
+            else value
+        )
+    if type(value) is set:
+        return {_clone_config_value(item) for item in value}
+    return value
 
 
 @dataclass(frozen=True)
@@ -166,7 +175,7 @@ class OptionSpec:
     """Description of a single configuration option."""
 
     key: str
-    default: Any
+    _default: Any
     converter: Callable[[Any, str], Any] | None = None
     help: str = ""
     type_name: str = "value"
@@ -184,18 +193,10 @@ class OptionSpec:
     deprecated: str | None = None
     alias_deprecation: bool = True
 
-    def __post_init__(self) -> None:
-        object.__setattr__(
-            self,
-            "default",
-            _copy_default(object.__getattribute__(self, "default")),
-        )
-
-    def __getattribute__(self, name: str) -> Any:
-        value = object.__getattribute__(self, name)
-        if name == "default":
-            return _copy_default(value)
-        return value
+    @property
+    def default(self) -> Any:
+        """Return a fresh container while retaining opaque Python objects."""
+        return _clone_config_value(self._default)
 
     def convert(
         self,
@@ -215,50 +216,17 @@ class OptionSpec:
         return value
 
 
-class ConfigSchema:
-    """Registry of all configuration options known to pytask and its plugins."""
+class _Registration:
+    """Shared registration API for root and namespaced options."""
 
-    def __init__(self) -> None:
-        self._specs: dict[str, OptionSpec] = {}
-        self._aliases: dict[str, tuple[str, str | None]] = {}
-        self._cli_owned: dict[str, str] = {}
-        self._cli_keys: dict[str, str] = {}
-        self._plugin_schemas: dict[str, PluginSchema] = {}
-        self._frozen = False
-
-    def freeze(self) -> None:
-        """Freeze the schema after all option registration has finished."""
-        self._frozen = True
-
-    @property
-    def frozen(self) -> bool:
-        """Whether the schema no longer accepts registrations."""
-        return self._frozen
-
-    def _ensure_mutable(self) -> None:
-        if self._frozen:
-            msg = "Configuration schema is frozen and cannot be modified."
-            raise RuntimeError(msg)
-
-    def for_plugin(self, namespace: str) -> PluginSchema:
-        """Return a schema view with relative keys for a plugin namespace."""
-        if namespace.startswith("plugins."):
-            namespace = namespace.removeprefix("plugins.")
-        namespace = namespace.strip(".")
-        if not namespace:
-            msg = "Plugin namespace must not be empty."
-            raise ValueError(msg)
-        if namespace not in self._plugin_schemas:
-            self._ensure_mutable()
-            self._plugin_schemas[namespace] = PluginSchema(self, namespace)
-        return self._plugin_schemas[namespace]
+    _schema: ConfigSchema
 
     @overload
     def add_option(
         self,
         key: OptionKey[T],
         *,
-        default: Any = ...,
+        default: T | None = ...,
         type: Any = ...,
         **kwargs: Unpack[_OptionKwargs],
     ) -> OptionKey[T]: ...
@@ -293,46 +261,61 @@ class ConfigSchema:
         **kwargs: Unpack[_OptionKwargs],
     ) -> OptionKey[Any]: ...
 
-    def add_option(  # noqa: PLR0913
+    def add_option(
         self,
         key: str | OptionKey[Any],
         *,
         default: Any = None,
         type: Any = None,  # noqa: A002
-        converter: Callable[[Any, str], Any] | None = None,
-        help: str = "",  # noqa: A002
-        commands: Iterable[str] | None = None,
-        cli_option: str | None = None,
-        cli: CliOption
-        | Mapping[str, Any]
-        | Iterable[CliOption | Mapping[str, Any]]
-        | None = None,
-        aliases: Iterable[str] = (),
-        merge: str = "replace",
-        secret: bool = False,
-        plugin: str | None = None,
-        path_base: bool = False,
-        deprecated: str | None = None,
-        alias_deprecation: bool = True,
+        **kwargs: Unpack[_OptionKwargs],
     ) -> OptionKey[Any]:
-        """Register an option."""
-        return self._register_option(
-            str(key),
-            default=default,
-            type=type,
-            converter=converter,
-            help=help,
-            commands=commands,
-            cli_option=cli_option,
-            cli=cli,
-            aliases=aliases,
-            merge=merge,
-            secret=secret,
-            plugin=plugin,
-            path_base=path_base,
-            deprecated=deprecated,
-            alias_deprecation=alias_deprecation,
+        """Register an option, qualifying relative plugin keys."""
+        return self._schema._register_option(
+            self._qualify(str(key)), default=default, type=type, **kwargs
         )
+
+    def _qualify(self, key: str) -> str:
+        return key
+
+
+class ConfigSchema(_Registration):
+    """Registry of all configuration options known to pytask and its plugins."""
+
+    def __init__(self) -> None:
+        self._schema = self
+        self._specs: dict[str, OptionSpec] = {}
+        self._aliases: dict[str, tuple[str, str | None]] = {}
+        self._cli_owned: dict[str, str] = {}
+        self._cli_keys: dict[str, str] = {}
+        self._plugin_schemas: dict[str, PluginSchema] = {}
+        self._frozen = False
+
+    def freeze(self) -> None:
+        """Freeze the schema after all option registration has finished."""
+        self._frozen = True
+
+    @property
+    def frozen(self) -> bool:
+        """Whether the schema no longer accepts registrations."""
+        return self._frozen
+
+    def _ensure_mutable(self) -> None:
+        if self._frozen:
+            msg = "Configuration schema is frozen and cannot be modified."
+            raise RuntimeError(msg)
+
+    def for_plugin(self, namespace: str) -> PluginSchema:
+        """Return a schema view with relative keys for a plugin namespace."""
+        if namespace.startswith("plugins."):
+            namespace = namespace.removeprefix("plugins.")
+        namespace = namespace.strip(".")
+        if not namespace:
+            msg = "Plugin namespace must not be empty."
+            raise ValueError(msg)
+        if namespace not in self._plugin_schemas:
+            self._ensure_mutable()
+            self._plugin_schemas[namespace] = PluginSchema(self, namespace)
+        return self._plugin_schemas[namespace]
 
     def _register_option(  # noqa: C901, PLR0912, PLR0913
         self,
@@ -352,7 +335,6 @@ class ConfigSchema:
         merge: str = "replace",
         secret: bool = False,
         plugin: str | None = None,
-        default_plugin: str | None = None,
         path_base: bool = False,
         deprecated: str | None = None,
         alias_deprecation: bool = True,
@@ -383,8 +365,6 @@ class ConfigSchema:
             parts = key.split(".")
             if len(parts) >= 3:  # noqa: PLR2004
                 plugin = parts[1]
-        if not plugin:
-            plugin = default_plugin
         cli_options = _normalize_cli_options(cli)
         if secret:
             cli_options = _sanitize_secret_cli_options(cli_options)
@@ -406,7 +386,7 @@ class ConfigSchema:
 
         spec = OptionSpec(
             key=key,
-            default=default,
+            _default=_clone_config_value(default),
             converter=converter,
             help=help or "",
             type_name=_describe_type(type),
@@ -483,7 +463,7 @@ class ConfigSchema:
         converter = _click_converter(param, multiple=multiple)
         spec = OptionSpec(
             key=param.name,
-            default=default,
+            _default=_clone_config_value(default),
             converter=converter,
             help=getattr(param, "help", "") or "",
             type_name=_describe_click_type(param),
@@ -575,81 +555,22 @@ class ConfigSchema:
         return result
 
 
-class PluginSchema:
+class PluginSchema(_Registration):
     """Registration view for one plugin configuration namespace."""
 
     def __init__(self, schema: ConfigSchema, namespace: str) -> None:
         self._schema = schema
         self.namespace = namespace
 
-    @overload
-    def add_option(
-        self,
-        key: OptionKey[T],
-        *,
-        default: Any = ...,
-        type: Any = ...,
-        **kwargs: Unpack[_OptionKwargs],
-    ) -> OptionKey[T]: ...
-
-    @overload
-    def add_option(
-        self,
-        key: str,
-        *,
-        type: type[T],
-        default: T | None = ...,
-        **kwargs: Unpack[_OptionKwargs],
-    ) -> OptionKey[T]: ...
-
-    @overload
-    def add_option(
-        self,
-        key: str,
-        *,
-        default: T,
-        type: Any = ...,
-        **kwargs: Unpack[_OptionKwargs],
-    ) -> OptionKey[T]: ...
-
-    @overload
-    def add_option(
-        self,
-        key: str,
-        *,
-        default: Any = ...,
-        type: Any = ...,
-        **kwargs: Unpack[_OptionKwargs],
-    ) -> OptionKey[Any]: ...
-
-    def add_option(
-        self,
-        key: str | OptionKey[Any],
-        *,
-        default: Any = None,
-        type: Any = None,  # noqa: A002
-        **kwargs: Unpack[_OptionKwargs],
-    ) -> OptionKey[Any]:
-        """Register a namespaced option using a key relative to this plugin."""
-        key_text = str(key)
+    def _qualify(self, key: str) -> str:
         prefix = f"plugins.{self.namespace}."
-        if key_text.startswith("plugins."):
-            if not key_text.startswith(prefix):
-                msg = (
-                    f"Option {key_text!r} does not belong to plugin namespace "
-                    f"{self.namespace!r}."
-                )
-                raise ValueError(msg)
-            canonical = key_text
-        else:
-            canonical = f"{prefix}{key_text}"
-        return self._schema._register_option(
-            canonical,
-            default=default,
-            type=type,
-            default_plugin=self.namespace,
-            **kwargs,
-        )
+        if key.startswith("plugins.") and not key.startswith(prefix):
+            msg = (
+                f"Option {key!r} does not belong to plugin namespace "
+                f"{self.namespace!r}."
+            )
+            raise ValueError(msg)
+        return str(self.key(key))
 
     def key(self, key: str) -> OptionKey[Any]:
         """Return the canonical option handle for a relative key."""

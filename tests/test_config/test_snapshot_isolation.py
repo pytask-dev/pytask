@@ -58,6 +58,8 @@ def test_session_settings_snapshot_is_isolated_from_legacy_hooks(tmp_path, monke
     assert session.exit_code == ExitCode.OK
 
     settings = session.settings
+    assert settings is session.settings
+    assert not hasattr(settings, "resolved")
     task_files = settings.get_config_value("task_files")
     assert task_files.value == ["jobs*.py"]
     assert task_files.origin.layer == "file"

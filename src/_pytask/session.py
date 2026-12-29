@@ -100,9 +100,7 @@ class Session:
     @property
     def settings(self) -> Settings:
         """Return a read-only view of the original resolved settings."""
-        if self.config.resolved is not None:
-            return Settings(self.config.resolved)
-        return Settings(self.config)
+        return self.config.settings
 
     @property
     def runtime(self) -> RuntimeState:

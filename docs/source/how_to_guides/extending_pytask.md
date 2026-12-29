@@ -137,17 +137,16 @@ Plugins can read their options through the schema-aware config accessors. Aliase
 resolved automatically and values expose provenance:
 
 ```py
-from pytask import Config, PluginConfigView, hookimpl
+from pytask import Config, hookimpl
 
 
 @hookimpl
 def pytask_parse_config(config: Config) -> None:
-    view: PluginConfigView = config.for_plugin("my_plugin")
-    timeout: int = view.get_value(TIMEOUT)  # typed lookup by OptionKey
-    origin = view.get_origin(TIMEOUT)
+    timeout: int = config.get_value(TIMEOUT)  # typed lookup by OptionKey
+    origin = config.get_origin(TIMEOUT)
 
     # Store derived runtime state separately from the raw user input.
-    view.set_state({"effective_timeout": timeout * 2})
+    config.set_plugin_state("my_plugin", {"effective_timeout": timeout * 2})
 
 
 @hookimpl
