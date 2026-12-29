@@ -83,8 +83,10 @@ def exception_summary(info: OptionalExceptionInfo | None) -> str:
             )
         except Exception:  # noqa: BLE001
             value = "<exception str() failed>"
-        if value:
-            label += ": " + " ".join(value.splitlines())
+        for line in value.splitlines():
+            if line.strip():
+                label += ": " + line.strip()
+                break
     return label
 
 

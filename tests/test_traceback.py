@@ -177,6 +177,21 @@ def test_tb_line_reserves_space_for_error(runner, tmp_path, monkeypatch, width):
     assert len(line) <= width
 
 
+@pytest.mark.parametrize("width", [80, 160])
+def test_tb_line_only_shows_first_nonempty_line(runner, tmp_path, monkeypatch, width):
+    monkeypatch.setattr(console, "width", width)
+    (tmp_path / "task_tb.py").write_text(
+        r"def task_run(): raise RuntimeError('\n  \nscript.r failed with exit code 1."
+        r"\n\nCommand:\nRscript script.r')"
+    )
+    result = runner.invoke(cli, [str(tmp_path), "--tb=line"])
+    assert result.exit_code == ExitCode.FAILED
+    line = next(line for line in result.output.splitlines() if "RuntimeError" in line)
+    assert line.endswith("RuntimeError: script.r failed with exit code 1.")
+    assert "Command" not in result.output
+    assert "Rscript" not in result.output
+
+
 def test_tb_auto_is_default(runner, tmp_path, monkeypatch):
     monkeypatch.setattr(console, "width", 240)
     (tmp_path / "task_tb.py").write_text(
