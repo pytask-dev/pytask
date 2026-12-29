@@ -11,9 +11,10 @@ from typing import NamedTuple
 import pytest
 
 from _pytask.logging import LoggingManager
-from _pytask.logging import _format_plugin_names_and_versions
 from _pytask.logging import _humanize_time
 from _pytask.logging import pytask_log_session_footer
+from _pytask.session import Session
+from _pytask.terminal import _format_plugin_names_and_versions
 from pytask import ExitCode
 from pytask import TaskOutcome
 from pytask import build
@@ -63,7 +64,7 @@ def test_format_plugin_names_and_versions(plugins, expected):
     ],
 )
 def test_pytask_log_session_footer(capsys, duration, outcome, expected):
-    pytask_log_session_footer(duration, outcome)
+    pytask_log_session_footer(Session(), duration, outcome)
     captured = capsys.readouterr()
     assert expected in captured.out
 
@@ -332,7 +333,7 @@ def test_show_traceback(runner, tmp_path, flag):
     has_traceback = flag == "--show-traceback"
 
     assert result.exit_code == ExitCode.FAILED
-    assert ("Failures" in result.output) is has_traceback
+    assert ("Task failures" in result.output) is has_traceback
     assert ("Traceback" in result.output) is has_traceback
     assert ("raise Exception" in result.output) is has_traceback
 

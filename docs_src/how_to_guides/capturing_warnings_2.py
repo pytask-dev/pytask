@@ -3,8 +3,8 @@ from typing import Annotated
 
 import pandas as pd
 
-import pytask
 from pytask import Product
+from pytask import mark
 
 
 def _create_df() -> pd.DataFrame:
@@ -13,7 +13,7 @@ def _create_df() -> pd.DataFrame:
     return df
 
 
-@pytask.mark.filterwarnings("ignore:.*:pandas.errors.SettingWithCopyWarning")
+@mark.filterwarnings("ignore:.*:pandas.errors.ChainedAssignmentError")
 def task_warning(path: Annotated[Path, Product] = Path("df.pkl")) -> None:
     df = _create_df()
     df.to_pickle(path)

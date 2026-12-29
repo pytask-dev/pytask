@@ -110,6 +110,21 @@ def test_if_skip_decorator_is_applied_to_following_tasks(tmp_path):
     assert isinstance(exc_info_1[1], Skipped)
 
 
+def test_skip_with_reason(tmp_path):
+    source = """
+    import pytask
+
+    @pytask.mark.skip(reason="unavailable")
+    def task_first(): ...
+    """
+    tmp_path.joinpath("task_module.py").write_text(textwrap.dedent(source))
+    session = build(paths=tmp_path)
+    assert session.execution_reports[0].outcome == TaskOutcome.SKIP
+    exc_info = session.execution_reports[0].exc_info
+    assert exc_info is not None
+    assert str(exc_info[1]) == "unavailable"
+
+
 @pytest.mark.parametrize(
     "mark_string", ["@pytask.mark.skip", "@pytask.mark.skipif(True, reason='bla')"]
 )

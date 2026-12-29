@@ -1,3 +1,73 @@
+[data-md-color-scheme="default"][data-md-color-primary="teal"] {
+    --md-primary-fg-color: #007a6c;
+    --md-typeset-a-color: #007a6c;
+    --md-accent-fg-color: #00685d;
+    --md-accent-fg-color--transparent: #007a6c17;
+}
+
+[data-md-color-scheme="slate"][data-md-color-primary="teal"] {
+    --md-primary-fg-color: #56dace;
+    --md-typeset-a-color: #56dace;
+    --md-accent-fg-color: #86ede3;
+    --md-accent-fg-color--transparent: #56dace17;
+}
+
+/* A section link and its toggle share one highlight and one accent line. */
+.md-nav--primary .md-nav__container {
+    gap: 0;
+    align-items: stretch;
+}
+
+.md-nav--primary .md-nav__container > .md-nav__link {
+    margin-inline: 0;
+}
+
+.md-nav--primary .md-nav__link {
+    border-radius: 0;
+}
+
+.md-nav--primary .md-nav__item > .md-nav__link--active,
+.md-nav--primary .md-nav__container:has(> .md-nav__link--active) {
+    background: var(--md-accent-fg-color--transparent);
+    box-shadow: inset 2px 0 var(--md-typeset-a-color);
+}
+
+.md-nav--primary .md-nav__container > .md-nav__link--active {
+    background: transparent;
+}
+
+.md-nav--primary .md-nav__container > label.md-nav__link--active:hover {
+    color: var(--md-default-fg-color);
+}
+
+.md-typeset table:not([class]),
+.md-typeset .tabbed-set,
+.md-typeset .tabbed-labels > label {
+    border-radius: 0;
+}
+
+.md-typeset :not(pre) > code {
+    border-radius: 3px;
+    color: var(--md-default-fg-color);
+}
+
+.md-typeset a > code {
+    color: inherit;
+}
+
+.md-typeset pre > code,
+.md-typeset .admonition,
+.md-typeset details {
+    border-radius: 4px;
+}
+
+.md-search__button,
+.md-content__button,
+.md-typeset .md-button,
+.md-typeset .grid.cards.home-card-grid > ul > li {
+    border-radius: 6px;
+}
+
 .home-card-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
 }
@@ -57,11 +127,20 @@ li pre {
     color: var(--md-default-fg-color--light);
 }
 
-.md-typeset dl.cli-reference dt a,
-.md-typeset dl.cli-reference dt a:hover,
-.md-typeset dl.cli-reference dt a:focus,
-.md-typeset dl.cli-reference dt a:visited {
-    color: inherit;
-    text-decoration: none;
-    border-bottom: 0;
+.md-typeset dl.cli-reference dt a {
+    color: var(--md-typeset-a-color);
+}
+
+.md-typeset dl.cli-reference dt a:is(:hover, :focus-visible) {
+    color: var(--md-accent-fg-color);
+    text-decoration: underline;
+}
+
+.md-logo img.md-logo__dark,
+[data-md-color-scheme="slate"] .md-logo img.md-logo__light {
+    display: none !important;
+}
+
+[data-md-color-scheme="slate"] .md-logo img.md-logo__dark {
+    display: block !important;
 }

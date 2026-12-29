@@ -7,7 +7,6 @@ from typing import Any
 
 from _pytask.config_utils import is_experimental_execution
 from _pytask.mark_utils import get_marks
-from _pytask.mark_utils import has_mark
 from _pytask.outcomes import Skipped
 from _pytask.outcomes import SkippedAncestorFailed
 from _pytask.outcomes import SkippedUnchanged
@@ -25,11 +24,35 @@ def skipif(condition: bool, *, reason: str) -> tuple[bool, str]:
     return condition, reason
 
 
+def skip(reason: str | None = None) -> str | None:
+    """Parse information in ``@pytask.mark.skip``."""
+    return reason
+
+
+def _skip_reasons(marks: list[Any]) -> list[str]:
+    reasons = []
+    for mark in marks:
+        try:
+            reason = skip(*mark.args, **mark.kwargs)
+        except TypeError:
+            continue
+        if reason is not None:
+            reasons.append(str(reason))
+    return reasons
+
+
+def _skipif_reason(marks: list[Any]) -> str | None:
+    parsed = [skipif(*mark.args, **mark.kwargs) for mark in marks]
+    if any(condition for condition, _ in parsed):
+        return "\n".join(reason for condition, reason in parsed if condition)
+    return None
+
+
 @hookimpl
 def pytask_parse_config(config: dict[str, Any]) -> None:
     """Parse the configuration."""
     markers = {
-        "skip": "Skip a task and all its dependent tasks.",
+        "skip": "Skip a task and all its dependent tasks, optionally with a reason.",
         "skipif": "Skip a task and all its dependent tasks if a condition is met.",
     }
     config["markers"] = {**config["markers"], **markers}
@@ -45,18 +68,17 @@ def pytask_execute_task_setup(session: Session, task: PTask) -> None:
 def check_skipping(session: Session, task: PTask) -> None:
     """Take a short-cut for skipped tasks during setup with an exception."""
     predecessors = session._predecessor_reports(task)
-    if has_mark(task, "skip") or any(
-        report.outcome == TaskOutcome.SKIP for report in predecessors
-    ):
+    skip_marks = get_marks(task, "skip")
+    if skip_marks:
+        raise Skipped("\n".join(_skip_reasons(skip_marks)))
+    if any(report.outcome == TaskOutcome.SKIP for report in predecessors):
         raise Skipped
 
     skipif_marks = get_marks(task, "skipif")
     if skipif_marks:
-        marker_args = [skipif(*mark.args, **mark.kwargs) for mark in skipif_marks]
-        message = "\n".join(arg[1] for arg in marker_args if arg[0])
-        should_skip = any(arg[0] for arg in marker_args)
-        if should_skip:
-            raise Skipped(message)
+        reason = _skipif_reason(skipif_marks)
+        if reason is not None:
+            raise Skipped(reason)
 
     failures = set()
     for report in predecessors:

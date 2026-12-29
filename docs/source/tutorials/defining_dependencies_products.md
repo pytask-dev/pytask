@@ -107,7 +107,7 @@ we will define it in `task_plot_data.py`.
 
 Now, let us execute the two paths.
 
---8<-- "docs/source/_static/md/defining-dependencies-products.md"
+--8<-- "docs/source/_static/md/defining-dependencies-products.html"
 
 The build updates `pytask.lock` with the state of both tasks. When you run the same
 tasks again without changing their dependencies, products, or source files, pytask uses
@@ -193,10 +193,22 @@ part of the full task name, including a directory name or the function name.
 def task_plot_data(): ...
 ```
 
-You will learn more about expressions in [selecting tasks](selecting_tasks.md).
-When the task enters setup, pytask warns with `PytaskWarning` if the expression
-matches no other task. Tasks generated before setup can also be matched. The task
-itself does not count as a match.
+When the task enters setup, pytask checks whether the expression matches another task,
+including any tasks generated so far. A typo such as `random_date` leaves the task
+without the intended ordering constraint.
+
+```py title="task_plot_data.py"
+from pytask import task
+
+
+@task(after="random_date")
+def task_plot_data(): ...
+```
+
+--8<-- "docs/source/_static/md/unmatched-after.html"
+
+Correct the expression to `random_data` or pass the task function directly. See
+[selecting tasks](selecting_tasks.md) for more on keyword expressions.
 
 ## Further reading
 

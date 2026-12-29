@@ -777,4 +777,5 @@ def test_task_function_in_another_module(runner, tmp_path):
 
     result = runner.invoke(cli, [tmp_path.as_posix()])
     assert result.exit_code == ExitCode.COLLECTION_FAILED
-    assert "1  Failed" in result.output
+    assert "Collection failed" in result.output
+    assert "1 error" in result.output

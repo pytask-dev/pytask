@@ -17,6 +17,20 @@ from _pytask.cli import cli
 OUT_PATH = Path("docs/source/reference_guides/commands.md")
 
 
+_URL_PATTERN = re.compile(r"(https?://[^\s<>]+?)([.,;:!?)]*)(?=\s|$)")
+
+
+def _linkify_urls(text: str) -> str:
+    """Turn plain URLs in help text into links for the HTML reference."""
+    escaped = html.escape(text)
+
+    def replace(match: re.Match[str]) -> str:
+        url, trailing = match.groups()
+        return f'<a href="{url}">{url}</a>{trailing}'
+
+    return _URL_PATTERN.sub(replace, escaped)
+
+
 def _strip_click_suffixes(help_text: str) -> str:
     """Remove click-appended suffixes like default or range metadata."""
     help_text = re.sub(r"\s*\[default: .*?\]\s*$", "", help_text)
@@ -142,7 +156,7 @@ def _render_definition_item(
         f'<dt id="{anchor}"><a href="#{anchor}"><code>{escaped_term}</code></a></dt>'
     ]
 
-    description_html = html.escape(description)
+    description_html = _linkify_urls(description)
     extra_html = ""
     if details:
         rendered_details = "<br>".join(html.escape(detail) for detail in details)

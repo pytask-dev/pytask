@@ -310,8 +310,7 @@ def test_pdb_interaction_capturing_simple(tmp_path):  # pragma: no cover
     rest = child.read().decode("utf-8")
     assert "AssertionError" in rest
     assert "1" in rest
-    assert "failed" in rest
-    assert "Failed" in rest
+    assert "1 failed" in rest
     assert "task_module.py" in rest
     assert "task_1" in rest
     assert "hello17" in rest  # out is captured
@@ -340,8 +339,7 @@ def test_pdb_set_trace_kwargs(tmp_path):
     child.sendline("c")
     rest = child.read().decode("utf-8")
     assert "1" in rest
-    assert "failed" in rest
-    assert "Failed" in rest
+    assert "1 failed" in rest
     assert "task_module.py" in rest
     assert "task_1" in rest
     assert "hello17" in rest  # out is captured
@@ -364,8 +362,7 @@ def test_pdb_set_trace_interception(tmp_path):
     child.sendline("q")
     rest = child.read().decode("utf8")
     assert "1" in rest
-    assert "failed" in rest
-    assert "Failed" in rest
+    assert "1 failed" in rest
     assert "reading from stdin while output" not in rest
     # Commented out since the traceback is not hidden. Exiting the debugger should end
     # the session without traceback.
@@ -422,12 +419,11 @@ def test_pdb_interaction_capturing_twice(tmp_path):  # pragma: no cover
     child.expect("Pdb")
     child.sendline("c")
     child.expect(["PDB", "continue", r"\(IO-capturing", r"resumed\)"])
-    child.expect("failed")
     rest = _escape_ansi(child.read().decode("utf8"))
     assert "Captured stdout during call" in rest
     assert "hello17" in rest  # out is captured
     assert "hello18" in rest  # out is captured
-    assert "1  Failed" in rest
+    assert "1 failed" in rest
     _flush(child)
 
 
@@ -516,8 +512,7 @@ def test_pdb_with_injected_do_debug(tmp_path):
     assert "hello17" in rest  # out is captured
     assert "hello18" in rest  # out is captured
     assert "1" in rest
-    assert "failed" in rest
-    assert "Failed" in rest
+    assert "1 failed" in rest
     assert "AssertionError: unexpected_failure" not in rest
     assert "expected_failure" in rest
     _flush(child)

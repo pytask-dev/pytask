@@ -12,6 +12,7 @@ from typing import Literal
 from rich.padding import Padding
 from rich.text import Text
 
+from _pytask import terminal
 from _pytask.console import console
 from _pytask.console import format_task_name
 from _pytask.outcomes import TaskOutcome
@@ -103,6 +104,13 @@ class TaskExplanation:
             yield Text("  ✓ No changes detected")
         else:
             for reason in self.reasons:
+                if (
+                    self.task
+                    and reason.node_name == self.task.name
+                    and reason.reason == "unrecorded"
+                ):
+                    yield Text("  • Not recorded in pytask.lock")
+                    continue
                 reason.verbose = self.verbose
                 yield reason
 
@@ -210,15 +218,22 @@ def _causal_explanations(
 
 
 @hookimpl(tryfirst=True)
-def pytask_execute_log_end(  # noqa: C901, PLR0915
-    session: Session, reports: list[ExecutionReport]
-) -> None:
+def pytask_execute_log_end(session: Session, reports: list[ExecutionReport]) -> None:
     """Log explanations if --explain flag is set."""
     if not session.config["explain"]:
         return
 
-    console.print()
-    console.rule(Text("Explanation", style="bold blue"), style="bold blue")
+    if terminal.compact(session):
+        _print_plan(session, reports)
+    else:
+        _print_grouped_explanations(session, reports)
+
+
+def _print_grouped_explanations(
+    session: Session, reports: list[ExecutionReport]
+) -> None:
+    """Group outcomes and trace tasks that would run back to their causes."""
+    console.print(Text("Explanation", style="bold cyan"))
     console.print()
 
     # Collect all reports with explanations
@@ -251,73 +266,100 @@ def pytask_execute_log_end(  # noqa: C901, PLR0915
     verbose = session.config.get("verbose", 1)
     editor_url_scheme = session.config.get("editor_url_scheme", "no_link")
 
-    if would_execute:
-        console.rule(
-            Text(
-                "─── Tasks that would be executed",
-                style=TaskOutcome.WOULD_BE_EXECUTED.style,
-            ),
-            align="left",
-            style=TaskOutcome.WOULD_BE_EXECUTED.style,
-        )
-        console.print()
-        for item in _causal_explanations(would_execute, verbose, editor_url_scheme):
-            console.print(item)
-
-    if skipped:
-        console.rule(
-            Text("─── Skipped tasks", style=TaskOutcome.SKIP.style),
-            align="left",
-            style=TaskOutcome.SKIP.style,
-        )
-        console.print()
-        for report in skipped:
+    for group, heading, style in (
+        (
+            would_execute,
+            "Tasks that would be executed",
+            TaskOutcome.WOULD_BE_EXECUTED.style,
+        ),
+        (skipped, "Skipped tasks", TaskOutcome.SKIP.style),
+        (persisted, "Persisted tasks", TaskOutcome.PERSISTENCE.style),
+        (unchanged, "Tasks with no changes", TaskOutcome.SKIP_UNCHANGED.style),
+    ):
+        if not group:
+            continue
+        if (group is persisted or group is unchanged) and verbose < 2:  # noqa: PLR2004
+            if verbose:
+                console.print(
+                    Text(
+                        f"{heading} · {len(group)}  (use -vv to show details)",
+                        style="dim",
+                    )
+                )
+            continue
+        console.print(Text(f"{heading} · {len(group)}", style=style))
+        if group is would_execute:
+            for item in _causal_explanations(group, verbose, editor_url_scheme):
+                console.print(item)
+            continue
+        for report in group:
             explanation = report.task.attributes["explanation"]
             explanation.task = report.task
             explanation.outcome = report.outcome
             explanation.verbose = verbose
             explanation.editor_url_scheme = editor_url_scheme
             console.print(explanation)
-            console.print()
-
-    if persisted and verbose >= 2:  # noqa: PLR2004
-        console.rule(
-            Text("─── Persisted tasks", style=TaskOutcome.PERSISTENCE.style),
-            align="left",
-            style=TaskOutcome.PERSISTENCE.style,
-        )
         console.print()
-        for report in persisted:
-            explanation = report.task.attributes["explanation"]
-            explanation.task = report.task
-            explanation.outcome = report.outcome
-            explanation.verbose = verbose
-            explanation.editor_url_scheme = editor_url_scheme
-            console.print(explanation)
-            console.print()
-    elif persisted and verbose == 1:
-        console.print(
-            f"{len(persisted)} persisted task(s) (use -vv to show details)",
-            highlight=False,
-        )
 
-    if unchanged and verbose >= 2:  # noqa: PLR2004
-        console.rule(
-            Text("─── Tasks with no changes", style=TaskOutcome.SKIP_UNCHANGED.style),
-            align="left",
-            style=TaskOutcome.SKIP_UNCHANGED.style,
-        )
+
+def _print_plan(session: Session, reports: list[ExecutionReport]) -> None:
+    """Keep decisions and reasons together in execution order."""
+    names = Counter(report.task.name.rpartition("::")[2] for report in reports)
+    previous = None
+    for report in reports:
+        task = report.task
+        module, separator, _ = task.name.rpartition("::")
+        if module != previous:
+            if previous is not None:
+                console.print()
+            if module:
+                console.print(Text(module, style="dim"))
+            previous = module
+        name = format_task_name(task, session.config["editor_url_scheme"])[
+            len(module + separator) :
+        ]
+        marker, color = terminal.task_marker(report.outcome)
+        console.print(Text.assemble((f"{marker} ", color), name))
+        for reason in _plan_reasons(session, report, names):
+            console.print(Text(f"  {reason}", style=terminal.CONTEXT))
+    if reports:
         console.print()
-        for report in unchanged:
-            explanation = report.task.attributes["explanation"]
-            explanation.task = report.task
-            explanation.outcome = report.outcome
-            explanation.verbose = verbose
-            explanation.editor_url_scheme = editor_url_scheme
-            console.print(explanation)
-            console.print()
-    elif unchanged and verbose == 1:
-        console.print(
-            f"{len(unchanged)} task(s) with no changes (use -vv to show details)",
-            highlight=False,
+
+
+def _plan_reasons(
+    session: Session, report: ExecutionReport, names: Counter[str]
+) -> Iterator[str]:
+    messages = {
+        TaskOutcome.SKIP: "Skipped by marker.",
+        TaskOutcome.SKIP_PREVIOUS_FAILED: "A previous task failed.",
+        TaskOutcome.SKIP_UNCHANGED: "No changes detected.",
+        TaskOutcome.PERSISTENCE: "Products exist and are persisted.",
+    }
+    if report.outcome in messages:
+        yield messages[report.outcome]
+        return
+    explanation = report.task.attributes.get("explanation")
+    if not explanation or report.outcome == TaskOutcome.FAIL:
+        return
+    reasons = explanation.reasons
+    root = session.config["root"].as_posix() + "/"
+    if any(r.reason == "unrecorded" for r in reasons) and all(
+        r.reason == "unrecorded" for r in reasons
+    ):
+        yield "Not recorded in pytask.lock."
+    for reason in reasons:
+        name = reason.node_name.removeprefix(root).removeprefix(
+            session.config["root"].name + "/"
         )
+        if reason.reason == "cascade":
+            short = name.rpartition("::")[2]
+            yield f"{name if names[short] > 1 else short} would run."
+        elif reason.reason == "missing":
+            yield f"{name} is missing."
+        elif reason.reason == "changed":
+            subject = "Task source" if reason.node_type == "source" else name
+            yield f"{subject} changed since the last run."
+        elif reason.reason == "first_run":
+            yield "First execution."
+        elif reason.reason == "forced":
+            yield "Forced by --force."

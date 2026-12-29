@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import textwrap
 
+from _pytask.console import console
 from pytask import ExitCode
 from pytask import build
 from pytask import cli
@@ -163,7 +164,7 @@ def test_explain_with_persist_marker(runner, tmp_path):
     # Test with default verbosity (should show summary)
     result = runner.invoke(cli, ["--explain", tmp_path.as_posix()])
     assert result.exit_code == ExitCode.OK
-    assert "persisted task(s)" in result.output.lower()
+    assert "persisted tasks" in result.output.lower()
     assert "use -vv to show details" in result.output.lower()
 
     # Change dependency again for verbose test
@@ -276,7 +277,7 @@ def test_explain_no_changes(runner, tmp_path):
         or "unchanged" in result.output.lower()
         or "0 " in result.output
     )
-    assert "1 task(s) with no changes (use -vv to show details)" in result.output
+    assert "Tasks with no changes · 1  (use -vv to show details)" in result.output
 
 
 def test_explain_with_dry_run(runner, tmp_path):
@@ -372,6 +373,39 @@ def test_explain_verbose_output(runner, tmp_path):
     assert result.exit_code == ExitCode.OK
     # Verbose mode should show more details
     assert "task_example" in result.output
+
+
+def test_compact_plan(tmp_path, runner, monkeypatch):
+    monkeypatch.setattr(console, "is_interactive", True)
+    (tmp_path / "task_plan.py").write_text(
+        "from pathlib import Path\n"
+        "def task_build(produces=Path('out.txt')): pass\n"
+        "def task_use(dep=Path('out.txt')): pass\n"
+    )
+    result = runner.invoke(cli, ["--explain", str(tmp_path)])
+    assert result.exit_code == 0, result.output
+    assert result.output.count("task_plan.py") == 1
+    assert "\u203a task_build" in result.output
+    assert "out.txt is missing." in result.output
+    assert "\u203a task_use\n  task_build would run." in result.output
+    assert "::" not in result.output
+
+
+def test_compact_plan_disambiguates_producers(tmp_path, runner, monkeypatch):
+    monkeypatch.setattr(console, "is_interactive", True)
+    for side in ("left", "right"):
+        (tmp_path / f"task_{side}.py").write_text(
+            "from pathlib import Path\n"
+            f"def task_create(produces=Path('{side}.csv')): pass"
+        )
+    (tmp_path / "task_join.py").write_text(
+        "from pathlib import Path\n"
+        "def task_merge(paths=[Path('left.csv'), Path('right.csv')]): pass"
+    )
+    result = runner.invoke(cli, ["--explain", str(tmp_path)])
+    assert result.exit_code == ExitCode.OK, result.output
+    assert "task_left.py::task_create would run." in result.output
+    assert "task_right.py::task_create would run." in result.output
 
 
 def test_explain_collects_all_producers_once(tmp_path):

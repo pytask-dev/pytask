@@ -8,8 +8,12 @@ from typing import TYPE_CHECKING
 from typing import Any
 
 import click
+from rich.padding import Padding
 from rich.table import Table
+from rich.text import Text
 
+from _pytask import __version__
+from _pytask import terminal
 from _pytask.click import ColoredCommand
 from _pytask.click import get_command
 from _pytask.console import console
@@ -49,6 +53,22 @@ __all__ = [
 ]
 
 
+_MARKER_SIGNATURES = {
+    "exclusive_group": "name, *, max_concurrent",
+    "filterwarnings": "filter",
+    "skip": "reason",
+    "skipif": "condition, *, reason",
+}
+
+
+def _format_marker_name(name: str, *, prefix: str = "", name_style: str = "") -> Text:
+    label = f"{prefix}{name}"
+    arguments = _MARKER_SIGNATURES.get(name)
+    if not arguments:
+        return Text(label, style=name_style)
+    return Text.assemble((label, name_style), (f"({arguments})", terminal.CONTEXT))
+
+
 @click.command(cls=ColoredCommand)
 def markers(**raw_config: Any) -> NoReturn:
     """Show all registered markers."""
@@ -64,12 +84,28 @@ def markers(**raw_config: Any) -> NoReturn:
         session = Session(exit_code=ExitCode.CONFIGURATION_FAILED)
 
     else:
-        table = Table("Marker", "Description", leading=1)
-
-        for name, description in config["markers"].items():
-            table.add_row(f"pytask.mark.{name}", description)
-
-        console.print(table)
+        if terminal.compact(session):
+            count = f" · {len(config['markers'])} markers"
+            title = Text("pytask", style=f"bold {terminal.INFO}")
+            version = f" {__version__}"
+            if len(title) + len(version) + len(count) > console.width:
+                version = ""
+            console.print(Text.assemble(title, (version + count, terminal.CONTEXT)))
+            console.print()
+            for name, description in config["markers"].items():
+                console.print(
+                    _format_marker_name(name, name_style=f"bold {terminal.INFO}")
+                )
+                if description:
+                    console.print(Padding.indent(Text.from_markup(description), 2))
+                console.print()
+        else:
+            table = Table("Marker", "Description", leading=1)
+            for name, description in config["markers"].items():
+                table.add_row(
+                    _format_marker_name(name, prefix="pytask.mark."), description
+                )
+            console.print(table)
 
     session.hook.pytask_unconfigure(session=session)
     sys.exit(session.exit_code)

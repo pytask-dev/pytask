@@ -2,6 +2,7 @@ site_name: pytask
 site_url: https://pytask-dev.readthedocs.io/en/stable
 repo_url: https://github.com/pytask-dev/pytask
 repo_name: pytask-dev/pytask
+edit_uri: edit/main/docs/source
 site_description: pytask is a workflow management system that facilitates reproducible data analyses.
 
 use_directory_urls: false
@@ -43,7 +44,7 @@ nav:
       - Move a Project to Another Machine: how_to_guides/move_project_to_another_machine.md
       - Update the Lockfile to Match Project State: how_to_guides/update_the_lockfile_to_match_project_state.md
       - Remote Files: how_to_guides/remote_files.md
-      - Functional Interface: how_to_guides/functional_interface.md
+      - Functional Interface: https://github.com/pytask-dev/pytask/blob/main/docs/source/how_to_guides/functional_interface.ipynb
       - Capture Warnings: how_to_guides/capture_warnings.md
       - Manage Logging: how_to_guides/logging.md
       - How To Influence Build Order: how_to_guides/how_to_influence_build_order.md
@@ -86,23 +87,37 @@ nav:
   - Changelog: changes.md
 
 theme:
+  custom_dir: docs/overrides
   logo: _static/images/pytask.svg
-  favicon: _static/images/pytask.ico
+  favicon: _static/images/pytask.svg
   features:
-    - content.code.copy
+    - content.action.copy
+    - content.action.edit
+    - content.action.view
     - content.code.annotate
+    - content.code.copy
+    - content.code.select
+    - content.footnote.tooltips
     - content.tabs.link
-    - navigation.top
+    - content.tooltips
     - navigation.footer
-    - navigation.path
+    - navigation.indexes
     - navigation.instant
     - navigation.instant.prefetch
+    - navigation.instant.preview
     - navigation.instant.progress
+    - navigation.path
     - navigation.top
+    - navigation.tracking
     - search.highlight
+    - search.share
+    - toc.follow
   palette:
     # Palette toggle for automatic mode
     - media: "(prefers-color-scheme)"
+      scheme: default
+      primary: teal
+      accent: teal
       toggle:
         icon: lucide/sun-moon
         name: Switch to light mode
@@ -110,6 +125,8 @@ theme:
     # Palette toggle for light mode
     - media: "(prefers-color-scheme: light)"
       scheme: default
+      primary: teal
+      accent: teal
       toggle:
         icon: lucide/sun
         name: Switch to dark mode
@@ -117,13 +134,33 @@ theme:
     # Palette toggle for dark mode
     - media: "(prefers-color-scheme: dark)"
       scheme: slate
+      primary: teal
+      accent: teal
       toggle:
         icon: lucide/moon
         name: Switch to system preference
 
+extra:
+  logo_dark: _static/images/pytask-dark.svg
+
 plugins:
   - search
   - autorefs
+  - llmstxt:
+      sections:
+        Home:
+          - index.md
+        Tutorials:
+          - tutorials/*.md
+        How-To Guides:
+          - how_to_guides/*.md
+        Explanations:
+          - explanations/*.md
+        Reference Guides:
+          - reference_guides/*.md
+        Other:
+          - plugin_list.md
+          - changes.md
   - mkdocstrings:
       handlers:
         python:
@@ -165,10 +202,8 @@ markdown_extensions:
       permalink: true
 
 extra_css:
-  - _static/css/termynal.css
-  - _static/css/termynal_custom.css
   - _static/css/custom.css
+  - _static/css/replay.css
 
 extra_javascript:
-  - _static/js/termynal.js
-  - _static/js/custom.js
+  - _static/js/replay.js

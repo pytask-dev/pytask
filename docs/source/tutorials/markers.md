@@ -4,7 +4,12 @@ pytask uses markers to attach additional information to a task. You can see all
 available markers by using the
 [`pytask markers`](../reference_guides/commands.md#pytask-markers) command.
 
---8<-- "docs/source/_static/md/markers.md"
+--8<-- "docs/source/_static/md/markers.html"
+
+!!! note
+
+    The `task` marker is applied automatically by `@task`. Use `from pytask import task`
+    instead of `@pytask.mark.task`.
 
 As explained in this [tutorial](selecting_tasks.md#markers), you can use markers to
 select tasks.
@@ -33,7 +38,8 @@ Mark each member with the same group name. The limit defaults to one. You can sp
 positive integer on one or more members if all declarations agree.
 
 ```python
-from pytask import mark, task
+from pytask import mark
+from pytask import task
 
 for country in ("de", "fr", "it"):
 

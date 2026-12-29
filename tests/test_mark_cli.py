@@ -4,6 +4,7 @@ import textwrap
 
 import pytest
 
+from _pytask.console import console
 from pytask import ExitCode
 from pytask import build
 from pytask import cli
@@ -15,14 +16,36 @@ def test_show_markers(runner):
     assert all(
         marker in result.output
         for marker in (
-            "filterwarnings",
+            "filterwarnings(filter)",
             "persist",
-            "skip",
-            "skipif",
+            "skip(reason)",
+            "skipif(condition, *,",
             "try_first",
             "try_last",
         )
     )
+
+
+def test_compact_markers(tmp_path, runner, monkeypatch):
+    monkeypatch.setattr(console, "is_interactive", True)
+    monkeypatch.setattr(console, "width", 32)
+    config = tmp_path / "pyproject.toml"
+    config.write_text(
+        '[tool.pytask.ini_options.markers]\nslow = "This task runs for many minutes."'
+    )
+    result = runner.invoke(cli, ["markers", "-c", str(config)])
+    assert result.exit_code == ExitCode.OK, result.output
+    header, *entries = result.output.strip().split("\n\n")
+    assert header.startswith("pytask ")
+    assert header.endswith(f" · {len(entries)} markers")
+    assert "\n" not in header
+    lines = result.output.splitlines()
+    assert "[link " not in result.output
+    assert "skip(reason)" in result.output
+    assert "skipif(condition, *, reason)" in result.output
+    start = lines.index("slow")
+    assert lines[start + 1].startswith("  This task")
+    assert lines[start + 2].startswith("  ")
 
 
 def test_markers_option(tmp_path, runner):

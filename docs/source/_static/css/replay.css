@@ -1,0 +1,96 @@
+.pytask-replay {
+    position: relative;
+    margin: 1.5em 0;
+    background: #14181f;
+    color: #e6ebf0;
+    border-radius: 4px;
+    padding: 1.7em 1.2em 1.1em;
+    container-type: inline-size;
+}
+.md-typeset .pytask-replay::before,
+.md-typeset .pytask-replay pre {
+    margin: 0;
+    overflow-x: auto;
+    overflow-y: hidden;
+    font: clamp(11px, 2cqi, 15px)/1.25 Consolas, "Liberation Mono", monospace;
+    letter-spacing: normal;
+    font-variant-ligatures: none;
+    /* Reserve space for both fractional and browser-rounded line boxes. */
+    min-height: calc(var(--rows) * max(1.25em, 1lh));
+    white-space: pre;
+    color: inherit;
+    background: transparent;
+}
+/* If the script fails to initialize, fall back to the static transcript. */
+@keyframes replay-show-transcript {
+    to { clip-path: none; }
+}
+@keyframes replay-hide-prompt {
+    to { visibility: hidden; }
+}
+
+/* Paint the prompt before JavaScript initializes the viewport observer. */
+@media (scripting: enabled) and (prefers-reduced-motion: no-preference) {
+    .pytask-replay:not([data-state]) .transcript {
+        animation: replay-show-transcript 0s 3s forwards;
+    }
+    .pytask-replay:not([data-state])::before {
+        animation: replay-hide-prompt 0s 3s forwards;
+    }
+    .pytask-replay:is(:not([data-state]), [data-state="waiting"])::before {
+        content: "$ ▌" / "";
+        position: absolute;
+        pointer-events: none;
+    }
+    .pytask-replay:is(:not([data-state]), [data-state="waiting"]) .transcript {
+        clip-path: inset(50%);
+    }
+}
+
+/* Keep the transcript accessible to screen readers while frames play. */
+.pytask-replay[data-state="playing"] .transcript {
+    position: absolute;
+    clip-path: inset(50%);
+}
+
+.pytask-replay pre[hidden] { display: none; }
+.pytask-replay button {
+    position: absolute;
+    top: .3em;
+    right: 1em;
+    padding: .25em .6em;
+    color: #65d8ca;
+    font-size: .85em;
+    cursor: pointer;
+}
+.pytask-replay button:hover { text-decoration: underline; }
+.pytask-replay .fg-cyan, .pytask-replay .fg-brightcyan { color: #56dace; }
+.pytask-replay .fg-green, .pytask-replay .fg-brightgreen { color: #80d49a; }
+.pytask-replay .fg-red, .pytask-replay .fg-brightred { color: #ff858d; }
+.pytask-replay .fg-brightblack { color: #a4afbf; }
+.pytask-replay .fg-brightblue { color: #b6a1fa; }
+.pytask-replay .fg-brown { color: #f0bf74; }
+.pytask-replay .fg-00875f { color: #80d49a; }
+.pytask-replay .fg-ffaf5f, .pytask-replay .fg-d75f00 { color: #f0bf74; }
+.pytask-replay .fg-5f5f5f { color: #a4afbf; }
+.pytask-replay .fg-af0000, .pytask-replay .fg-ff0000 { color: #ff858d; }
+.pytask-replay .fg-blue { color: #8ebfff; }
+.pytask-replay .fg-magenta, .pytask-replay .fg-brightmagenta { color: #d7adff; }
+.pytask-replay .fg-995f68, .pytask-replay .fg-875f5f { color: #995f68; }
+.pytask-replay .fg-997541, .pytask-replay .fg-87875f { color: #997541; }
+.pytask-replay strong { color: inherit; font-weight: 700; }
+.pytask-replay .fg-5d6878, .pytask-replay .fg-626262 { color: #5d6878; }
+.pytask-replay pre[aria-hidden] > span {
+    display: block;
+    height: 1lh;
+}
+/* Bridge the extra leading without changing the terminal grid. */
+.pytask-replay .pipe {
+    display: inline-block;
+    transform: scaleY(1.27);
+}
+.pytask-replay .sym {
+    display: inline-block;
+    width: 1ch;
+    text-align: center;
+}

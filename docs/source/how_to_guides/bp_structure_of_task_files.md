@@ -40,8 +40,8 @@ The second reason is about runtime. If a task module is changed, all tasks withi
 module are re-run. If the runtime of all tasks in the module is high, you wait longer
 for your tasks to finish or until an error occurs which prolongs your feedback loops and
 hurts your productivity. Use
-[`@pytask.mark.persist`](../reference_guides/api/marks.md#pytaskmarkpersist) if you want
-to avoid accidentally triggering an expensive task. It is also explained in
+[`@mark.persist`](../reference_guides/api/marks.md#pytaskmarkpersist) if you want to
+avoid accidentally triggering an expensive task. It is also explained in
 [this tutorial](../tutorials/making_tasks_persist.md).
 
 ### Structure of the module

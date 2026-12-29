@@ -10,7 +10,10 @@ You can use marker expressions to select tasks if you assign markers to task fun
 For example, here is a task with the `wip` marker, which indicates work-in-progress.
 
 ```python
-@pytask.mark.wip
+from pytask import mark
+
+
+@mark.wip
 def task_1():
     pass
 ```
@@ -35,7 +38,10 @@ Markers can also store metadata in keyword arguments. For example, the following
 records the data and model used by a prediction task.
 
 ```python
-@pytask.mark.prediction(data="customer_churn", model="random_forest")
+from pytask import mark
+
+
+@mark.prediction(data="customer_churn", model="random_forest")
 def task_create_predictions():
     pass
 ```
@@ -51,9 +57,9 @@ the expression. The marker can contain additional keyword arguments. Marker expr
 support unescaped strings, positive and negative integers, `True`, `False`, and `None`.
 Keyword arguments are only supported in marker expressions passed to `-m`.
 
-If you create your markers, use the
-[`pytask markers`](../reference_guides/commands.md#pytask-markers) command to register
-and document them.
+Use the [`pytask markers`](../reference_guides/commands.md#pytask-markers) command to
+inspect all available markers. Register custom markers in the configuration file with a
+name and description; see [markers](markers.md).
 
 <a id="expressions"></a>
 

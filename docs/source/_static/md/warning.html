@@ -1,0 +1,27 @@
+<div class="pytask-replay" style="--rows: 24">
+<pre class="transcript">$ pytask
+<strong><span class="fg-cyan">pytask</span></strong><span class="fg-brightblack"> 0.8.0 · my_project · 1 task</span>
+
+<span class="fg-brightblack">task_example.py</span>
+<span class="fg-green"><span class="sym">✓</span> </span>task_warning                                                             <span class="fg-brightblack">0.01s</span>
+
+<strong><span class="fg-brown">Warnings </span></strong><span class="fg-87875f">───────────────────────────────────────────────────────────────────────</span>
+
+<strong><span class="fg-brown">ChainedAssignmentError</span></strong><span class="fg-brightblack">  task_example.py:11 · </span>task_warning
+  <strong>A value is being set on a copy of a DataFrame or Series through chained</strong>
+  <strong>assignment.</strong>
+  <strong>Such chained assignment never works to update the original DataFrame or</strong>
+  <strong>Series, because the intermediate object on which we are setting values always</strong>
+  <strong>behaves as a copy (due to Copy-on-Write).</strong>
+
+  <strong>Try using &#x27;.loc[row_indexer, col_indexer] = value&#x27; instead, to perform the</strong>
+  <strong>assignment in a single step.</strong>
+
+  <strong>See the documentation for a more detailed explanation:</strong>
+  <strong>https://pandas.pydata.org/docs/dev/user_guide/migration.html#chained-assignmen</strong>
+  <strong>t</strong>
+<span class="fg-brightblack">  11 <span class="pipe">│</span> df[df[&quot;a&quot;] &lt; 5][&quot;b&quot;] = 1</span>
+
+<span class="fg-green">1 succeeded</span><span class="fg-brightblack"> · </span><span class="fg-brown">1 warning</span><span class="fg-brightblack"> · 0.02s</span></pre>
+<template data-timeline="[[50,1,[[0,0,2]]],[50,1,[[0,0,3]]],[50,1,[[0,0,4]]],[50,1,[[0,0,5]]],[50,1,[[0,0,6]]],[50,1,[[0,0,7]]],[500,1,[[0,0]]],[393,2,[[1,1]]],[135,2,[[1,2]]],[133,2,[[1,3]]],[137,2,[[1,4]]],[130,2,[[1,5]]],[145,2,[[1,6]]],[143,2,[[1,7]]],[153,2,[[1,8]]],[175,2,[[1,9]]],[128,2,[[1,5]]],[141,2,[[1,10]]],[130,2,[[1,11]]],[136,2,[[1,2]]],[128,2,[[1,8]]],[129,2,[[1,9]]]]"><pre>$ pytask</pre><pre><strong><span class="fg-cyan">pytask</span></strong><span class="fg-brightblack"> 0.8.0 · my_project</span></pre><pre><strong><span class="fg-cyan">pytask</span></strong><span class="fg-brightblack"> 0.8.0 · my_project</span>                                           <span class="fg-cyan"><span class="sym">⠙</span></span><span class="fg-brightblack"> collecting</span></pre><pre><strong><span class="fg-cyan">pytask</span></strong><span class="fg-brightblack"> 0.8.0 · my_project</span>                                           <span class="fg-cyan"><span class="sym">⠸</span></span><span class="fg-brightblack"> collecting</span></pre><pre><strong><span class="fg-cyan">pytask</span></strong><span class="fg-brightblack"> 0.8.0 · my_project</span>                                           <span class="fg-cyan"><span class="sym">⠴</span></span><span class="fg-brightblack"> collecting</span></pre><pre><strong><span class="fg-cyan">pytask</span></strong><span class="fg-brightblack"> 0.8.0 · my_project</span>                                           <span class="fg-cyan"><span class="sym">⠦</span></span><span class="fg-brightblack"> collecting</span></pre><pre><strong><span class="fg-cyan">pytask</span></strong><span class="fg-brightblack"> 0.8.0 · my_project</span>                                           <span class="fg-cyan"><span class="sym">⠇</span></span><span class="fg-brightblack"> collecting</span></pre><pre><strong><span class="fg-cyan">pytask</span></strong><span class="fg-brightblack"> 0.8.0 · my_project</span>                                           <span class="fg-cyan"><span class="sym">⠋</span></span><span class="fg-brightblack"> collecting</span></pre><pre><strong><span class="fg-cyan">pytask</span></strong><span class="fg-brightblack"> 0.8.0 · my_project</span>                                           <span class="fg-cyan"><span class="sym">⠹</span></span><span class="fg-brightblack"> collecting</span></pre><pre><strong><span class="fg-cyan">pytask</span></strong><span class="fg-brightblack"> 0.8.0 · my_project</span>                                           <span class="fg-cyan"><span class="sym">⠼</span></span><span class="fg-brightblack"> collecting</span></pre><pre><strong><span class="fg-cyan">pytask</span></strong><span class="fg-brightblack"> 0.8.0 · my_project</span>                                           <span class="fg-cyan"><span class="sym">⠧</span></span><span class="fg-brightblack"> collecting</span></pre><pre><strong><span class="fg-cyan">pytask</span></strong><span class="fg-brightblack"> 0.8.0 · my_project</span>                                           <span class="fg-cyan"><span class="sym">⠏</span></span><span class="fg-brightblack"> collecting</span></pre></template>
+</div>

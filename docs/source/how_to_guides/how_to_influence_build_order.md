@@ -7,10 +7,9 @@
     products are not fully specified.
 
 You can influence the order in which tasks are executed by assigning preferences to
-tasks. Use
-[`@pytask.mark.try_first`](../reference_guides/api/marks.md#pytaskmarktry_first) to
+tasks. Use [`@mark.try_first`](../reference_guides/api/marks.md#pytaskmarktry_first) to
 execute a task as early as possible and
-[`@pytask.mark.try_last`](../reference_guides/api/marks.md#pytaskmarktry_last) to defer
+[`@mark.try_last`](../reference_guides/api/marks.md#pytaskmarktry_last) to defer
 execution.
 
 !!! note
@@ -25,14 +24,14 @@ As an example, here are two tasks where the decorator ensures that the output of
 second task is always shown before the output of the first task.
 
 ```py title="task_example.py"
-import pytask
+from pytask import mark
 
 
 def task_first():
     print("I'm second.")
 
 
-@pytask.mark.try_first
+@mark.try_first
 def task_second():
     print("I'm first.")
 ```
@@ -40,25 +39,24 @@ def task_second():
 The execution yields (use [`-s`](../reference_guides/commands.md#pytask-build--s) to
 make the output visible in the terminal)
 
---8<-- "docs/source/_static/md/try-first.md"
+--8<-- "docs/source/_static/md/try-first.html"
 
-Replacing
-[`pytask.mark.try_first`](../reference_guides/api/marks.md#pytaskmarktry_first) with
-[`pytask.mark.try_last`](../reference_guides/api/marks.md#pytaskmarktry_last) yields
+Replacing [`@mark.try_first`](../reference_guides/api/marks.md#pytaskmarktry_first) with
+[`@mark.try_last`](../reference_guides/api/marks.md#pytaskmarktry_last) yields
 
 ```py title="task_example.py"
-import pytask
+from pytask import mark
 
 
 def task_first():
     print("I'm second.")
 
 
-@pytask.mark.try_last
+@mark.try_last
 def task_second():
     print("I'm first.")
 ```
 
 and
 
---8<-- "docs/source/_static/md/try-last.md"
+--8<-- "docs/source/_static/md/try-last.html"

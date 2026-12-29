@@ -23,6 +23,31 @@ exceptions which are handled and stored in a report.
 ::: _pytask.hookspecs.pytask_post_parse
 ::: _pytask.hookspecs.pytask_unconfigure
 
+## Session logging
+
+::: _pytask.hookspecs.pytask_log_session_header
+
+Starting with pytask 0.8, return a short, plain-text string to add information
+beside the project name. Return `None` to omit the contribution. In verbose or
+redirected output, each contribution appears on its own line.
+
+If your plugin currently calls `console.print` in this hook, replace that call with a
+return statement to avoid a second line. Older versions ignore the return value,
+so require `pytask>=0.8` if users depend on seeing it. For example, a parallel
+execution plugin can report the worker count.
+
+```python
+from pytask import Session, hookimpl
+
+
+@hookimpl
+def pytask_log_session_header(session: Session) -> str:
+    workers = session.config["n_workers"]
+    return "1 worker" if workers == 1 else f"{workers} workers"
+```
+
+::: _pytask.hookspecs.pytask_log_session_footer
+
 ## Collection
 
 ::: _pytask.hookspecs.pytask_collect

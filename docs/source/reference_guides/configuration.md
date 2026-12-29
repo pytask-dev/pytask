@@ -159,12 +159,12 @@ $ pytask build --n-entries-in-table 10
 
 ### `sort_table`
 
-You can decide whether the entries displayed in the live table are sorted alphabetically
-once all tasks have been executed, which can be helpful when working with many tasks.
-Use either `true` or `false`. This option is only supported in the configuration file.
+Compact interactive builds keep rows in task start order. Other modes sort the final
+table alphabetically. Set `sort_table` to `true` or pass `--sort-table` to sort the
+final table in either mode. Use `false` or `--do-not-sort-table` to disable sorting.
 
 ```toml
-sort_table = false  # default: true
+sort_table = false
 ```
 
 ### `paths`
@@ -253,6 +253,18 @@ task_files = ["task_*.py"]  # default
 
 task_files = ["task_*.py", "tasks_*.py"]
 ```
+
+### `tb`
+
+Set the default [traceback format](../tutorials/debugging.md#tracebacks) for failed
+tasks. Choose from `auto` (default), `long`, `short`, `line`, `native`, and `no`.
+
+```toml
+[tool.pytask.ini_options]
+tb = "short"
+```
+
+Override this setting for a single run with `pytask --tb=long`.
 
 ## Build integrity checks
 

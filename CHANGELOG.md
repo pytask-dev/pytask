@@ -7,12 +7,22 @@ releases are available on [PyPI](https://pypi.org/project/pytask) and
 
 ## 0.8.0 - Unreleased
 
+- Interactive builds show the project, task count, live timings, and a compact summary.
+  Short runs skip the progress spinner. Use `--verbose 2` for more detail.
+- Use `--tb` to choose `auto` (the default), `long`, `short`, `line`, `native`, or `no`.
+- Collection and dependency errors identify conflicting outputs and dependency cycles.
+  Repeated warnings show the number of occurrences and distinct locations.
+- Interactive builds and dry runs summarize unchanged tasks by count. Use
+  `pytask --explain` to see each task and its reason, including unchanged tasks.
+  The `collect`, `clean`, `lock`, and
+  `profile` commands summarize how many tasks, paths, or entries were affected.
+- Plugin authors can return plain text from `pytask_log_session_header` to display
+  it beside the project name. Older pytask versions ignore the return value.
 - [#1090](https://github.com/pytask-dev/pytask/pull/1090) and
   [#1091](https://github.com/pytask-dev/pytask/pull/1091) make `pytask --explain`
   trace affected tasks back through all their upstream producers that would run.
   Shared causes are expanded only once. Use `pytask --explain -vv` to see every
   task in a collapsed chain.
-
 - `-k` and string expressions in `@task(after=...)` now match the full task name,
   even when pytask shortens it for display. Expressions can now match directory
   names anywhere in the path relative to the project root.
@@ -330,7 +340,8 @@ releases are available on [PyPI](https://pypi.org/project/pytask) and
 - [#590](https://github.com/pytask-dev/pytask/pull/590) fixes an error introduced in [#588](https://github.com/pytask-dev/pytask/pull/588).
 - [#591](https://github.com/pytask-dev/pytask/pull/591) invalidates the cache of fsspec when checking whether a remote file
   exists. Otherwise, a remote file might be reported as missing although it was just
-  created. See https://github.com/fsspec/s3fs/issues/851 for more info.
+  created. See [fsspec/s3fs#851](https://github.com/fsspec/s3fs/issues/851) for more
+  info.
 - [#593](https://github.com/pytask-dev/pytask/pull/593) recreate `PythonNode`s every run since they carry the `_NoDefault` enum as
   the value whose state is `None`.
 - [#594](https://github.com/pytask-dev/pytask/pull/594) publishes `NodeLoadError`.

@@ -12,7 +12,7 @@ specific tasks with pytask.
 - [Move a Project to Another Machine](move_project_to_another_machine.md)
 - [Update the Lockfile to Match Project State](update_the_lockfile_to_match_project_state.md)
 - [Remote Files](remote_files.md)
-- [Functional Interface](functional_interface.md)
+- [Functional Interface](https://github.com/pytask-dev/pytask/blob/main/docs/source/how_to_guides/functional_interface.ipynb)
 - [Capture Warnings](capture_warnings.md)
 - [Manage Logging](logging.md)
 - [How To Influence Build Order](how_to_influence_build_order.md)

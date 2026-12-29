@@ -39,7 +39,7 @@ from typing import TYPE_CHECKING
 from urllib.parse import unquote
 from urllib.parse import urlparse
 
-import httpx
+import httpx2
 import packaging.version
 import wcwidth
 from packaging.utils import canonicalize_name
@@ -160,7 +160,7 @@ def _iter_project_names(simple_index: str) -> list[str]:
 
 def _iter_plugins() -> Generator[dict[str, str], None, None]:  # noqa: C901
     """Iterate over all plugins and format entries."""
-    response = httpx.get("https://pypi.org/simple/", timeout=20)
+    response = httpx2.get("https://pypi.org/simple/", timeout=20)
     response.raise_for_status()
 
     project_names = [
@@ -170,7 +170,7 @@ def _iter_plugins() -> Generator[dict[str, str], None, None]:  # noqa: C901
     ]
 
     for project_name in project_names:
-        package_response = httpx.get(
+        package_response = httpx2.get(
             f"https://pypi.org/pypi/{project_name}/json",
             timeout=20,
         )

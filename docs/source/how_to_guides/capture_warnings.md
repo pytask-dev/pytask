@@ -10,7 +10,7 @@ Here is an example with the most infamous warning in the world of scientific Pyt
 
 Running pytask produces
 
---8<-- "docs/source/_static/md/warning.md"
+--8<-- "docs/source/_static/md/warning.html"
 
 ## Controlling warnings
 
@@ -46,11 +46,11 @@ The syntax is explained in more detail in
 the Python documentation and there are also
 [more examples](https://docs.python.org/3/library/warnings.html#describing-warning-filters).
 
-## `@pytask.mark.filterwarnings`
+## `@mark.filterwarnings`
 
-You can use [`@pytask.mark.filterwarnings`](../reference_guides/api/marks.md#pytaskmarkfilterwarnings)
-to add warning filters to specific test items, allowing you to have finer control of
-which warnings should be captured at the test, class or even module level:
+You can use [`@mark.filterwarnings`](../reference_guides/api/marks.md#pytaskmarkfilterwarnings)
+to add warning filters to specific tasks, allowing you to have finer control of
+which warnings should be captured for a task:
 
 ```py title="task_example.py"
 --8<-- "docs_src/how_to_guides/capturing_warnings_2.py"
@@ -62,10 +62,9 @@ configured by the `filterwarnings` configuration option.
 !!! important
 
     Note that the type of warning needs to be importable. For example, `UserWarning` is a
-    built-in warning with no module specified.
-    [`pandas.errors.SettingWithCopyWarning`](https://pandas.pydata.org/docs/reference/api/pandas.errors.SettingWithCopyWarning.html)
-    though needs to be imported from
-    [`pandas.errors`](https://pandas.pydata.org/docs/reference/api/pandas.errors.html).
+    built-in warning with no module specified, whereas
+    [`pandas.errors.ChainedAssignmentError`](https://pandas.pydata.org/docs/reference/api/pandas.errors.ChainedAssignmentError.html)
+    needs to be imported from `pandas.errors`.
 
 ## Disabling warnings summary
 

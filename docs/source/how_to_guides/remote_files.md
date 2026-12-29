@@ -74,9 +74,9 @@ file as the ETag. If the file changes, so does the ETag, and pytask will detect 
 Many files on the web do not provide an ETag like this version of the iris dataset.
 
 ```pycon
->>> import httpx
+>>> import httpx2
 >>> url = "https://archive.ics.uci.edu/ml/machine-learning-databases/iris/iris.data"
->>> r = httpx.head(url)
+>>> r = httpx2.head(url)
 >>> r.headers
 {'Server': 'nginx/1.25.3', 'Date': 'Sun, 10 Dec 2023 23:59:21 GMT', 'Connection': 'keep-alive'}
 ```

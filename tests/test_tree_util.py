@@ -65,9 +65,9 @@ def test_profile_with_pytree(tmp_path, runner):
 
     assert result.exit_code == ExitCode.OK
     assert "Collected 1 task." in result.output
-    assert "Duration (in s)" in result.output
+    assert "Duration (s)" in result.output
     assert "0." in result.output
-    assert "Size of Products" in result.output
+    assert "Size" in result.output
     assert "86 bytes" in result.output
 
 

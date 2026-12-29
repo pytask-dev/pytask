@@ -26,7 +26,7 @@ of the function.
 
 Executing pytask gives you this:
 
---8<-- "docs/source/_static/md/repeating-tasks.md"
+--8<-- "docs/source/_static/md/repeating-tasks.html"
 
 ## Dependencies
 

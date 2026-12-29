@@ -88,10 +88,10 @@ theme = Theme(
         "success.textonly": "#f2f2f2 on #137C39",
         "warning": "#F4C041",
         # Help page.
-        "command": "bold #137C39",
-        "option": "bold #F4C041",
-        "switch": "bold #D54523",
-        "metavar": "bold #FFFF00",
+        "command": "cyan",
+        "option": "cyan",
+        "switch": "cyan",
+        "metavar": "dim",
     }
 )
 
@@ -344,3 +344,30 @@ def create_summary_panel(
 def create_panel_title(title: str) -> Text:
     """Create a title for a panel."""
     return Text(title, style="bold #f2f2f2")
+
+
+def format_file_tasks(files: dict[str, list[str]], *, missing: bool) -> Text:
+    """Put the file first, then its consumers or producers grouped by module."""
+    title = "Each file needs a single producer"
+    if missing:
+        title = "Missing input" if len(files) == 1 else "Missing inputs"
+    result = Text.assemble((title, "bold red"))
+    for path, tasks in sorted(files.items()):
+        parent, slash, filename = path.rpartition("/")
+        result.append("\n\n")
+        result.append(parent + slash, style="dim")
+        result.append(filename, style="bold")
+        count = len(tasks)
+        label = f"{count} producers"
+        if missing:
+            label = f"Required by {count} task" + ("s" if count != 1 else "")
+        space = console.width - Text(path).cell_len - len(label)
+        result.append((" " * space if space > 1 else "\n  ") + label, style="dim")
+        previous = ""
+        for task in sorted(tasks):
+            module, _, name = task.rpartition("::")
+            if module and module != previous:
+                result.append(f"\n  {module}", style="dim")
+            previous = module
+            result.append(("\n    " if module else "\n  ") + name)
+    return result

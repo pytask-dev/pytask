@@ -1,0 +1,9 @@
+{% if config.theme.logo %}
+  <img class="md-logo__light" src="{{ config.theme.logo | url }}" alt="{{ config.site_name }}">
+  {% if config.extra.logo_dark %}
+  <img class="md-logo__dark" src="{{ config.extra.logo_dark | url }}" alt="{{ config.site_name }}">
+  {% endif %}
+{% else %}
+  {% set icon = config.theme.icon.logo or "material/library" %}
+  {% include ".icons/" ~ icon ~ ".svg" %}
+{% endif %}

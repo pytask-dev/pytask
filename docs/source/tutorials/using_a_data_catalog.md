@@ -133,7 +133,7 @@ it.
 
 Finally, let's execute the two tasks.
 
---8<-- "docs/source/_static/md/defining-dependencies-products.md"
+--8<-- "docs/source/_static/md/defining-dependencies-products.html"
 
 ## Adding data to the catalog
 

@@ -15,6 +15,7 @@ from typing import Any
 from rich.text import Text
 from upath import UPath
 
+from _pytask import terminal
 from _pytask.coiled_utils import Function
 from _pytask.coiled_utils import extract_coiled_function_kwargs
 from _pytask.collect_utils import create_name_of_python_node
@@ -22,7 +23,6 @@ from _pytask.collect_utils import parse_dependencies_from_task_function
 from _pytask.collect_utils import parse_products_from_task_function
 from _pytask.config import IS_FILE_SYSTEM_CASE_SENSITIVE
 from _pytask.console import console
-from _pytask.console import create_summary_panel
 from _pytask.console import get_file
 from _pytask.exceptions import CollectionError
 from _pytask.exceptions import NodeNotCollectedError
@@ -42,7 +42,6 @@ from _pytask.nodes import PythonNode
 from _pytask.nodes import Task
 from _pytask.nodes import TaskWithoutPath
 from _pytask.outcomes import CollectionOutcome
-from _pytask.outcomes import count_outcomes
 from _pytask.path import find_case_sensitive_path
 from _pytask.path import import_path
 from _pytask.path import is_non_local_path
@@ -669,35 +668,30 @@ def pytask_collect_log(
     """Log collection."""
     session.collection_end = time.time()
 
-    console.print(
-        f"Collected {len(tasks)} task{'' if len(tasks) == 1 else 's'}.",
-        highlight=False,
-    )
+    if terminal.compact(session):
+        console.print(terminal.header(session, len(tasks)))
+    else:
+        console.print(
+            f"Collected {len(tasks)} task{'' if len(tasks) == 1 else 's'}.",
+            highlight=False,
+        )
 
     failed_reports = [r for r in reports if r.outcome == CollectionOutcome.FAIL]
     if failed_reports:
-        counts = count_outcomes(reports, CollectionOutcome)
-
         console.print()
-        console.rule(
-            Text("Failures during collection", style=CollectionOutcome.FAIL.style),
-            style=CollectionOutcome.FAIL.style,
+        count = len(failed_reports)
+        label = "error" if count == 1 else "errors"
+        separator = " · " if terminal.compact(session) else ": "
+        console.print(
+            Text(f"Collection failed{separator}{count} {label}", style="bold red")
         )
-
         for report in failed_reports:
             console.print(report)
-
-        panel = create_summary_panel(
-            counts, CollectionOutcome, "Collected errors and tasks"
-        )
-        console.print(panel)
 
         session.hook.pytask_log_session_footer(
             session=session,
             duration=session.collection_end - session.collection_start,
-            outcome=CollectionOutcome.FAIL
-            if counts[CollectionOutcome.FAIL]
-            else CollectionOutcome.SUCCESS,
+            outcome=CollectionOutcome.FAIL,
         )
 
         raise CollectionError

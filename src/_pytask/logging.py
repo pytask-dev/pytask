@@ -5,8 +5,8 @@ from __future__ import annotations
 import contextlib
 import io
 import logging
-import platform
 import sys
+from collections import Counter
 from collections import deque
 from pathlib import Path
 from threading import Lock
@@ -16,16 +16,18 @@ from typing import Any
 from typing import NamedTuple
 
 import click
-import pluggy
 from rich.text import Text
 
-import _pytask
+from _pytask import terminal
 from _pytask.capture_utils import ShowCapture
 from _pytask.config_utils import is_experimental_execution
 from _pytask.console import console
+from _pytask.outcomes import CollectionOutcome
+from _pytask.outcomes import TaskOutcome
 from _pytask.pluginmanager import hookimpl
 from _pytask.reports import ExecutionReport
 from _pytask.shared import convert_to_enum
+from _pytask.traceback import TRACEBACK_MODES
 from _pytask.traceback import Traceback
 from _pytask.worker_logging import capture_logs
 
@@ -33,13 +35,9 @@ if TYPE_CHECKING:
     from collections.abc import Callable
     from collections.abc import Generator
 
-    from pluggy._manager import DistFacade
-
     from _pytask.capture import CaptureManager
     from _pytask.live import LiveManager
     from _pytask.node_protocols import PTask
-    from _pytask.outcomes import CollectionOutcome
-    from _pytask.outcomes import TaskOutcome
     from _pytask.session import Session
     from _pytask.worker_logging import WorkerLog
 
@@ -148,6 +146,13 @@ def pytask_extend_command_line_interface(cli: click.Group) -> None:
 
 @hookimpl
 def pytask_parse_config(config: dict[str, Any]) -> None:
+    mode = config.get("tb", "auto")
+    if mode not in TRACEBACK_MODES:
+        choices = ", ".join(TRACEBACK_MODES)
+        msg = f"Unknown traceback format {mode!r}. Choose from {choices}."
+        raise ValueError(msg)
+    config["tb"] = mode if config["show_traceback"] else "no"
+    config["show_traceback"] = config["tb"] != "no"
     config["show_capture"] = convert_to_enum(config["show_capture"], ShowCapture)
     config["log_cli_level"] = _parse_log_level(
         config["log_cli_level"], option_name="log_cli_level"
@@ -175,54 +180,57 @@ def pytask_post_parse(config: dict[str, Any]) -> None:
     ExecutionReport.editor_url_scheme = config["editor_url_scheme"]
     ExecutionReport.show_capture = config["show_capture"]
     ExecutionReport.show_locals = config["show_locals"]
+    ExecutionReport.tb = config["tb"]
 
     config["pm"].register(LoggingManager.from_config(config), "loggingmanager")
 
 
-@hookimpl
-def pytask_log_session_header(session: Session) -> None:
-    """Log the header of a pytask session."""
-    console.rule("Start pytask session", style="default")
-    console.print(
-        f"Platform: {sys.platform} -- Python {platform.python_version()}, "
-        f"pytask {_pytask.__version__}, pluggy {pluggy.__version__}",
-        highlight=False,
-        soft_wrap=True,
-    )
-    console.print(f"Root: {session.config['root']}")
-    if session.config["config"] is not None:
-        console.print(f"Configuration: {session.config['config']}")
-
-    plugin_info = session.config["pm"].list_plugin_distinfo()
-    if plugin_info:
-        formatted_plugins_w_versions = ", ".join(
-            _format_plugin_names_and_versions(plugin_info)
-        )
-        console.print(f"Plugins: {formatted_plugins_w_versions}")
+@hookimpl(wrapper=True, tryfirst=True)
+def pytask_log_session_header(
+    session: Session,
+) -> Generator[None, list[str], list[str]]:
+    """Collect plugin contributions once, before the live display starts."""
+    ExecutionReport.compact = terminal.compact(session)
+    if not ExecutionReport.compact:
+        terminal.print_session_info(session)
+    contributions = yield
+    session.header_extras = [
+        " ".join(value.split())
+        for value in contributions
+        if isinstance(value, str) and value.strip()
+    ]
+    if not ExecutionReport.compact:
+        for extra in session.header_extras:
+            console.print(Text(extra))
+    return contributions
 
 
-def _format_plugin_names_and_versions(
-    plugininfo: list[tuple[str, DistFacade]],
-) -> list[str]:
-    """Format name and version of loaded plugins."""
-    values: list[str] = []
-    for _, dist in plugininfo:
-        # Gets us name and version!
-        name = f"{dist.project_name}-{dist.version}"
-        # Questionable convenience, but it keeps things short.
-        name = name.removeprefix("pytask-")
-        # We decided to print python package names they can have more than one plugin.
-        if name not in values:
-            values.append(name)
-    return values
-
-
-@hookimpl
+@hookimpl(trylast=True)
 def pytask_log_session_footer(
+    session: Session,
     duration: float,
     outcome: CollectionOutcome | TaskOutcome,
 ) -> None:
     """Format the footer of the log message."""
+    if terminal.compact(session) and isinstance(outcome, CollectionOutcome):
+        console.print(
+            terminal.line(Text("Collection stopped", style="red"), f"{duration:.2f}s")
+        )
+        return
+    if terminal.compact(session) and isinstance(outcome, TaskOutcome):
+        counts = Counter(report.outcome for report in session.execution_reports)
+        warnings = (
+            0 if session.config.get("disable_warnings") else len(session.warnings)
+        )
+        result = terminal.summary(
+            counts,
+            warnings=warnings,
+            integrity_errors=len(session.dag_integrity_errors),
+        )
+        if not (session.config.get("dry_run") or session.config.get("explain")):
+            result.append(f" · {duration:.2f}s", style=terminal.CONTEXT)
+        console.print(result)
+        return
     formatted_duration = _format_duration(duration)
     message = Text(
         f"{outcome.description} in {formatted_duration}", style=outcome.style
@@ -237,6 +245,8 @@ def pytask_unconfigure() -> None:
     ExecutionReport.editor_url_scheme = "file"
     ExecutionReport.show_capture = ShowCapture.ALL
     ExecutionReport.show_locals = False
+    ExecutionReport.compact = False
+    ExecutionReport.tb = "auto"
 
 
 _TIME_UNITS: list[_TimeUnit] = [

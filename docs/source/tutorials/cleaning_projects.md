@@ -5,7 +5,7 @@ Projects usually become cluttered with obsolete files after some time.
 To clean the project, type
 [`pytask clean`](../reference_guides/commands.md#pytask-clean).
 
---8<-- "docs/source/_static/md/clean-dry-run.md"
+--8<-- "docs/source/_static/md/clean-dry-run.html"
 
 pytask performs a dry-run by default and lists all removable files.
 
@@ -19,7 +19,7 @@ the following modes.
 If you want to delete complete folders instead of single files, use
 [`pytask clean --directories`](../reference_guides/commands.md#pytask-clean--directories).
 
---8<-- "docs/source/_static/md/clean-dry-run-directories.md"
+--8<-- "docs/source/_static/md/clean-dry-run-directories.html"
 
 ## Excluding files
 
