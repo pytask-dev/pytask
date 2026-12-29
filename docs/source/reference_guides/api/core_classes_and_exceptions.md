@@ -16,3 +16,9 @@
 
 ::: pytask.Session
 ::: pytask.DataCatalog
+
+## Worker Lifecycle
+
+::: pytask.TaskWorker
+::: pytask.WorkerSession
+::: pytask.WorkerResources

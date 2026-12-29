@@ -27,6 +27,8 @@ if TYPE_CHECKING:
     from _pytask.reports import CollectionReport
     from _pytask.reports import ExecutionReport
     from _pytask.session import Session
+    from _pytask.task_result import TaskResult
+    from _pytask.worker_session import WorkerSession
 
 
 hookspec = pluggy.HookspecMarker("pytask")
@@ -315,6 +317,64 @@ def pytask_execute_task_log_end(session: Session, report: ExecutionReport) -> No
 @hookspec
 def pytask_execute_log_end(session: Session, reports: list[ExecutionReport]) -> None:
     """Log the footer of the execution report."""
+
+
+# Hooks for worker-local lifecycle. Worker hooks run inside the worker process or
+# thread that executes tasks and are synchronous. They receive a ``WorkerSession``
+# with worker-local ``state`` and ``resources``.
+
+
+@hookspec
+def pytask_worker_setup(session: WorkerSession) -> None:
+    """Set up worker-local state and resources once before any task runs.
+
+    The hook runs once per :class:`~pytask.WorkerSession`. In a persistent session it
+    runs on the first :meth:`~pytask.WorkerSession.start` (or context manager entry); in
+    a short-lived session it runs before the single task. Worker hooks are synchronous.
+
+    Register cleanup callbacks on ``session.resources`` or store worker-local values in
+    ``session.state``. If a setup hook raises, the failure is cached and no tasks run in
+    that session. Teardown hooks and resource cleanup still run once when the session
+    closes.
+
+    """
+
+
+@hookspec
+def pytask_worker_teardown(session: WorkerSession) -> None:
+    """Tear down worker-local state and resources once when a session closes.
+
+    All teardown hook implementations are attempted even if one raises. Teardown runs
+    after tasks and before ``session.resources`` callbacks are unwound in LIFO order.
+    It also runs when setup failed. Worker hooks are synchronous.
+
+    """
+
+
+@hookspec
+def pytask_worker_task_setup(session: WorkerSession, task: PTask) -> None:
+    """Set up one task inside its worker before dependencies are loaded.
+
+    Exceptions raised here fail the task through ``TaskResult.exc_info`` and prevent
+    loading, invoking and saving the task. The worker task teardown hook still runs.
+    Worker hooks are synchronous.
+
+    """
+
+
+@hookspec
+def pytask_worker_task_teardown(
+    session: WorkerSession, task: PTask, result: TaskResult
+) -> None:
+    """Tear down one task inside its worker after loading, invoking and saving.
+
+    The hook runs even when the task failed; ``result.exc_info`` is already populated
+    when the task body failed. If the hook fails while the task succeeded, the task
+    result is marked failed. If the task already failed, the teardown failure is added
+    as a note to the original exception so it is not masked. Worker hooks are
+    synchronous.
+
+    """
 
 
 # Hooks for general logging.

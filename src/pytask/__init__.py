@@ -80,6 +80,8 @@ from _pytask.task_result import TaskResult
 from _pytask.task_worker import TaskWorker
 from _pytask.task_result import apply_task_products
 from _pytask.task_result import collect_task_products
+from _pytask.worker_session import WorkerResources
+from _pytask.worker_session import WorkerSession
 from _pytask.session import Session
 from _pytask.task_utils import task
 from _pytask.traceback import Traceback
@@ -155,6 +157,8 @@ __all__ = [
     "TaskWorker",
     "Traceback",
     "WarningReport",
+    "WorkerResources",
+    "WorkerSession",
     "__version__",
     "apply_task_products",
     "build",

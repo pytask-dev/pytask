@@ -72,6 +72,56 @@ def pytask_extend_command_line_interface(cli):
     cli.commands["build"].params.append(click.Option(["--hello"]))
 ```
 
+## Worker-local lifecycle hooks
+
+Experimental executors run tasks through a serializable
+[`TaskWorker`](../reference_guides/api/core_classes_and_exceptions.md) without the
+coordinator's session or plugin manager. Worker plugins can add synchronous hooks that
+run inside the worker process or thread:
+
+- `pytask_worker_setup(session)` runs once before any task.
+- `pytask_worker_task_setup(session, task)` runs before a task loads its inputs.
+- `pytask_worker_task_teardown(session, task, result)` runs after a task loads, invokes
+    and saves, including after failures.
+- `pytask_worker_teardown(session)` runs once when the session closes.
+
+Each hook receives a
+[`WorkerSession`](../reference_guides/api/core_classes_and_exceptions.md) with
+worker-local `state` and managed `resources`. Register cleanup callbacks with
+`session.resources.callback(...)` or context managers with
+`session.resources.enter_context(...)`; cleanups run once in LIFO order, even when one
+fails. Do not store worker-scoped values in module globals because short-lived sessions
+and different workers must stay isolated.
+
+```py title="hooks.py"
+from pytask import hookimpl
+
+
+@hookimpl
+def pytask_worker_setup(session):
+    session.state["client"] = create_client()
+    session.resources.callback(session.state["client"].close)
+
+
+@hookimpl
+def pytask_worker_task_teardown(session, task, result):
+    if result.exc_info is not None:
+        session.state["client"].discard(task.name)
+```
+
+Existing executor integrations that only call `worker.run(task)` or
+`worker.run_async(task)` keep their behavior: both run a fresh short-lived session for
+each call. A persistent backend can instead keep one session open with
+`with worker.session() as session:` (or `start()` and `close()`) and run multiple sync
+and async tasks on it. Setup failure is cached and prevents tasks from running; a worker
+teardown failure makes a persistent `close()` raise or aggregate errors, while a
+short-lived run records the failure in the task result without discarding a successful
+task's `carry_over_products` or masking an existing task/setup failure. Hooks are
+synchronous and cannot be async. Task hooks, and session hooks in a short-lived run, run
+with the same stdout, stderr, warnings and logging capture as the task. Pass
+`plugin_manager=...` to `worker.session()` (or to `worker.run()`/`worker.run_async()`)
+to inject a worker-local plugin manager in tests.
+
 ## Packaging a plugin
 
 ### Preparation

@@ -1,4 +1,4 @@
-"""Run a single experimental task without coordinator state."""
+"""Run an experimental task without coordinator state."""
 
 from __future__ import annotations
 
@@ -8,6 +8,7 @@ from contextlib import contextmanager
 from contextvars import copy_context
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
+from typing import Any
 from typing import TypeVar
 
 from _pytask.capture import CaptureManager
@@ -20,10 +21,16 @@ from _pytask.task_result import collect_task_products
 from _pytask.traceback import Traceback
 from _pytask.warnings_utils import capture_task_warnings
 from _pytask.worker_logging import capture_logs
+from _pytask.worker_session import WorkerSession
+from _pytask.worker_session import add_worker_error_note
+from _pytask.worker_session import combine_worker_errors
+from _pytask.worker_session import format_worker_error
 
 if TYPE_CHECKING:
     from collections.abc import Callable
     from collections.abc import Generator
+
+    from pluggy import PluginManager
 
     from _pytask.node_protocols import PTask
 
@@ -51,12 +58,49 @@ async def _offload(function: Callable[[], T], *, saving: bool = False) -> T:
         raise
 
 
+def _apply_short_lived_teardown(
+    worker: TaskWorker,
+    result: TaskResult,
+    errors: list[BaseException],
+) -> None:
+    """Surface short-lived session teardown errors on its task result.
+
+    A successful task keeps its carried products so callers do not lose committed
+    work. An existing setup or task failure is preserved and annotated instead.
+
+    """
+    if not errors:
+        return
+    if result.exc_info is not None:
+        original = result.exc_info[1]
+        for error in errors:
+            add_worker_error_note(
+                original,
+                f"Additional worker teardown error: {format_worker_error(error)}",
+            )
+        result.exc_info = worker._make_exc_info(original)
+        return
+    combined = combine_worker_errors("Errors during worker teardown", errors)
+    result.exc_info = worker._make_exc_info(combined)
+
+
 @dataclass(frozen=True)
 class TaskWorker:
     """Serializable call policy for experimental executors.
 
     Shared-memory workers save directly into the original Python nodes.
     Other workers extract filtered Rich frames before leaving the worker.
+
+    Workers remain pickle-safe and can run tasks through :meth:`run` and
+    :meth:`run_async` without managing a lifecycle. Those methods create a
+    short-lived :class:`~pytask.WorkerSession` for each call. For persistent worker
+    state, hooks and resources, create one session with :meth:`session` and reuse it
+    for multiple tasks::
+
+        with worker.session() as session:
+            session.run(task_a)
+            await session.run_async(task_b)
+
     """
 
     shared_memory: bool = False
@@ -66,6 +110,19 @@ class TaskWorker:
     filterwarnings: tuple[str, ...] = ()
     disable_warnings: bool = False
     log_level: int | None = None
+
+    def session(self, plugin_manager: PluginManager | None = None) -> WorkerSession:
+        """Create an independent worker-local lifecycle session.
+
+        Parameters
+        ----------
+        plugin_manager
+            Optional plugin manager for worker hooks. By default a fresh manager is
+            built locally from installed pytask entry points and pytask's hook
+            specifications. The manager is not serialized with the worker.
+
+        """
+        return WorkerSession(self, plugin_manager)
 
     @contextmanager
     def _warnings(self, task: PTask, result: TaskResult) -> Generator[None, None, None]:
@@ -79,6 +136,16 @@ class TaskWorker:
             exclusive_process=self.exclusive_process,
         ):
             yield
+
+    def _make_exc_info(
+        self, error: BaseException
+    ) -> tuple[type[BaseException], BaseException, Any]:
+        """Store raw tracebacks for shared memory and filtered Rich traces otherwise."""
+        info = (type(error), error, error.__traceback__)
+        if self.shared_memory:
+            return info
+        trace = Traceback(info, show_locals=self.show_locals).extract()
+        return (type(error), error, trace)
 
     @contextmanager
     def _execution_context(
@@ -110,40 +177,156 @@ class TaskWorker:
                 finally:
                     result.duration = time.perf_counter() - start
             except (Exception, KeyboardInterrupt, SystemExit) as error:  # noqa: BLE001
-                info = (type(error), error, error.__traceback__)
-                if self.shared_memory:
-                    result.exc_info = info
-                else:
-                    trace = Traceback(info, show_locals=self.show_locals).extract()
-                    result.exc_info = (type(error), error, trace)
+                result.exc_info = self._make_exc_info(error)
         result.stdout, result.stderr = output.out, output.err
         if self.shared_memory:
             result.carry_over_products = None
+
+    def _finish_task_teardown(
+        self,
+        session: WorkerSession,
+        task: PTask,
+        result: TaskResult,
+        *,
+        body_error: BaseException | None,
+        uncaught: BaseException | None,
+    ) -> None:
+        teardown_errors = session._call_task_teardown(task, result)
+        if uncaught is not None:
+            for error in teardown_errors:
+                add_worker_error_note(
+                    uncaught,
+                    f"Additional worker task teardown error: "
+                    f"{format_worker_error(error)}",
+                )
+            raise uncaught
+        if not teardown_errors:
+            return
+        if body_error is None:
+            result.carry_over_products = None
+            combined = combine_worker_errors(
+                "Errors during worker task teardown", teardown_errors
+            )
+            result.exc_info = self._make_exc_info(combined)
+            return
+        for error in teardown_errors:
+            add_worker_error_note(
+                body_error,
+                f"Additional worker task teardown error: {format_worker_error(error)}",
+            )
+        result.exc_info = self._make_exc_info(body_error)
+
+    def _execute_task_sync(
+        self, session: WorkerSession, task: PTask, result: TaskResult
+    ) -> None:
+        body_error: BaseException | None = None
+        uncaught: BaseException | None = None
+        try:
+            session._call_task_setup(task)
+            kwargs = load_task_arguments(task)
+            out = invoke_task(task, kwargs)
+            result.carry_over_products = collect_task_products(task, out)
+        except (Exception, KeyboardInterrupt, SystemExit) as error:  # noqa: BLE001
+            body_error = error
+            result.exc_info = self._make_exc_info(error)
+        except BaseException as error:  # noqa: BLE001
+            uncaught = error
+        self._finish_task_teardown(
+            session,
+            task,
+            result,
+            body_error=body_error,
+            uncaught=uncaught,
+        )
+
+    async def _execute_task_async(
+        self, session: WorkerSession, task: PTask, result: TaskResult
+    ) -> None:
+        body_error: BaseException | None = None
+        uncaught: BaseException | None = None
+        try:
+            session._call_task_setup(task)
+            kwargs = await _offload(lambda: load_task_arguments(task))
+            out = await invoke_task_async(task, kwargs)
+            result.carry_over_products = await _offload(
+                lambda: collect_task_products(task, out), saving=True
+            )
+        except (Exception, KeyboardInterrupt, SystemExit) as error:  # noqa: BLE001
+            body_error = error
+            result.exc_info = self._make_exc_info(error)
+        except BaseException as error:  # noqa: BLE001
+            uncaught = error
+        self._finish_task_teardown(
+            session,
+            task,
+            result,
+            body_error=body_error,
+            uncaught=uncaught,
+        )
 
     def run(
         self,
         task: PTask,
         *,
         capture_manager: CaptureManager | None = None,
+        plugin_manager: PluginManager | None = None,
     ) -> TaskResult:
-        """Load, invoke and save on the calling thread."""
+        """Load, invoke and save on the calling thread using a short-lived session.
+
+        Worker hooks and resources run in a fresh session around this call. Pass
+        ``plugin_manager`` to inject a worker-local plugin manager. For a persistent
+        lifecycle, use :meth:`session` instead.
+
+        """
         __tracebackhide__ = True
+        session = self.session(plugin_manager)
         with (
             self._execution_context(capture_manager) as result,
             self._warnings(task, result),
         ):
-            kwargs = load_task_arguments(task)
-            out = invoke_task(task, kwargs)
-            result.carry_over_products = collect_task_products(task, out)
+            try:
+                session.start()
+                if session.setup_error is None:
+                    self._execute_task_sync(session, task, result)
+            except BaseException as error:
+                for close_error in session._close():
+                    add_worker_error_note(
+                        error,
+                        f"Additional worker teardown error: "
+                        f"{format_worker_error(close_error)}",
+                    )
+                raise
+            else:
+                _apply_short_lived_teardown(self, result, session._close())
         return result
 
-    async def run_async(self, task: PTask) -> TaskResult:
-        """Run on an existing event loop, keeping blocking I/O off it."""
+    async def run_async(
+        self,
+        task: PTask,
+        *,
+        plugin_manager: PluginManager | None = None,
+    ) -> TaskResult:
+        """Run on an existing event loop using a short-lived session.
+
+        Blocking node I/O stays off the event loop. Worker hooks are synchronous and
+        run on the calling thread. For a persistent lifecycle, use :meth:`session`.
+
+        """
         __tracebackhide__ = True
+        session = self.session(plugin_manager)
         with self._execution_context() as result, self._warnings(task, result):
-            kwargs = await _offload(lambda: load_task_arguments(task))
-            out = await invoke_task_async(task, kwargs)
-            result.carry_over_products = await _offload(
-                lambda: collect_task_products(task, out), saving=True
-            )
+            try:
+                session.start()
+                if session.setup_error is None:
+                    await self._execute_task_async(session, task, result)
+            except BaseException as error:
+                for close_error in session._close():
+                    add_worker_error_note(
+                        error,
+                        f"Additional worker teardown error: "
+                        f"{format_worker_error(close_error)}",
+                    )
+                raise
+            else:
+                _apply_short_lived_teardown(self, result, session._close())
         return result

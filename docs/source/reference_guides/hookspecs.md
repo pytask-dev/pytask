@@ -50,3 +50,10 @@ exceptions which are handled and stored in a report.
 ::: _pytask.hookspecs.pytask_execute_task_process_report
 ::: _pytask.hookspecs.pytask_execute_task_log_end
 ::: _pytask.hookspecs.pytask_execute_log_end
+
+## Worker Lifecycle
+
+::: _pytask.hookspecs.pytask_worker_setup
+::: _pytask.hookspecs.pytask_worker_teardown
+::: _pytask.hookspecs.pytask_worker_task_setup
+::: _pytask.hookspecs.pytask_worker_task_teardown

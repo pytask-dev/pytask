@@ -7,6 +7,16 @@ releases are available on [PyPI](https://pypi.org/project/pytask) and
 
 ## 0.8.0 - Unreleased
 
+- Add `WorkerSession` and worker-local lifecycle hooks `pytask_worker_setup`,
+  `pytask_worker_task_setup`, `pytask_worker_task_teardown` and
+  `pytask_worker_teardown`. Worker sessions own isolated `state` and LIFO cleanup
+  `resources` (`WorkerResources`), build a fresh local plugin manager from cached
+  entry-point discovery, and support persistent (`worker.session()`) and short-lived
+  (`TaskWorker.run`/`run_async`) lifecycles. Existing task workers remain
+  pickle-safe and backward compatible; task and worker failures preserve original
+  exceptions, structured tracebacks and successful products with documented teardown
+  semantics.
+
 - [#1090](https://github.com/pytask-dev/pytask/pull/1090) and
   [#1091](https://github.com/pytask-dev/pytask/pull/1091) make `pytask --explain`
   trace affected tasks back through all their upstream producers that would run.

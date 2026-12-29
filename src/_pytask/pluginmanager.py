@@ -5,6 +5,7 @@ from __future__ import annotations
 import importlib
 import sys
 from dataclasses import dataclass
+from functools import lru_cache
 from typing import TYPE_CHECKING
 
 from pluggy import HookimplMarker
@@ -76,6 +77,30 @@ def get_plugin_manager() -> PluginManager:
     pm.register(sys.modules[__name__])
     pm.hook.pytask_add_hooks.call_historic(kwargs={"pm": pm})
 
+    return pm
+
+
+@lru_cache(maxsize=1)
+def _worker_plugin_template() -> tuple[tuple[str, object], ...]:
+    """Discover plugins once; sessions clone them into fresh local managers."""
+    pm = get_plugin_manager()
+    return tuple(
+        (name, plugin) for name, plugin in pm.list_name_plugin() if plugin is not None
+    )
+
+
+def get_worker_plugin_manager() -> PluginManager:
+    """Create an independent plugin manager for a worker session.
+
+    Discovery and entry-point loading are cached per process. Every call still
+    returns a fresh plugin manager, so hook state and registered plugins cannot leak
+    between worker sessions. Injected plugin managers must provide the pytask hook
+    specifications; this helper is the default when none is supplied.
+    """
+    pm = PluginManager("pytask")
+    pm.add_hookspecs(hookspecs)
+    for name, plugin in _worker_plugin_template():
+        pm.register(plugin, name=name)
     return pm
 
 
