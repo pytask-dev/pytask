@@ -26,23 +26,18 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
-        with:
-          enable-cache: true
-          python-version: '3.13'
-
       - name: Run zizmor
-        run: uvx --from zizmor zizmor --format=github .
-
-      - name: Generate SARIF report
-        if: always()
-        run: uvx --from zizmor zizmor --format=sarif --no-exit-codes . > zizmor.sarif
+        uses: zizmorcore/zizmor-action@1e39f8d373aa54ec2f761ee0c382a90848d21b38 # v0.10.0
+        with:
+          advanced-security: false
+          annotations: true
+          online-audits: false
 
       - name: Upload SARIF report
         if: >
           always() &&
           (github.event_name != 'pull_request' ||
           github.event.pull_request.head.repo.full_name == github.repository)
-        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4
+        uses: zizmorcore/zizmor-action@1e39f8d373aa54ec2f761ee0c382a90848d21b38 # v0.10.0
         with:
-          sarif_file: zizmor.sarif
+          online-audits: false

@@ -23,7 +23,7 @@ lint:
 
 # Run static analysis for GitHub Actions
 zizmor:
-    uvx --from zizmor zizmor .
+    uvx --from zizmor==1.34.0 zizmor .
 
 # Run all checks (format, lint, typing, test)
 check: lint typing test
