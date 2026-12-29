@@ -19,10 +19,10 @@ from _pytask.config.migrate import _locate_migration_file
 from _pytask.config.migrate import _migrate_document
 from _pytask.config.migrate import _parse_migration_file
 from _pytask.config.migrate import _validate_migrated_text
-from _pytask.config.resolver import _scrub_secret
 from _pytask.config.runtime import ConfigInvocation
 from _pytask.config.runtime import create_legacy_config
 from _pytask.config.runtime import resolve_invocation
+from _pytask.config.schema import REDACTED
 from _pytask.config.schema import ConfigSchema
 from _pytask.config.schema import OptionSpec
 from _pytask.config.schema import read_config_file
@@ -193,20 +193,7 @@ def _resolve_cli_config(
 def _redact_entry(entry: dict[str, Any], spec: OptionSpec | None) -> dict[str, Any]:
     if spec is None or not spec.secret:
         return entry
-    secret_value = entry.get("value")
-    redacted = {**entry, "value": "<redacted>"}
-
-    def _clean(text: Any) -> str:
-        value = str(text)
-        if "<redacted>" in value:
-            return value
-        return _scrub_secret(value, secret_value)
-
-    if "origin" in redacted:
-        redacted["origin"] = _clean(redacted["origin"])
-    if "shadowed" in redacted:
-        redacted["shadowed"] = [_clean(origin) for origin in redacted["shadowed"]]
-    return redacted
+    return {**entry, "value": REDACTED}
 
 
 def _selected_entries(  # noqa: C901, PLR0912, PLR0915
@@ -469,6 +456,7 @@ def describe_command(
         _fail_from_exception(exc)
         return
 
+    metadata = schema.as_dict()
     specs = schema.specs()
     if keys:
         specs = [
@@ -484,7 +472,6 @@ def describe_command(
         ]
 
     if output_format.lower() == "json":
-        metadata = schema.as_dict()
         payload = {"options": [metadata[spec.key] for spec in specs]}
         click.echo(json.dumps(payload, indent=2, sort_keys=True, default=str))
         return
@@ -496,16 +483,17 @@ def describe_command(
     for index, spec in enumerate(specs):
         if index:
             click.echo()
-        commands = ", ".join(spec.commands) if spec.commands else "-"
-        aliases = ", ".join(spec.aliases) if spec.aliases else "-"
-        click.echo(spec.key)
-        click.echo(f"  type: {spec.type_name}")
-        click.echo(f"  default: {_format_value(spec.default)}")
+        option = metadata[spec.key]
+        commands = ", ".join(option["commands"]) if option["commands"] else "-"
+        aliases = ", ".join(option["aliases"]) if option["aliases"] else "-"
+        click.echo(option["key"])
+        click.echo(f"  type: {option['type']}")
+        click.echo(f"  default: {_format_value(option['default'])}")
         click.echo(f"  commands: {commands}")
-        click.echo(f"  cli_option: {spec.cli_option or '-'}")
+        click.echo(f"  cli_option: {option['cli_option'] or '-'}")
         click.echo(f"  aliases: {aliases}")
-        click.echo(f"  plugin: {spec.plugin or '-'}")
-        click.echo(f"  help: {spec.help}")
+        click.echo(f"  plugin: {option['plugin'] or '-'}")
+        click.echo(f"  help: {option['help']}")
 
 
 @config_group.command("validate")
@@ -537,7 +525,7 @@ def describe_command(
     default=False,
     help="Treat configuration warnings as errors.",
 )
-def validate_command(  # noqa: C901, PLR0912
+def validate_command(
     config_path: Path | None,
     no_config: bool,
     overrides: tuple[str, ...],
@@ -571,14 +559,7 @@ def validate_command(  # noqa: C901, PLR0912
             message = exc.format_message().removeprefix("Error: ")
         else:
             message = str(exc)
-        schema = resolved.schema
-        if schema is not None:
-            for spec in schema.specs():
-                if not spec.secret:
-                    continue
-                config_value = resolved.values.get(spec.key)
-                if config_value is not None:
-                    message = _scrub_secret(message, config_value.value)
+        message = resolved.redact_text(message)
         _fail(message)
         return
 

@@ -65,7 +65,9 @@ def test_config_accessors_and_plugin_state(tmp_path, monkeypatch):
     assert config.get_value("plugins.demo.level") == 2
     assert config.get_value("level") == 2
     assert config.has_value("level")
-    assert config.get_origin("level").layer == "file"
+    origin = config.get_origin("level")
+    assert origin is not None
+    assert origin.layer == "file"
 
     config_value = config.get_config_value("level")
     assert config_value.key == "plugins.demo.level"
@@ -75,11 +77,20 @@ def test_config_accessors_and_plugin_state(tmp_path, monkeypatch):
     view = config.for_plugin("demo")
     assert view.get_value("level") == 2
     assert view.has_value("level")
-    assert view.get_origin("level").layer == "file"
+    view_origin = view.get_origin("level")
+    assert view_origin is not None
+    assert view_origin.layer == "file"
     assert view.values() == {"level": 2}
     assert config.get_plugin_state("demo") == {"level": 2}
     assert view.get_state() == {"level": 2}
     assert view.has_state()
+    assert session.runtime is config.runtime
+    assert session.runtime is not None
+    assert session.runtime.get_plugin_state("demo") == {"level": 2}
+    assert session.settings.get_value("level") == 2
+    assert session.settings.get_value("plugins.demo.level") == 2
+    assert "plugins.demo.level" in session.settings
+    assert session.settings.for_plugin("demo").values() == {"level": 2}
 
     # Defaults for config-only and omitted keys remain accessible.
     assert config.has_value("experimental")

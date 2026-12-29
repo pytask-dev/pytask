@@ -19,7 +19,9 @@ from _pytask.typing import is_task_generator
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+    from collections.abc import Mapping
 
+    from _pytask.config.runtime import Config
     from _pytask.node_protocols import PTask
     from _pytask.session import Session
     from _pytask.task_result import TaskResult
@@ -38,6 +40,15 @@ class Resources:
         ):
             msg = f"Expected an integer worker count or None, got {self.n_workers!r}."
             raise TypeError(msg)
+
+
+@dataclass(frozen=True)
+class ExecutorDefinition:
+    """Validated executor definition before backend factories are bound."""
+
+    name: str
+    kind: str
+    options: dict[str, Any]
 
 
 @dataclass(frozen=True)
@@ -83,7 +94,7 @@ class Executor(Protocol):
 
 
 def _make_worker(
-    config: dict[str, Any], *, shared: bool, exclusive: bool
+    config: Mapping[str, Any], *, shared: bool, exclusive: bool
 ) -> TaskWorker:
     manager = config["pm"].get_plugin("loggingmanager") if "pm" in config else None
     return TaskWorker(
@@ -133,6 +144,74 @@ class SequentialExecutor:
         """There are no background workers to stop."""
 
 
+def prepare_executor_definitions(  # noqa: C901, PLR0912
+    named_executors: object,
+    *,
+    executor: object = None,
+    default_executor: object = None,
+    default_async_executor: object = None,
+) -> tuple[dict[str, ExecutorDefinition], str]:
+    """Validate executor definitions and apply implicit defaults."""
+    if not isinstance(named_executors, dict):
+        msg = "executors must be a table of named configurations."
+        raise TypeError(msg)
+    if COORDINATOR in named_executors:
+        msg = f"Executor name {COORDINATOR!r} is reserved for task generators."
+        raise ValueError(msg)
+
+    has_named_executors = bool(named_executors)
+    if not named_executors:
+        raw_specs: dict[Any, Any] = {"default": {"type": executor or "sequential"}}
+    elif default_executor is None:
+        if "default" in named_executors:
+            msg = "Set default_executor explicitly when naming an executor 'default'."
+            raise ValueError(msg)
+        raw_specs = {
+            **named_executors,
+            "default": {"type": "threads", "n_workers": 1},
+        }
+    else:
+        raw_specs = named_executors
+
+    resolved_default = "default" if default_executor is None else default_executor
+    if not isinstance(resolved_default, str) or resolved_default not in raw_specs:
+        msg = (
+            f"Unknown default_executor {resolved_default!r}. "
+            f"Available names: {list(raw_specs)}."
+        )
+        raise ValueError(msg)
+
+    if default_async_executor is not None and (
+        not isinstance(default_async_executor, str)
+        or default_async_executor not in raw_specs
+    ):
+        msg = f"Unknown default_async_executor {default_async_executor!r}."
+        raise ValueError(msg)
+
+    definitions: dict[str, ExecutorDefinition] = {}
+    for name, raw_spec in raw_specs.items():
+        if not isinstance(name, str) or not name or not isinstance(raw_spec, dict):
+            msg = f"Invalid executor configuration for {name!r}."
+            raise ValueError(msg)
+        if name == "none":
+            msg = f"Executor name {name!r} is reserved."
+            raise ValueError(msg)
+        options = raw_spec.copy()
+        kind = options.pop("type", None)
+        if not isinstance(kind, str) or not kind:
+            msg = f"Executor {name!r} requires a string type."
+            raise TypeError(msg)
+        if kind == "sequential" and has_named_executors:
+            msg = "Sequential execution is standalone. Use threads with n_workers=1."
+            raise ValueError(msg)
+        definitions[name] = ExecutorDefinition(
+            name=name,
+            kind=kind,
+            options=options,
+        )
+    return definitions, resolved_default
+
+
 class ExecutorRegistry:
     """Factories registered during configuration of one build."""
 
@@ -176,73 +255,37 @@ class ExecutorRegistry:
             raise ValueError(msg)
         return self._factories[name]
 
-    def bind(self, config: dict[str, Any]) -> dict[str, Callable[..., Executor]]:
+    def bind(self, config: Config) -> dict[str, Callable[..., Executor]]:
         """Bind instance-specific options without starting workers."""
-        specs = config["_named_executors"]
-        if not isinstance(specs, dict):
-            msg = "executors must be a table of named configurations."
-            raise TypeError(msg)
-        if COORDINATOR in specs:
-            msg = f"Executor name {COORDINATOR!r} is reserved for task generators."
-            raise ValueError(msg)
-        if not specs:
-            specs = {"default": {"type": config.get("executor") or "sequential"}}
-        elif config.get("default_executor") is None:
-            if "default" in specs:
-                msg = (
-                    "Set default_executor explicitly when naming an executor 'default'."
-                )
-                raise ValueError(msg)
-            specs = {**specs, "default": {"type": "threads", "n_workers": 1}}
-
-        default = config.get("default_executor")
-        if default is None:
-            default = "default"
-            config["default_executor"] = default
-        if not isinstance(default, str) or default not in specs:
-            msg = (
-                f"Unknown default_executor {default!r}. Available names: {list(specs)}."
-            )
-            raise ValueError(msg)
-
-        async_default = config.get("default_async_executor")
-        if async_default is not None and (
-            not isinstance(async_default, str) or async_default not in specs
-        ):
-            msg = f"Unknown default_async_executor {async_default!r}."
-            raise ValueError(msg)
-        return self._bind_instances(specs, config)
+        definitions, default = prepare_executor_definitions(
+            config["_named_executors"],
+            executor=config.get("executor"),
+            default_executor=config.get("default_executor"),
+            default_async_executor=config.get("default_async_executor"),
+        )
+        config["default_executor"] = default
+        return self._bind_instances(definitions, config)
 
     def _bind_instances(
-        self, specs: dict[str, Any], config: dict[str, Any]
+        self,
+        definitions: dict[str, ExecutorDefinition],
+        config: Config,
     ) -> dict[str, Callable[..., Executor]]:
         factories = {}
-        for name, spec in specs.items():
-            if not isinstance(name, str) or not name or not isinstance(spec, dict):
-                msg = f"Invalid executor configuration for {name!r}."
-                raise ValueError(msg)
-            options = spec.copy()
-            kind = options.pop("type", None)
-            if not isinstance(kind, str):
-                msg = f"Executor {name!r} requires a string type."
-                raise TypeError(msg)
-            if kind == "sequential" and config["_named_executors"]:
-                msg = (
-                    "Sequential execution is standalone. Use threads with n_workers=1."
-                )
-                raise ValueError(msg)
-            if kind in self._environments:
-                shared, exclusive = self._environments[kind]
+        for name, definition in definitions.items():
+            options = dict(definition.options)
+            if definition.kind in self._environments:
+                shared, exclusive = self._environments[definition.kind]
                 options["worker"] = _make_worker(
                     config, shared=shared, exclusive=exclusive
                 )
                 if shared and not exclusive:
                     config["_shared_capture"] = True
-            factories[name] = partial(self.resolve(kind), **options)
+            factories[name] = partial(self.resolve(definition.kind), **options)
         return factories
 
 
-def resolve_route(task: PTask, config: dict[str, Any]) -> None:
+def resolve_route(task: PTask, config: Config) -> None:
     """Resolve explicit and default routes for collected and generated tasks."""
     explicit = task.attributes.get("executor")
     if not is_experimental_execution(config):

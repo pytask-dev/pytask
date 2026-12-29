@@ -8,6 +8,7 @@ import click
 import pytest
 
 from _pytask import pluginmanager as pluginmanager_module
+from _pytask.config.runtime import Config
 from _pytask.config.runtime import LegacyConfigDict
 from _pytask.config.schema import CliOption
 from _pytask.warnings_utils import PytaskWarning
@@ -125,7 +126,8 @@ class ValidationPlugin:
 
     @hookimpl
     def pytask_validate_config(self, config):
-        assert isinstance(config, LegacyConfigDict)
+        assert isinstance(config, Config)
+        assert LegacyConfigDict is Config
         limit = config.for_plugin("check").get_value("limit")
         self.events.append(("validate", limit))
         if limit > 10:

@@ -2,27 +2,28 @@
 
 from __future__ import annotations
 
+import copy
 import enum
 import tomllib
 from collections.abc import Callable
+from collections.abc import Iterable
 from collections.abc import Mapping
 from dataclasses import dataclass
 from dataclasses import field
+from dataclasses import replace
 from difflib import get_close_matches
 from pathlib import Path
-from typing import TYPE_CHECKING
 from typing import Any
 from typing import Generic
+from typing import TypedDict
 from typing import TypeVar
+from typing import Unpack
+from typing import overload
 
 import click
 
 from _pytask.exceptions import ConfigurationError
 from _pytask.shared import to_list
-
-if TYPE_CHECKING:
-    from collections.abc import Iterable
-
 
 __all__ = [
     "CliOption",
@@ -36,6 +37,7 @@ __all__ = [
 ]
 
 UNSET: Any = object()
+REDACTED = "<redacted>"
 T = TypeVar("T")
 
 
@@ -89,7 +91,7 @@ class ConfigValue(Generic[T]):
     shadowed: list[Origin] = field(default_factory=list)
 
     def as_dict(self, *, redact: bool = False) -> dict[str, Any]:
-        value = "<redacted>" if redact else self.value
+        value = REDACTED if redact else self.value
         return {"value": value, "origin": str(self.origin)}
 
 
@@ -134,7 +136,32 @@ class CliOption:
         return decls[0].split("/", 1)[0].lstrip("-").split("=", 1)[0].replace("-", "_")
 
 
-@dataclass
+class _OptionKwargs(TypedDict, total=False):
+    """Shared keyword arguments accepted by schema registration views."""
+
+    converter: Callable[[Any, str], Any] | None
+    help: str
+    commands: Iterable[str] | None
+    cli_option: str | None
+    cli: CliOption | Mapping[str, Any] | Iterable[CliOption | Mapping[str, Any]] | None
+    aliases: Iterable[str]
+    merge: str
+    secret: bool
+    plugin: str | None
+    path_base: bool
+    deprecated: str | None
+    alias_deprecation: bool
+
+
+def _copy_default(value: Any) -> Any:
+    """Return a defensive copy so mutable defaults cannot leak into the schema."""
+    try:
+        return copy.deepcopy(value)
+    except Exception:  # noqa: BLE001
+        return value
+
+
+@dataclass(frozen=True)
 class OptionSpec:
     """Description of a single configuration option."""
 
@@ -156,6 +183,19 @@ class OptionSpec:
     source: str = "core"
     deprecated: str | None = None
     alias_deprecation: bool = True
+
+    def __post_init__(self) -> None:
+        object.__setattr__(
+            self,
+            "default",
+            _copy_default(object.__getattribute__(self, "default")),
+        )
+
+    def __getattribute__(self, name: str) -> Any:
+        value = object.__getattribute__(self, name)
+        if name == "default":
+            return _copy_default(value)
+        return value
 
     def convert(
         self,
@@ -209,12 +249,53 @@ class ConfigSchema:
             msg = "Plugin namespace must not be empty."
             raise ValueError(msg)
         if namespace not in self._plugin_schemas:
+            self._ensure_mutable()
             self._plugin_schemas[namespace] = PluginSchema(self, namespace)
         return self._plugin_schemas[namespace]
 
-    def add_option(  # noqa: C901, PLR0913
+    @overload
+    def add_option(
+        self,
+        key: OptionKey[T],
+        *,
+        default: Any = ...,
+        type: Any = ...,
+        **kwargs: Unpack[_OptionKwargs],
+    ) -> OptionKey[T]: ...
+
+    @overload
+    def add_option(
         self,
         key: str,
+        *,
+        type: type[T],
+        default: T | None = ...,
+        **kwargs: Unpack[_OptionKwargs],
+    ) -> OptionKey[T]: ...
+
+    @overload
+    def add_option(
+        self,
+        key: str,
+        *,
+        default: T,
+        type: Any = ...,
+        **kwargs: Unpack[_OptionKwargs],
+    ) -> OptionKey[T]: ...
+
+    @overload
+    def add_option(
+        self,
+        key: str,
+        *,
+        default: Any = ...,
+        type: Any = ...,
+        **kwargs: Unpack[_OptionKwargs],
+    ) -> OptionKey[Any]: ...
+
+    def add_option(  # noqa: PLR0913
+        self,
+        key: str | OptionKey[Any],
         *,
         default: Any = None,
         type: Any = None,  # noqa: A002
@@ -235,8 +316,48 @@ class ConfigSchema:
         alias_deprecation: bool = True,
     ) -> OptionKey[Any]:
         """Register an option."""
+        return self._register_option(
+            str(key),
+            default=default,
+            type=type,
+            converter=converter,
+            help=help,
+            commands=commands,
+            cli_option=cli_option,
+            cli=cli,
+            aliases=aliases,
+            merge=merge,
+            secret=secret,
+            plugin=plugin,
+            path_base=path_base,
+            deprecated=deprecated,
+            alias_deprecation=alias_deprecation,
+        )
+
+    def _register_option(  # noqa: C901, PLR0912, PLR0913
+        self,
+        key: str,
+        *,
+        default: Any = None,
+        type: Any = None,  # noqa: A002
+        converter: Callable[[Any, str], Any] | None = None,
+        help: str = "",  # noqa: A002
+        commands: Iterable[str] | None = None,
+        cli_option: str | None = None,
+        cli: CliOption
+        | Mapping[str, Any]
+        | Iterable[CliOption | Mapping[str, Any]]
+        | None = None,
+        aliases: Iterable[str] = (),
+        merge: str = "replace",
+        secret: bool = False,
+        plugin: str | None = None,
+        default_plugin: str | None = None,
+        path_base: bool = False,
+        deprecated: str | None = None,
+        alias_deprecation: bool = True,
+    ) -> OptionKey[Any]:
         self._ensure_mutable()
-        key = str(key)
         if key in self._specs or key in self._aliases:
             if key in self._specs:
                 existing = self._specs[key]
@@ -262,7 +383,11 @@ class ConfigSchema:
             parts = key.split(".")
             if len(parts) >= 3:  # noqa: PLR2004
                 plugin = parts[1]
+        if not plugin:
+            plugin = default_plugin
         cli_options = _normalize_cli_options(cli)
+        if secret:
+            cli_options = _sanitize_secret_cli_options(cli_options)
         cli_names = tuple(
             dict.fromkeys(
                 [
@@ -328,16 +453,16 @@ class ConfigSchema:
         if param.name in self._cli_owned:
             spec = self._specs[self._cli_owned[param.name]]
             self._cli_keys.setdefault(param.name, spec.key)
-            self._add_spec_command(spec, command)
-            return spec
+            return self._add_spec_command(spec, command)
 
         if param.name in self._aliases:
             canonical = self._aliases[param.name][0]
             spec = self._specs[canonical]
             self._cli_keys[param.name] = canonical
             if spec.cli_option is None:
-                spec.cli_option = param.name
-            self._add_spec_command(spec, command)
+                spec = replace(spec, cli_option=param.name)
+                self._specs[spec.key] = spec
+            spec = self._add_spec_command(spec, command)
             self._cli_owned[param.name] = canonical
             return spec
 
@@ -348,10 +473,10 @@ class ConfigSchema:
 
         if param.name in self._specs:
             # Already declared by core; add scope and CLI binding.
-            spec = self._specs[param.name]
-            spec.cli_option = param.name
+            spec = replace(self._specs[param.name], cli_option=param.name)
+            self._specs[spec.key] = spec
             self._cli_keys[param.name] = spec.key
-            self._add_spec_command(spec, command)
+            spec = self._add_spec_command(spec, command)
             self._cli_owned[param.name] = spec.key
             return spec
 
@@ -373,10 +498,12 @@ class ConfigSchema:
         self._cli_owned[param.name] = param.name
         return spec
 
-    def _add_spec_command(self, spec: OptionSpec, command: str) -> None:
+    def _add_spec_command(self, spec: OptionSpec, command: str) -> OptionSpec:
         if spec.commands is None or "*" in spec.commands or command in spec.commands:
-            return
-        spec.commands = (*spec.commands, command)
+            return spec
+        updated = replace(spec, commands=(*spec.commands, command))
+        self._specs[updated.key] = updated
+        return updated
 
     def get(self, key: str) -> OptionSpec | None:
         """Get an option spec by canonical key or alias."""
@@ -434,7 +561,7 @@ class ConfigSchema:
             entry = {
                 "key": spec.key,
                 "type": spec.type_name,
-                "default": _jsonable(spec.default),
+                "default": REDACTED if spec.secret else _jsonable(spec.default),
                 "help": spec.help,
                 "commands": list(spec.commands) if spec.commands else None,
                 "cli_option": spec.cli_option,
@@ -455,27 +582,53 @@ class PluginSchema:
         self._schema = schema
         self.namespace = namespace
 
-    def add_option(  # noqa: PLR0913
+    @overload
+    def add_option(
+        self,
+        key: OptionKey[T],
+        *,
+        default: Any = ...,
+        type: Any = ...,
+        **kwargs: Unpack[_OptionKwargs],
+    ) -> OptionKey[T]: ...
+
+    @overload
+    def add_option(
         self,
         key: str,
         *,
+        type: type[T],
+        default: T | None = ...,
+        **kwargs: Unpack[_OptionKwargs],
+    ) -> OptionKey[T]: ...
+
+    @overload
+    def add_option(
+        self,
+        key: str,
+        *,
+        default: T,
+        type: Any = ...,
+        **kwargs: Unpack[_OptionKwargs],
+    ) -> OptionKey[T]: ...
+
+    @overload
+    def add_option(
+        self,
+        key: str,
+        *,
+        default: Any = ...,
+        type: Any = ...,
+        **kwargs: Unpack[_OptionKwargs],
+    ) -> OptionKey[Any]: ...
+
+    def add_option(
+        self,
+        key: str | OptionKey[Any],
+        *,
         default: Any = None,
         type: Any = None,  # noqa: A002
-        converter: Callable[[Any, str], Any] | None = None,
-        help: str = "",  # noqa: A002
-        commands: Iterable[str] | None = None,
-        cli_option: str | None = None,
-        cli: CliOption
-        | Mapping[str, Any]
-        | Iterable[CliOption | Mapping[str, Any]]
-        | None = None,
-        aliases: Iterable[str] = (),
-        merge: str = "replace",
-        secret: bool = False,
-        plugin: str | None = None,
-        path_base: bool = False,
-        deprecated: str | None = None,
-        alias_deprecation: bool = True,
+        **kwargs: Unpack[_OptionKwargs],
     ) -> OptionKey[Any]:
         """Register a namespaced option using a key relative to this plugin."""
         key_text = str(key)
@@ -490,22 +643,12 @@ class PluginSchema:
             canonical = key_text
         else:
             canonical = f"{prefix}{key_text}"
-        return self._schema.add_option(
+        return self._schema._register_option(
             canonical,
             default=default,
             type=type,
-            converter=converter,
-            help=help,
-            commands=commands if commands is not None else ("*",),
-            cli_option=cli_option,
-            cli=cli,
-            aliases=aliases,
-            merge=merge,
-            secret=secret,
-            plugin=plugin or self.namespace,
-            path_base=path_base,
-            deprecated=deprecated,
-            alias_deprecation=alias_deprecation,
+            default_plugin=self.namespace,
+            **kwargs,
         )
 
     def key(self, key: str) -> OptionKey[Any]:
@@ -536,6 +679,27 @@ def _normalize_cli_options(
             msg = f"Expected CliOption or mapping, got {type(item).__name__}."
             raise TypeError(msg)
     return tuple(result)
+
+
+def _sanitize_secret_cli_options(
+    cli_options: tuple[CliOption, ...],
+) -> tuple[CliOption, ...]:
+    """Ensure generated CLI help never renders a secret default value."""
+    sanitized: list[CliOption] = []
+    for option in cli_options:
+        click_kwargs = (
+            dict(option.click_kwargs) if option.click_kwargs is not None else None
+        )
+        if click_kwargs is not None:
+            click_kwargs.pop("show_default", None)
+        sanitized.append(
+            replace(
+                option,
+                show_default=False,
+                click_kwargs=click_kwargs,
+            )
+        )
+    return tuple(sanitized)
 
 
 def _jsonable(value: Any) -> Any:

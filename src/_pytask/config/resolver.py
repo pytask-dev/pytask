@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 from typing import Any
 
+from _pytask.config.schema import REDACTED
 from _pytask.config.schema import UNSET
 from _pytask.config.schema import ConfigSchema
 from _pytask.config.schema import ConfigValue
@@ -66,33 +67,9 @@ def _secret_text_candidates(value: Any) -> list[str]:
 def _scrub_secret(text: str, secret_value: Any) -> str:
     """Replace any representation of a secret value in diagnostic text."""
     for candidate in _secret_text_candidates(secret_value):
-        if candidate != "<redacted>" and candidate in text:
-            text = text.replace(candidate, "<redacted>")
+        if candidate != REDACTED and candidate in text:
+            text = text.replace(candidate, REDACTED)
     return text
-
-
-def _redact_origin(origin: Origin, secret_value: Any) -> Origin:
-    """Return an origin whose reference and detail cannot leak a secret."""
-    ref = (
-        origin.ref
-        if "<redacted>" in origin.ref
-        else _scrub_secret(origin.ref, secret_value)
-    )
-    if origin.detail is None or "<redacted>" in origin.detail:
-        detail = origin.detail
-    else:
-        detail = _scrub_secret(origin.detail, secret_value)
-    if ref == origin.ref and detail == origin.detail:
-        return origin
-    return Origin(origin.layer, ref, detail)
-
-
-def _unwrap_entry_value(value: Any) -> Any:
-    if isinstance(value, tuple) and len(value) == 2 and value[0] == "__append__":  # noqa: PLR2004
-        return value[1]
-    if isinstance(value, tuple) and len(value) == 4 and value[0] == "__nested__":  # noqa: PLR2004
-        return value[2]
-    return value
 
 
 def _is_mapping_option(spec: OptionSpec) -> bool:
@@ -119,7 +96,7 @@ def _convert_spec(
         if spec.secret:
             msg = (
                 f"Invalid value for secret configuration option {spec.key!r}: "
-                "<redacted>"
+                f"{REDACTED}"
             )
             raise ConfigurationError(msg) from None
         raise
@@ -152,6 +129,19 @@ class ResolvedConfig:
         if key in self.values:
             return self.values[key].origin
         return None
+
+    def redact_text(self, text: str) -> str:
+        """Scrub resolved secret values from arbitrary diagnostic text."""
+        schema = self.schema
+        if schema is None:
+            return text
+        for spec in schema.specs():
+            if not spec.secret:
+                continue
+            config_value = self.values.get(spec.key)
+            if config_value is not None:
+                text = _scrub_secret(text, config_value.value)
+        return text
 
     def to_flat_dict(self) -> dict[str, Any]:
         """Derive a legacy flat compatibility mapping from canonical values."""
@@ -190,20 +180,17 @@ class ResolvedConfig:
         for key in sorted(self.values):
             cv = self.values[key]
             spec = schema.get(key) if schema is not None else None
-            if redact and spec is not None and spec.secret:
-                value: Any = "<redacted>"
-                origin = str(_redact_origin(cv.origin, cv.value))
-                shadowed = [str(_redact_origin(o, cv.value)) for o in cv.shadowed]
-            else:
-                value = _jsonable(cv.value)
-                origin = str(cv.origin)
-                shadowed = [str(o) for o in cv.shadowed]
+            value: Any = (
+                REDACTED
+                if redact and spec is not None and spec.secret
+                else _jsonable(cv.value)
+            )
             out.append(
                 {
                     "key": key,
                     "value": value,
-                    "origin": origin,
-                    "shadowed": shadowed,
+                    "origin": str(cv.origin),
+                    "shadowed": [str(o) for o in cv.shadowed],
                 }
             )
         for key in sorted(self.unknown):
@@ -281,7 +268,7 @@ def resolve_config(  # noqa: C901, PLR0912, PLR0913
             if spec.secret:
                 msg = (
                     f"Invalid default for secret configuration option "
-                    f"{spec.key!r}: <redacted>"
+                    f"{spec.key!r}: {REDACTED}"
                 )
                 raise ConfigurationError(msg) from None
             msg = f"Invalid default for {spec.key}: {e}"
@@ -290,7 +277,7 @@ def resolve_config(  # noqa: C901, PLR0912, PLR0913
             if spec.secret:
                 msg = (
                     f"Invalid default for secret configuration option "
-                    f"{spec.key!r}: <redacted>"
+                    f"{spec.key!r}: {REDACTED}"
                 )
                 raise ConfigurationError(msg) from None
             msg = f"Invalid default for {spec.key}: {e}"
@@ -336,12 +323,10 @@ def resolve_config(  # noqa: C901, PLR0912, PLR0913
     _finalize_paths(resolved, schema, fallback_paths=fallback_paths)
 
     resolved.warnings = [
-        _redact_message(message, schema, resolved)
-        for message in _dedupe(resolved.warnings)
+        resolved.redact_text(message) for message in _dedupe(resolved.warnings)
     ]
     resolved.deprecated = [
-        _redact_message(message, schema, resolved)
-        for message in _dedupe(resolved.deprecated)
+        resolved.redact_text(message) for message in _dedupe(resolved.deprecated)
     ]
 
     if strict and (resolved.warnings or resolved.deprecated):
@@ -351,18 +336,6 @@ def resolve_config(  # noqa: C901, PLR0912, PLR0913
         )
         raise ConfigurationError(msg)
     return resolved
-
-
-def _redact_message(
-    message: str, schema: ConfigSchema, resolved: ResolvedConfig
-) -> str:
-    for spec in schema.specs():
-        if not spec.secret:
-            continue
-        config_value = resolved.values.get(spec.key)
-        if config_value is not None:
-            message = _scrub_secret(message, config_value.value)
-    return message
 
 
 def _dedupe(items: list[str]) -> list[str]:
@@ -422,7 +395,7 @@ def _parse_overrides(  # noqa: C901, PLR0912, PLR0915
     entries: list[RawEntry] = []
     for token in overrides:
         if "=" not in token:
-            msg = f"Invalid override {token!r}. Expected KEY=VALUE."
+            msg = "Invalid override. Expected KEY=VALUE."
             raise ConfigurationError(msg)
         key_part, raw_value = token.split("=", 1)
         sign = "="
@@ -431,7 +404,7 @@ def _parse_overrides(  # noqa: C901, PLR0912, PLR0915
             sign = "+="
         key = key_part.strip()
         if not key:
-            msg = f"Invalid override {token!r}. Missing key."
+            msg = "Invalid override. Missing key before '='."
             raise ConfigurationError(msg)
         canonical, _is_alias, _deprecation = schema.resolve_alias(key)
         spec = schema.get(canonical)
@@ -472,12 +445,12 @@ def _parse_overrides(  # noqa: C901, PLR0912, PLR0915
                 if spec.secret:
                     msg = (
                         f"Invalid value for secret configuration option "
-                        f"{spec.key!r}: <redacted>"
+                        f"{spec.key!r}: {REDACTED}"
                     )
                     raise ConfigurationError(msg) from None
                 raise
             wrapped = value if sign == "=" else ("__append__", value)
-        origin_ref = f"-O {key}{sign}<redacted>" if spec.secret else f"-O {token}"
+        origin_ref = f"-O {key}{sign}"
         origin = Origin("override", origin_ref)
         # Keep the original spelling so deprecated aliases are diagnosed in
         # _apply_entry instead of being silently canonicalized.
@@ -511,8 +484,6 @@ def _apply_entry(  # noqa: C901, PLR0912, PLR0915
         return
 
     origin = entry.origin
-    if spec.secret:
-        origin = _redact_origin(entry.origin, _unwrap_entry_value(entry.value))
 
     cli_spelling = entry.origin.layer == "cli" and (
         spec.cli_option == original_key
@@ -639,15 +610,7 @@ def _apply_entry(  # noqa: C901, PLR0912, PLR0915
             and isinstance(value, Mapping)
         ):
             value = {**existing.value, **value}
-        if spec.secret:
-            existing_origin = _redact_origin(existing.origin, existing.value)
-            prior_shadowed = [
-                _redact_origin(origin_item, existing.value)
-                for origin_item in existing.shadowed
-            ]
-            shadowed = [*prior_shadowed, existing_origin]
-        else:
-            shadowed = [*existing.shadowed, existing.origin]
+        shadowed = [*existing.shadowed, existing.origin]
     elif merge == "append":
         # Merge default list when explicitly appending? For '-O key+=v' we
         # append to the currently resolved/default value handled above.
@@ -657,9 +620,6 @@ def _apply_entry(  # noqa: C901, PLR0912, PLR0915
 
     if nested_info is not None:
         value = _convert_spec(spec, value, layer=entry.origin.layer, base_dir=base_dir)
-
-    if spec.secret:
-        origin = _redact_origin(origin, value)
 
     resolved.values[canonical] = ConfigValue(
         key=canonical,

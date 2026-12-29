@@ -89,7 +89,7 @@ TIMEOUT: OptionKey[int] = OptionKey("timeout", namespace="my_plugin")
 @hookimpl
 def pytask_config_schema(schema: ConfigSchema) -> None:
     schema.for_plugin("my_plugin").add_option(
-        "timeout",
+        TIMEOUT,
         type=click.IntRange(1, 300),
         default=30,
         help="Timeout in seconds.",
@@ -137,11 +137,11 @@ Plugins can read their options through the schema-aware config accessors. Aliase
 resolved automatically and values expose provenance:
 
 ```py
-from pytask import LegacyConfigDict, PluginConfigView, hookimpl
+from pytask import Config, PluginConfigView, hookimpl
 
 
 @hookimpl
-def pytask_parse_config(config: LegacyConfigDict) -> None:
+def pytask_parse_config(config: Config) -> None:
     view: PluginConfigView = config.for_plugin("my_plugin")
     timeout: int = view.get_value(TIMEOUT)  # typed lookup by OptionKey
     origin = view.get_origin(TIMEOUT)
@@ -151,17 +151,19 @@ def pytask_parse_config(config: LegacyConfigDict) -> None:
 
 
 @hookimpl
-def pytask_post_parse(config: LegacyConfigDict) -> None:
+def pytask_post_parse(config: Config) -> None:
     state = config.get_plugin_state("my_plugin")
     ...
 ```
 
-Use `pytask_validate_config(config: LegacyConfigDict)` for pure cross-option validation
-that should run both in `pytask config validate` and before execution. Validators must
-not initialize backends, register plugins, or mutate configuration.
+Use `pytask_validate_config(config: Config)` for pure cross-option validation that
+should run both in `pytask config validate` and before execution. Validators must not
+initialize backends, register plugins, or mutate configuration.
 
 Legacy flat-key access (`config["timeout"]`, `config.get(...)`) and mutations remain
-supported for backward compatibility; see the
+supported for backward compatibility. `config` exposes effective legacy state, while
+`session.settings` is a read-only, isolated view of the original resolved settings and
+their provenance. `session.runtime` holds derived runtime state. See the
 [configuration migration guide](migrating_configuration.md#plugin-authors).
 
 ## Packaging a plugin

@@ -7,11 +7,10 @@ import warnings
 from pathlib import Path
 from typing import TYPE_CHECKING
 from typing import Any
-from typing import cast
 
 from _pytask.config.resolver import _expand_nested_values
+from _pytask.config.runtime import Config
 from _pytask.config.runtime import ConfigInvocation
-from _pytask.config.runtime import LegacyConfigDict
 from _pytask.config.runtime import create_legacy_config
 from _pytask.config.runtime import get_active_invocation
 from _pytask.config.runtime import prepare_programmatic_invocation
@@ -34,6 +33,8 @@ from _pytask.warnings_utils import catch_configured_warnings
 
 if TYPE_CHECKING:
     from pluggy import PluginManager
+
+    from _pytask.config.resolver import ResolvedConfig
 
 
 _IGNORED_FOLDERS: list[str] = [".git/*", ".venv/*", ".pixi/*"]
@@ -81,7 +82,7 @@ IS_FILE_SYSTEM_CASE_SENSITIVE = is_file_system_case_sensitive()
 
 
 def _overlay_raw_config(
-    config: LegacyConfigDict,
+    config: Config,
     schema: ConfigSchema,
     raw_config: dict[str, Any],
     invocation: ConfigInvocation,
@@ -113,7 +114,7 @@ def _overlay_raw_config(
 
 
 @hookimpl
-def pytask_configure(pm: PluginManager, raw_config: dict[str, Any]) -> dict[str, Any]:
+def pytask_configure(pm: PluginManager, raw_config: dict[str, Any]) -> Config:
     """Configure pytask."""
     schema = build_schema(pm)
     invocation = get_active_invocation()
@@ -126,10 +127,9 @@ def pytask_configure(pm: PluginManager, raw_config: dict[str, Any]) -> dict[str,
 
     resolved = resolve_invocation(pm, invocation, schema)
     config = create_legacy_config(resolved, pm=pm)
-    config._unknown_candidates = set(resolved.unknown)
 
     _overlay_raw_config(config, schema, raw_config, invocation)
-    config._touched.clear()  # type: ignore[attr-defined]
+    config._touched.clear()
 
     with catch_configured_warnings(config, record=False):
         for message in [*resolved.warnings, *resolved.deprecated]:
@@ -164,14 +164,14 @@ def pytask_configure(pm: PluginManager, raw_config: dict[str, Any]) -> dict[str,
 
     _warn_unknown_keys(resolved, config, strict=resolved.strict)
 
-    return cast("dict[str, Any]", config)
+    return config
 
 
 def _warn_unknown_keys(
-    resolved: Any, config: LegacyConfigDict, *, strict: bool
+    resolved: ResolvedConfig, config: Config, *, strict: bool
 ) -> None:
     messages = []
-    touched = getattr(config, "_touched", set())
+    touched = config._touched
     for key, entry in resolved.unknown.items():
         if key in touched or key.split(".")[-1] in touched:
             continue
@@ -191,7 +191,7 @@ def _warn_unknown_keys(
 
 
 @hookimpl
-def pytask_parse_config(config: dict[str, Any]) -> None:
+def pytask_parse_config(config: Config) -> None:
     """Parse the configuration."""
     config["root"].joinpath(".pytask").mkdir(exist_ok=True, parents=True)
 
@@ -213,18 +213,16 @@ def pytask_parse_config(config: dict[str, Any]) -> None:
         + IGNORED_TEMPORARY_FILES_AND_FOLDERS
     )
 
-    value = config.get("task_files", ["task_*.py"])
-    if not isinstance(value, (list, tuple)) or not all(
-        isinstance(p, str) for p in value
+    task_files = config.get("task_files", ["task_*.py"])
+    if not isinstance(task_files, (list, tuple)) or not all(
+        isinstance(path, str) for path in task_files
     ):
         msg = "'task_files' must be a list of patterns."
         raise ValueError(msg)
-    config["task_files"] = value
 
     if config["stop_after_first_failure"]:
-        origins = getattr(config, "origins", {})
-        stop_origin = origins.get("stop_after_first_failure")
-        max_origin = origins.get("max_failures")
+        stop_origin = config.origins.get("stop_after_first_failure")
+        max_origin = config.origins.get("max_failures")
         rank = {
             "default": 0,
             "file": 1,
@@ -238,16 +236,13 @@ def pytask_parse_config(config: dict[str, Any]) -> None:
         if max_rank <= stop_rank:
             config["max_failures"] = 1
 
-    for name in ("check_casing_of_paths",):
-        config[name] = bool(config.get(name, True))
-
     if config["debug_pytask"]:
         config["pm"].trace.root.setwriter(print)
         config["pm"].enable_tracing()
 
 
 @hookimpl
-def pytask_post_parse(config: dict[str, Any]) -> None:
+def pytask_post_parse(config: Config) -> None:
     """Sort markers alphabetically."""
     config["markers"] = parse_markers(config["markers"])
     config["markers"] = {k: config["markers"][k] for k in sorted(config["markers"])}

@@ -1,15 +1,21 @@
 from __future__ import annotations
 
+from typing import Any
+from typing import cast
+
 import click
 import pytest
 
 from _pytask.config.resolver import resolve_config
+from _pytask.config.runtime import Config
 from _pytask.config.runtime import RuntimeState
+from _pytask.config.runtime import Settings
 from _pytask.config.runtime import create_legacy_config
 from _pytask.config.schema import ConfigSchema
 from _pytask.config.schema import OptionKey
 from _pytask.config.schema import Origin
 from _pytask.config.schema import PluginSchema
+from _pytask.session import Session
 
 
 def _make_schema():
@@ -207,11 +213,14 @@ def test_runtime_adapter_updates_canonical_values_and_aliases(tmp_path):
     schema, key, _ = _make_schema()
 
     config, resolved = _config_with_level(schema, tmp_path)
+    snapshot_value = resolved.values["plugins.demo.level"]
     config["level"] = 7
     assert config["level"] == 7
     assert config["plugins.demo.level"] == 7
     assert config[key] == 7
     assert "plugins.demo.level" in resolved.values
+    assert resolved.values["plugins.demo.level"] is snapshot_value
+    assert resolved.values["plugins.demo.level"].value == 4
     assert "level" not in resolved.values
 
     config_value = config.get_config_value("level")
@@ -246,7 +255,7 @@ def test_runtime_adapter_updates_canonical_values_and_aliases(tmp_path):
     assert config["plugins.demo.level"] == 13
     assert config.get_origin("level").layer == "legacy"
     assert [k for k in resolved.values if k.endswith("level")] == ["plugins.demo.level"]
-    assert resolved.to_flat_dict()["level"] == 13
+    assert resolved.to_flat_dict()["level"] == 4
 
 
 def test_runtime_adapter_pop_and_deletion_do_not_resurrect_values(tmp_path):
@@ -256,9 +265,7 @@ def test_runtime_adapter_pop_and_deletion_do_not_resurrect_values(tmp_path):
     assert config.pop("level") == 4
     assert "level" not in config
     assert "plugins.demo.level" not in config
-    assert "plugins.demo.level" not in resolved.values
-    assert "level" not in resolved.to_flat_dict()
-    assert "plugins.demo.level" not in resolved.to_flat_dict()
+    assert resolved.values["plugins.demo.level"].value == 4
     assert config.pop("level", "fallback") == "fallback"
     assert config.pop("plugins.demo.level", "fallback") == "fallback"
     assert config.get("level", "fallback") == "fallback"
@@ -278,8 +285,7 @@ def test_runtime_adapter_pop_and_deletion_do_not_resurrect_values(tmp_path):
     del config["level"]
     assert "level" not in config
     assert "plugins.demo.level" not in config
-    assert "plugins.demo.level" not in resolved.values
-    assert "plugins.demo.level" not in resolved.to_flat_dict()
+    assert resolved.values["plugins.demo.level"].value == 4
     assert config.get("level") is None
     assert config.get_origin("plugins.demo.level") is None
     with pytest.raises(KeyError):
@@ -302,7 +308,7 @@ def test_runtime_adapter_deleted_defaults_and_unknown_keys_do_not_resurrect(tmp_
     assert config["experimental"] == {"execution-engine": True}
     del config["experimental"]
     assert "experimental" not in config
-    assert "experimental" not in resolved.values
+    assert resolved.values["experimental"].value == {}
     with pytest.raises(KeyError):
         config["experimental"]
 
@@ -317,7 +323,7 @@ def test_runtime_adapter_deleted_defaults_and_unknown_keys_do_not_resurrect(tmp_
     assert unknown_config["unknown_contract_option"] == "value"
     assert unknown_config.pop("unknown_contract_option") == "value"
     assert "unknown_contract_option" not in unknown_config
-    assert "unknown_contract_option" not in unknown_resolved.unknown
+    assert unknown_resolved.unknown["unknown_contract_option"].value == "value"
     assert unknown_config.pop("unknown_contract_option", "fallback") == "fallback"
 
 
@@ -370,3 +376,98 @@ def test_plugin_state_is_separate_from_settings_and_preserves_origin(tmp_path):
     state.set_plugin_state("demo", {"cached": True})
     assert state.plugin_states == {"demo": {"cached": True}}
     assert state.get_plugin_state("demo") == {"cached": True}
+
+
+def test_runtime_adapter_mapping_operations_agree(tmp_path):
+    schema, key, _ = _make_schema()
+    config, resolved = _config_with_level(schema, tmp_path)
+
+    assert len(config) == len(list(config))
+    assert config.copy() == dict(config.items())
+    assert config.setdefault("level", 99) == 4
+    assert config.setdefault("new_runtime_key", [1]) == [1]
+    assert config["new_runtime_key"] == [1]
+    config["new_runtime_key"].append(2)
+    assert config["new_runtime_key"] == [1, 2]
+
+    config.update({"level": 5}, new_runtime_key=[3])
+    assert config["plugins.demo.level"] == 5
+    assert config.pop("level") == 5
+    assert "level" not in config
+    assert "plugins.demo.level" not in config
+    assert config.pop("level", "fallback") == "fallback"
+    assert config.pop("new_runtime_key") == [3]
+    assert "new_runtime_key" not in config
+    assert config.pop("new_runtime_key", None) is None
+
+    config[key] = 6
+    assert config["level"] == 6
+    del config["level"]
+    assert "level" not in config
+    with pytest.raises(KeyError):
+        del config["level"]
+    config["level"] = 8
+    assert config[key] == 8
+    assert (
+        "plugins.demo.level" not in resolved.values
+        or resolved.values["plugins.demo.level"].value == 4
+    )
+    base = resolved.values["plugins.demo.level"]
+    assert config.get_config_value("level").shadowed == [*base.shadowed, base.origin]
+
+
+def test_runtime_adapter_isolates_nested_mutable_settings(tmp_path):
+    schema = ConfigSchema()
+    schema.add_option("nested", default={"lists": [{"items": ["a"]}]}, type=dict)
+    resolved = _resolve(
+        schema,
+        tmp_path,
+        file_values={"nested": {"lists": [{"items": ["b"]}]}},
+        file_path=tmp_path / "pyproject.toml",
+        file_table="tool.pytask",
+    )
+    config = create_legacy_config(resolved)
+    settings = Settings(resolved)
+
+    value = config["nested"]
+    value["lists"][0]["items"].append("c")
+    value["lists"].append({"items": ["d"]})
+    assert config["nested"] == {"lists": [{"items": ["b", "c"]}, {"items": ["d"]}]}
+    assert resolved.values["nested"].value == {"lists": [{"items": ["b"]}]}
+    assert settings.get_value("nested") == {"lists": [{"items": ["b"]}]}
+
+    snapshot = settings.get_config_value("nested")
+    snapshot.value["lists"][0]["items"].append("mutated")
+    assert settings.get_value("nested") == {"lists": [{"items": ["b"]}]}
+
+    with pytest.raises(TypeError):
+        cast("Any", settings)["nested"] = []
+
+
+def test_session_settings_and_runtime_for_early_and_manual_sessions(tmp_path):
+    schema, _, _ = _make_schema()
+    resolved = _resolve(
+        schema,
+        tmp_path,
+        file_values={"plugins": {"demo": {"level": 3}}},
+        file_path=tmp_path / "pyproject.toml",
+        file_table="tool.pytask",
+    )
+    config = create_legacy_config(resolved)
+    session = Session(config=config)
+    assert isinstance(session.config, Config)
+    assert session.runtime is config.runtime
+    assert session.settings.get_value("level") == 3
+    assert session.settings.get_config_value("level").origin.layer == "file"
+    assert session.settings.for_plugin("demo").get_value("level") == 3
+
+    early = Session()
+    assert isinstance(early.runtime, RuntimeState)
+    assert early.settings.get_value("missing", "fallback") == "fallback"
+    assert dict(early.settings) == {}
+
+    manual = Session(config={"force": True})
+    assert isinstance(manual.config, Config)
+    assert manual.runtime is manual.config.runtime
+    assert manual.settings.get_value("force") is True
+    assert manual.settings.get_origin("force") == Origin("legacy", "config")

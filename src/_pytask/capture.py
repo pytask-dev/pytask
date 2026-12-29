@@ -57,6 +57,7 @@ if TYPE_CHECKING:
     from collections.abc import Iterator
     from types import TracebackType
 
+    from _pytask.config.runtime import Config
     from _pytask.node_protocols import PTask
     from _pytask.session import Session
 
@@ -93,14 +94,14 @@ def pytask_config_schema(schema: Any) -> None:
 
 
 @hookimpl
-def pytask_parse_config(config: dict[str, Any]) -> None:
+def pytask_parse_config(config: Config) -> None:
     """Parse configuration.
 
     Note that, ``-s`` is a shortcut for ``--capture=no``.
 
     """
     if config["s"]:
-        origins = getattr(config, "origins", {})
+        origins = config.origins
         rank = {
             "default": 0,
             "file": 1,
@@ -127,7 +128,7 @@ def _readline_workaround() -> None:
 
 
 @hookimpl
-def pytask_post_parse(config: dict[str, Any]) -> None:
+def pytask_post_parse(config: Config) -> None:
     """Initialize the CaptureManager."""
     _readline_workaround()
     pluginmanager = config["pm"]

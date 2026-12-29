@@ -18,7 +18,7 @@ if TYPE_CHECKING:
     import click
     from pluggy import PluginManager
 
-    from _pytask.config.runtime import LegacyConfigDict
+    from _pytask.config.runtime import Config
     from _pytask.config.schema import ConfigSchema
     from _pytask.models import NodeInfo
     from _pytask.node_protocols import PNode
@@ -71,7 +71,7 @@ def pytask_extend_command_line_interface(cli: click.Group) -> None:
 
 
 @hookspec(firstresult=True)
-def pytask_configure(pm: PluginManager, raw_config: dict[str, Any]) -> dict[str, Any]:  # type: ignore[invalid-return-type]
+def pytask_configure(pm: PluginManager, raw_config: dict[str, Any]) -> Config:
     """Configure pytask.
 
     The main hook implementation which controls the configuration and calls subordinated
@@ -94,7 +94,7 @@ def pytask_config_schema(schema: ConfigSchema) -> None:
 
 
 @hookspec
-def pytask_validate_config(config: LegacyConfigDict) -> None:
+def pytask_validate_config(config: Config) -> None:
     """Validate cross-option configuration without side effects.
 
     Implementations are pure: they must not initialize backends, register plugins
@@ -105,7 +105,7 @@ def pytask_validate_config(config: LegacyConfigDict) -> None:
 
 
 @hookspec
-def pytask_parse_config(config: dict[str, Any]) -> None:
+def pytask_parse_config(config: Config) -> None:
     """Parse legacy configuration from CLI or file.
 
     Deprecated: new plugins should register options through
@@ -114,7 +114,7 @@ def pytask_parse_config(config: dict[str, Any]) -> None:
 
 
 @hookspec
-def pytask_post_parse(config: dict[str, Any]) -> None:
+def pytask_post_parse(config: Config) -> None:
     """Post parsing.
 
     This hook allows to consolidate the configuration in case some plugins might be

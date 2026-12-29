@@ -37,6 +37,7 @@ if TYPE_CHECKING:
     from pathlib import Path
     from typing import NoReturn
 
+    from _pytask.config.runtime import Config
     from _pytask.reports import ExecutionReport
 
 
@@ -53,7 +54,7 @@ def pytask_extend_command_line_interface(cli: click.Group) -> None:
 
 
 @hookimpl
-def pytask_post_parse(config: dict[str, Any]) -> None:
+def pytask_post_parse(config: Config) -> None:
     """Register the export option."""
     runtime_state = RuntimeState.from_root(config["root"])
     config["pm"].register(ProfilePlugin(runtime_state))
@@ -185,7 +186,7 @@ def profile(**raw_config: Any) -> NoReturn:
 
 
 def _print_profile_table(
-    profile: dict[str, dict[str, Any]], tasks: list[PTask], config: dict[str, Any]
+    profile: dict[str, dict[str, Any]], tasks: list[PTask], config: Config
 ) -> None:
     """Print the profile table."""
     name_to_task = {task.name: task for task in tasks}
