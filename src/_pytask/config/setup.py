@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import enum
 import weakref
+from collections.abc import Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING
 from typing import Any
@@ -68,6 +69,69 @@ def iter_click_commands(
             yield key, command
 
 
+def _stable_value(value: Any) -> Any:  # noqa: C901, PLR0911
+    """Return a stable representation used to compare generated options."""
+    if value is None:
+        return ("none",)
+    if isinstance(value, enum.Enum):
+        cls = type(value)
+        return ("enum", cls.__module__, cls.__qualname__, value.name)
+    if isinstance(value, (str, bool, int, float)):
+        return (type(value).__name__, value)
+    if isinstance(value, Path):
+        return ("path", str(value))
+    if isinstance(value, type):
+        return ("type", value.__module__, value.__qualname__)
+    if isinstance(value, click.ParamType):
+        cls = type(value)
+        attrs = tuple(
+            (key, _stable_value(attr))
+            for key, attr in sorted(vars(value).items())
+            if not key.startswith("_")
+        )
+        return ("param_type", cls.__module__, cls.__qualname__, attrs)
+    if isinstance(value, Mapping):
+        return (
+            "mapping",
+            tuple(
+                sorted((str(key), _stable_value(item)) for key, item in value.items())
+            ),
+        )
+    if isinstance(value, (list, tuple)):
+        return ("sequence", tuple(_stable_value(item) for item in value))
+    if isinstance(value, (set, frozenset)):
+        return ("set", tuple(sorted(repr(_stable_value(item)) for item in value)))
+    if callable(value):
+        return (
+            "callable",
+            getattr(value, "__module__", None),
+            getattr(value, "__qualname__", type(value).__qualname__),
+        )
+    return ("repr", repr(value))
+
+
+def _option_signature(spec_key: str, option: click.Option) -> tuple[Any, ...]:
+    """Return a stable signature for a generated Click option."""
+    attrs = tuple(
+        (key, _stable_value(value))
+        for key, value in sorted(vars(option).items())
+        if not key.startswith("_pytask_")
+    )
+    return (spec_key, attrs)
+
+
+def _param_identifiers(param: click.Parameter) -> set[str]:
+    """Return all names and flags claimed by a Click parameter."""
+    identifiers: set[str] = set()
+    name = getattr(param, "name", None)
+    if name:
+        identifiers.add(str(name))
+    for attr in ("opts", "secondary_opts"):
+        for value in getattr(param, attr, ()) or ():
+            identifiers.add(str(value))
+    return identifiers
+
+
 def build_schema(pm: PluginManager, cli: click.Group | None = None) -> ConfigSchema:
     """Build and cache the configuration schema for a plugin manager."""
     if pm in _SCHEMAS:
@@ -107,7 +171,7 @@ def apply_schema_cli(schema: ConfigSchema, cli: click.Group) -> None:
     """Generate Click parameters from schema CLI metadata and bind legacy ones."""
     for spec in schema.specs():
         for cli_option in spec.cli:
-            _apply_spec_cli_option(schema, cli, spec, cli_option)
+            _apply_spec_cli_option(cli, spec, cli_option)
     scan_legacy_click_options(schema, cli)
 
 
@@ -228,39 +292,33 @@ def _build_click_option(  # noqa: C901, PLR0912
 
 
 def _apply_spec_cli_option(
-    schema: ConfigSchema,
     cli: click.Group,
     spec: OptionSpec,
     cli_option: CliOption,
 ) -> None:
-    del schema
     command_keys = cli_option.commands
     if command_keys is None:
         command_keys = spec.commands
+    if isinstance(command_keys, str):
+        command_keys = (command_keys,)
     if command_keys is None or "*" in command_keys:
         command_keys = ("*",)
     targets = _resolve_target_commands(cli, command_keys)
     for command in targets:
         option = _build_click_option(spec, cli_option)
-        signature = (
-            spec.key,
-            option.name,
-            tuple(option.opts),
-            tuple(option.secondary_opts),
-        )
+        signature = _option_signature(spec.key, option)
         for existing in command.params:
             existing_signature = getattr(existing, "_pytask_cli_signature", None)
             if existing_signature == signature:
                 break
-            if (
-                existing.name == option.name
-                or set(option.opts) & set(getattr(existing, "opts", ()))
-                or set(option.secondary_opts)
-                & set(getattr(existing, "secondary_opts", ()))
-            ):
+            shared = _param_identifiers(option) & _param_identifiers(existing)
+            if shared:
+                label = option.opts[0] if option.opts else option.name
+                shared_text = ", ".join(repr(item) for item in sorted(shared))
                 msg = (
-                    f"CLI option {option.opts[0]!r} for {spec.key!r} conflicts with "
-                    f"an existing option on command {command.name!r}."
+                    f"CLI option {label!r} for {spec.key!r} conflicts with an "
+                    f"existing option on command {command.name!r}. "
+                    f"Conflicting identifiers: {shared_text}."
                 )
                 raise ValueError(msg)
         else:
