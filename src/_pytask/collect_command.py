@@ -13,7 +13,6 @@ from rich.text import Text
 from rich.tree import Tree
 
 from _pytask.click import ColoredCommand
-from _pytask.config.schema import CliOption
 from _pytask.console import FILE_ICON
 from _pytask.console import PYTHON_ICON
 from _pytask.console import TASK_ICON
@@ -63,6 +62,8 @@ def pytask_extend_command_line_interface(cli: click.Group) -> None:
 
 @hookimpl
 def pytask_config_schema(schema: Any) -> None:
+    from _pytask.config.schema import CliOption  # noqa: PLC0415
+
     """Register collect configuration options."""
     schema.add_option(
         "nodes",

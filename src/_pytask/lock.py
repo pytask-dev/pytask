@@ -12,7 +12,6 @@ import click
 
 from _pytask.click import ColoredCommand
 from _pytask.click import ColoredGroup
-from _pytask.config.schema import CliOption
 from _pytask.console import console
 from _pytask.dag import create_dag
 from _pytask.dag_utils import task_and_preceding_tasks
@@ -303,6 +302,8 @@ def _run_lock_command(
 
 @hookimpl
 def pytask_config_schema(schema: Any) -> None:
+    from _pytask.config.schema import CliOption  # noqa: PLC0415
+
     """Register lock command configuration options."""
     schema.add_option(
         "yes",

@@ -16,7 +16,6 @@ from _pytask.config.runtime import prepare_programmatic_invocation
 from _pytask.config.runtime import reset_active_invocation
 from _pytask.config.runtime import set_active_invocation
 from _pytask.config.schema import UNSET
-from _pytask.config.schema import CliOption
 from _pytask.config.schema import is_unset
 from _pytask.console import console
 from _pytask.dag import create_dag
@@ -312,6 +311,8 @@ def build(  # noqa: PLR0913
 
 @hookimpl
 def pytask_config_schema(schema: Any) -> None:
+    from _pytask.config.schema import CliOption  # noqa: PLC0415
+
     """Register build configuration options."""
     schema.add_option(
         "debug_pytask",

@@ -14,7 +14,6 @@ from typing import Any
 from rich.padding import Padding
 from rich.panel import Panel
 
-from _pytask.config.schema import CliOption
 from _pytask.console import console
 from _pytask.console import create_panel_title
 from _pytask.pluginmanager import hookimpl
@@ -35,6 +34,8 @@ if TYPE_CHECKING:
 
 @hookimpl
 def pytask_config_schema(schema: Any) -> None:
+    from _pytask.config.schema import CliOption  # noqa: PLC0415
+
     """Register warning configuration options."""
     schema.add_option(
         "disable_warnings",

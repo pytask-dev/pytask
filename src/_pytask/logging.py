@@ -20,7 +20,6 @@ from rich.text import Text
 
 import _pytask
 from _pytask.capture_utils import ShowCapture
-from _pytask.config.schema import CliOption
 from _pytask.config.utils import is_experimental_execution
 from _pytask.console import console
 from _pytask.pluginmanager import hookimpl
@@ -67,6 +66,8 @@ class _TimeUnit(NamedTuple):
 
 @hookimpl
 def pytask_config_schema(schema: Any) -> None:
+    from _pytask.config.schema import CliOption  # noqa: PLC0415
+
     """Register logging configuration options."""
     schema.add_option(
         "log_cli",

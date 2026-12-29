@@ -17,7 +17,6 @@ from rich.table import Table
 
 from _pytask.click import ColoredCommand
 from _pytask.click import EnumChoice
-from _pytask.config.schema import CliOption
 from _pytask.console import console
 from _pytask.console import format_task_name
 from _pytask.dag import create_dag
@@ -125,6 +124,8 @@ class DurationNameSpace:
 
 @hookimpl
 def pytask_config_schema(schema: Any) -> None:
+    from _pytask.config.schema import CliOption  # noqa: PLC0415
+
     """Register profile configuration options."""
     schema.add_option(
         "export",

@@ -19,7 +19,6 @@ from typing import ClassVar
 import click
 
 from _pytask.capture import CaptureManager
-from _pytask.config.schema import CliOption
 from _pytask.console import console
 from _pytask.live import LiveManager
 from _pytask.node_protocols import PTask
@@ -46,6 +45,8 @@ def _parse_pdbcls_config_value(value: Any, _layer: str) -> Any:
 
 @hookimpl
 def pytask_config_schema(schema: Any) -> None:
+    from _pytask.config.schema import CliOption  # noqa: PLC0415
+
     """Register debugger configuration options."""
     schema.add_option(
         "pdb",
