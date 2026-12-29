@@ -13,6 +13,7 @@ accessors and plugin-local runtime state.
 ## Schema registration
 
 ::: _pytask.config.schema.ConfigSchema
+::: _pytask.config.schema.CliOption
 ::: _pytask.config.schema.OptionSpec
 
 ## Provenance and resolved configuration

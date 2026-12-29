@@ -13,6 +13,7 @@ from rich.text import Text
 from rich.tree import Tree
 
 from _pytask.click import ColoredCommand
+from _pytask.config.schema import CliOption
 from _pytask.console import FILE_ICON
 from _pytask.console import PYTHON_ICON
 from _pytask.console import TASK_ICON
@@ -60,13 +61,20 @@ def pytask_extend_command_line_interface(cli: click.Group) -> None:
     cli.add_command(collect)
 
 
+@hookimpl
+def pytask_config_schema(schema: Any) -> None:
+    """Register collect configuration options."""
+    schema.add_option(
+        "nodes",
+        default=False,
+        type=bool,
+        help="Show a task's dependencies and products.",
+        commands=("collect",),
+        cli=CliOption(("--nodes",), is_flag=True),
+    )
+
+
 @click.command(cls=ColoredCommand)
-@click.option(
-    "--nodes",
-    is_flag=True,
-    default=False,
-    help="Show a task's dependencies and products.",
-)
 def collect(**raw_config: Any | None) -> NoReturn:
     """Collect tasks and report information about them."""
     pm = storage.get()

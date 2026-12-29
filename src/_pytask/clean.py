@@ -14,6 +14,7 @@ import click
 
 from _pytask.click import ColoredCommand
 from _pytask.click import EnumChoice
+from _pytask.config.schema import CliOption
 from _pytask.console import console
 from _pytask.exceptions import CollectionError
 from _pytask.git import get_all_files
@@ -72,35 +73,54 @@ def pytask_parse_config(config: dict[str, Any]) -> None:
     )
 
 
+@hookimpl
+def pytask_config_schema(schema: Any) -> None:
+    """Register clean configuration options."""
+
+    def _parse_exclude(value: Any, _layer: str) -> list[str]:
+        if isinstance(value, str):
+            value = [value]
+        if not isinstance(value, (list, tuple)):
+            msg = f"Expected a list of strings, got {value!r}."
+            raise TypeError(msg)
+        return [str(item) for item in value]
+
+    schema.add_option(
+        "directories",
+        default=False,
+        type=bool,
+        help="Remove whole directories.",
+        commands=("clean",),
+        cli=CliOption(("-d", "--directories"), is_flag=True),
+    )
+    schema.add_option(
+        "exclude",
+        default=(),
+        type=list,
+        converter=_parse_exclude,
+        help="A filename pattern to exclude files from the cleaning process.",
+        commands=("clean",),
+        cli=CliOption(("-e", "--exclude"), metavar="PATTERN", multiple=True),
+    )
+    schema.add_option(
+        "mode",
+        default=_CleanMode.DRY_RUN,
+        type=EnumChoice(_CleanMode),
+        help=_HELP_TEXT_MODE,
+        commands=("clean",),
+        cli=CliOption(("--mode",), type=EnumChoice(_CleanMode)),
+    )
+    schema.add_option(
+        "quiet",
+        default=False,
+        type=bool,
+        help="Do not print the names of the removed paths.",
+        commands=("clean",),
+        cli=CliOption(("-q", "--quiet"), is_flag=True),
+    )
+
+
 @click.command(cls=ColoredCommand)
-@click.option(
-    "-d",
-    "--directories",
-    is_flag=True,
-    default=False,
-    help="Remove whole directories.",
-)
-@click.option(
-    "-e",
-    "--exclude",
-    metavar="PATTERN",
-    multiple=True,
-    type=str,
-    help="A filename pattern to exclude files from the cleaning process.",
-)
-@click.option(
-    "--mode",
-    default=_CleanMode.DRY_RUN,
-    type=EnumChoice(_CleanMode),
-    help=_HELP_TEXT_MODE,
-)
-@click.option(
-    "-q",
-    "--quiet",
-    is_flag=True,
-    help="Do not print the names of the removed paths.",
-    default=False,
-)
 def clean(**raw_config: Any) -> NoReturn:  # noqa: C901, PLR0912
     """Clean the provided paths by removing files unknown to pytask."""
     pm = storage.get()

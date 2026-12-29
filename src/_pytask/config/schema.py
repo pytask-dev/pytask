@@ -23,6 +23,7 @@ if TYPE_CHECKING:
 
 
 __all__ = [
+    "CliOption",
     "ConfigSchema",
     "ConfigValue",
     "OptionSpec",
@@ -71,6 +72,47 @@ class ConfigValue:
         return {"value": value, "origin": str(self.origin)}
 
 
+@dataclass(frozen=True)
+class CliOption:
+    """Metadata for a Click option generated from a schema option."""
+
+    param_decls: tuple[str, ...] | str
+    commands: tuple[str, ...] | None = None
+    help: str | None = None
+    metavar: str | None = None
+    type: Any = None
+    default: Any = UNSET
+    multiple: bool = False
+    count: bool = False
+    is_flag: bool | None = None
+    hidden: bool = False
+    show_default: bool | None = None
+    eager: bool = False
+    expose_value: bool = True
+    callback: Callable[..., Any] | None = None
+    nargs: int | None = None
+    click_kwargs: Mapping[str, Any] | None = None
+
+    @property
+    def decls(self) -> tuple[str, ...]:
+        """Return the Click parameter declarations as a tuple."""
+        if isinstance(self.param_decls, str):
+            return (self.param_decls,)
+        return tuple(self.param_decls)
+
+    @property
+    def name(self) -> str:
+        """Derive the Click parameter name from the declarations."""
+        decls = self.decls
+        for decl in reversed(decls):
+            primary = decl.split("/", 1)[0]
+            if not primary.startswith("-"):
+                return primary.replace("-", "_")
+            if primary.startswith("--"):
+                return primary[2:].split("=", 1)[0].replace("-", "_")
+        return decls[0].split("/", 1)[0].lstrip("-").split("=", 1)[0].replace("-", "_")
+
+
 @dataclass
 class OptionSpec:
     """Description of a single configuration option."""
@@ -80,8 +122,11 @@ class OptionSpec:
     converter: Callable[[Any, str], Any] | None = None
     help: str = ""
     type_name: str = "value"
+    value_type: Any = None
     commands: tuple[str, ...] | None = None
     cli_option: str | None = None
+    cli_names: tuple[str, ...] = ()
+    cli: tuple[CliOption, ...] = ()
     aliases: tuple[str, ...] = ()
     merge: str = "replace"
     secret: bool = False
@@ -116,6 +161,7 @@ class ConfigSchema:
         self._specs: dict[str, OptionSpec] = {}
         self._aliases: dict[str, tuple[str, str | None]] = {}
         self._cli_owned: dict[str, str] = {}
+        self._cli_keys: dict[str, str] = {}
 
     def add_option(  # noqa: PLR0913
         self,
@@ -127,7 +173,10 @@ class ConfigSchema:
         help: str = "",  # noqa: A002
         commands: Iterable[str] | None = None,
         cli_option: str | None = None,
-        cli: Iterable[str] | None = None,  # noqa: ARG002
+        cli: CliOption
+        | Mapping[str, Any]
+        | Iterable[CliOption | Mapping[str, Any]]
+        | None = None,
         aliases: Iterable[str] = (),
         merge: str = "replace",
         secret: bool = False,
@@ -158,14 +207,36 @@ class ConfigSchema:
                 )
                 raise ValueError(msg)
 
+        cli_options = _normalize_cli_options(cli)
+        cli_names = tuple(
+            dict.fromkeys(
+                [
+                    *(name for opt in cli_options for name in (opt.name,)),
+                    *(() if cli_option is None else (cli_option,)),
+                ]
+            )
+        )
+        for cli_name in cli_names:
+            if cli_name in self._cli_owned:
+                msg = (
+                    f"CLI option {cli_name!r} is already claimed by "
+                    f"{self._cli_owned[cli_name]!r}."
+                )
+                raise ValueError(msg)
+
         spec = OptionSpec(
             key=key,
             default=default,
             converter=converter,
             help=help or "",
             type_name=_describe_type(type),
+            value_type=type,
             commands=tuple(commands) if commands is not None else None,
-            cli_option=cli_option,
+            cli_option=cli_option
+            if cli_option is not None
+            else (cli_names[0] if cli_names else None),
+            cli_names=cli_names,
+            cli=cli_options,
             aliases=alias_tuple,
             merge=merge,
             secret=secret,
@@ -176,14 +247,9 @@ class ConfigSchema:
             alias_deprecation=alias_deprecation,
         )
         self._specs[key] = spec
-        if cli_option is not None:
-            if cli_option in self._cli_owned:
-                msg = (
-                    f"CLI option {cli_option!r} is already claimed by "
-                    f"{self._cli_owned[cli_option]!r}."
-                )
-                raise ValueError(msg)
-            self._cli_owned[cli_option] = key
+        for cli_name in cli_names:
+            self._cli_owned[cli_name] = key
+            self._cli_keys[cli_name] = key
         for alias in alias_tuple:
             self._aliases[alias] = (key, spec.deprecated)
         return spec
@@ -205,6 +271,7 @@ class ConfigSchema:
 
         if param.name in self._cli_owned:
             spec = self._specs[self._cli_owned[param.name]]
+            self._cli_keys.setdefault(param.name, spec.key)
             if spec.commands is None:
                 spec.commands = (command,)
             elif "*" not in spec.commands and command not in spec.commands:
@@ -214,6 +281,7 @@ class ConfigSchema:
         if param.name in self._aliases:
             canonical = self._aliases[param.name][0]
             spec = self._specs[canonical]
+            self._cli_keys[param.name] = canonical
             if spec.cli_option is None:
                 spec.cli_option = param.name
             if spec.commands is None:
@@ -232,6 +300,7 @@ class ConfigSchema:
             # Already declared by core; add scope and CLI binding.
             spec = self._specs[param.name]
             spec.cli_option = param.name
+            self._cli_keys[param.name] = spec.key
             if spec.commands is None:
                 spec.commands = (command,)
             elif "*" not in spec.commands and command not in spec.commands:
@@ -246,8 +315,10 @@ class ConfigSchema:
             converter=converter,
             help=getattr(param, "help", "") or "",
             type_name=_describe_click_type(param),
+            value_type=getattr(param, "type", None),
             commands=(command,),
             cli_option=param.name,
+            cli_names=(param.name,),
             source="click",
             path_base=isinstance(getattr(param, "type", None), click.Path),
         )
@@ -269,6 +340,10 @@ class ConfigSchema:
             canonical, message = self._aliases[key]
             return canonical, True, message
         return key, False, None
+
+    def resolve_cli_name(self, name: str) -> str:
+        """Map a Click parameter name to its canonical configuration key."""
+        return self._cli_keys.get(name, name)
 
     def specs(self) -> list[OptionSpec]:
         """Return all specs sorted by key."""
@@ -321,6 +396,25 @@ class ConfigSchema:
         return result
 
 
+def _normalize_cli_options(
+    cli: CliOption | Mapping[str, Any] | Iterable[CliOption | Mapping[str, Any]] | None,
+) -> tuple[CliOption, ...]:
+    if cli is None:
+        return ()
+    items: list[Any]
+    items = [cli] if isinstance(cli, (CliOption, Mapping)) else list(cli)
+    result: list[CliOption] = []
+    for item in items:
+        if isinstance(item, CliOption):
+            result.append(item)
+        elif isinstance(item, Mapping):
+            result.append(CliOption(**item))
+        else:
+            msg = f"Expected CliOption or mapping, got {type(item).__name__}."
+            raise TypeError(msg)
+    return tuple(result)
+
+
 def _jsonable(value: Any) -> Any:
     if isinstance(value, enum.Enum):
         return value.value
@@ -353,6 +447,8 @@ def _describe_click_type(param: click.Parameter) -> str:
 def _describe_type(type_: Any) -> str:
     if type_ is None:
         return "value"
+    if isinstance(type_, click.ParamType):
+        return getattr(type_, "name", type(type_).__name__)
     if isinstance(type_, (list, tuple)):
         return " | ".join(str(getattr(t, "__name__", str(t))) for t in type_)
     return str(getattr(type_, "__name__", str(type_)))
@@ -497,7 +593,26 @@ def _make_converter(  # noqa: C901, PLR0911, PLR0912
     if type_ is list:
         return convert_sequence
     if callable(type_) and hasattr(type_, "convert"):
-        return lambda value, _layer: type_.convert(value, None, None)
+
+        def convert_click_type(value: Any, _layer: str) -> Any:
+            try:
+                return type_.convert(value, None, None)
+            except click.BadParameter as e:
+                enum_type = getattr(type_, "enum_type", None)
+                if enum_type is not None:
+                    values = [member.value for member in enum_type]
+                    msg = (
+                        f"Value {value!r} is not a valid {enum_type!r}. "
+                        f"Valid values are {values}."
+                    )
+                    raise ValueError(msg) from None
+                msg = e.format_message()
+                raise ValueError(msg) from None
+            except Exception as e:  # noqa: BLE001
+                msg = str(e) or f"Invalid value {value!r}."
+                raise ValueError(msg) from None
+
+        return convert_click_type
     if callable(type_):
         return lambda value, _layer: type_(value)
     return None

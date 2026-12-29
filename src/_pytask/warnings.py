@@ -11,10 +11,10 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 from typing import Any
 
-import click
 from rich.padding import Padding
 from rich.panel import Panel
 
+from _pytask.config.schema import CliOption
 from _pytask.console import console
 from _pytask.console import create_panel_title
 from _pytask.pluginmanager import hookimpl
@@ -34,17 +34,15 @@ if TYPE_CHECKING:
 
 
 @hookimpl
-def pytask_extend_command_line_interface(cli: click.Group) -> None:
-    """Extend the cli."""
-    cli.commands["build"].params.extend(
-        [
-            click.Option(
-                ["--disable-warnings"],
-                is_flag=True,
-                default=False,
-                help="Disables the summary for warnings.",
-            )
-        ]
+def pytask_config_schema(schema: Any) -> None:
+    """Register warning configuration options."""
+    schema.add_option(
+        "disable_warnings",
+        default=False,
+        type=bool,
+        help="Disables the summary for warnings.",
+        commands=("build",),
+        cli=CliOption(("--disable-warnings",), is_flag=True),
     )
 
 

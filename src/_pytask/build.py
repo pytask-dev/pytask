@@ -16,6 +16,7 @@ from _pytask.config.runtime import prepare_programmatic_invocation
 from _pytask.config.runtime import reset_active_invocation
 from _pytask.config.runtime import set_active_invocation
 from _pytask.config.schema import UNSET
+from _pytask.config.schema import CliOption
 from _pytask.config.schema import is_unset
 from _pytask.console import console
 from _pytask.dag import create_dag
@@ -309,54 +310,104 @@ def build(  # noqa: PLR0913
     return session
 
 
+@hookimpl
+def pytask_config_schema(schema: Any) -> None:
+    """Register build configuration options."""
+    schema.add_option(
+        "debug_pytask",
+        default=False,
+        type=bool,
+        help="Trace all function calls in the plugin framework.",
+        commands=("build",),
+        cli=CliOption(("--debug-pytask",), is_flag=True),
+    )
+    schema.add_option(
+        "stop_after_first_failure",
+        default=False,
+        type=bool,
+        help="Stop after the first failure.",
+        commands=("build",),
+        cli=CliOption(("-x", "--stop-after-first-failure"), is_flag=True),
+    )
+    schema.add_option(
+        "max_failures",
+        default=float("inf"),
+        type=click.FloatRange(min=1),
+        help="Stop after some failures.",
+        commands=("build",),
+        cli=CliOption(("--max-failures",)),
+    )
+    schema.add_option(
+        "show_errors_immediately",
+        default=False,
+        type=bool,
+        help="Show errors with tracebacks as soon as the task fails.",
+        commands=("build",),
+        cli=CliOption(("--show-errors-immediately",), is_flag=True),
+    )
+    schema.add_option(
+        "show_traceback",
+        default=True,
+        type=bool,
+        help="Choose whether tracebacks should be displayed or not.",
+        commands=("build",),
+        cli=CliOption(("--show-traceback/--show-no-traceback",), is_flag=True),
+    )
+    schema.add_option(
+        "dry_run",
+        default=False,
+        type=bool,
+        help="Perform a dry-run.",
+        commands=("build", "lock"),
+        cli=(
+            CliOption(("--dry-run",), commands=("build",), is_flag=True),
+            CliOption(
+                ("--dry-run",),
+                commands=("lock accept",),
+                help=(
+                    "Show which recorded states would be updated without writing "
+                    "changes."
+                ),
+                is_flag=True,
+            ),
+            CliOption(
+                ("--dry-run",),
+                commands=("lock reset",),
+                help=(
+                    "Show which recorded states would be removed without writing "
+                    "changes."
+                ),
+                is_flag=True,
+            ),
+            CliOption(
+                ("--dry-run",),
+                commands=("lock clean",),
+                help=(
+                    "Show which stale entries would be removed without writing changes."
+                ),
+                is_flag=True,
+            ),
+        ),
+    )
+    schema.add_option(
+        "force",
+        default=False,
+        type=bool,
+        help="Execute a task even if it succeeded successfully before.",
+        commands=("build",),
+        cli=CliOption(("-f", "--force"), is_flag=True),
+    )
+    schema.add_option(
+        "explain",
+        default=False,
+        type=bool,
+        help="Explain why tasks need to be executed by showing what changed.",
+        commands=("build",),
+        cli=CliOption(("--explain",), is_flag=True),
+    )
+
+
 @click.command(cls=ColoredCommand, name="build")
-@click.option(
-    "--debug-pytask",
-    is_flag=True,
-    default=False,
-    help="Trace all function calls in the plugin framework.",
-)
-@click.option(
-    "-x",
-    "--stop-after-first-failure",
-    is_flag=True,
-    default=False,
-    help="Stop after the first failure.",
-)
-@click.option(
-    "--max-failures",
-    type=click.FloatRange(min=1),
-    default=float("inf"),
-    help="Stop after some failures.",
-)
-@click.option(
-    "--show-errors-immediately",
-    is_flag=True,
-    default=False,
-    help="Show errors with tracebacks as soon as the task fails.",
-)
-@click.option(
-    "--show-traceback/--show-no-traceback",
-    type=bool,
-    default=True,
-    help="Choose whether tracebacks should be displayed or not.",
-)
-@click.option(
-    "--dry-run", type=bool, is_flag=True, default=False, help="Perform a dry-run."
-)
-@click.option(
-    "-f",
-    "--force",
-    is_flag=True,
-    default=False,
-    help="Execute a task even if it succeeded successfully before.",
-)
-@click.option(
-    "--explain",
-    is_flag=True,
-    default=False,
-    help="Explain why tasks need to be executed by showing what changed.",
-)
 def build_command(**raw_config: Any) -> NoReturn:
     """Collect tasks, execute them and report the results."""
     raw_config["command"] = "build"

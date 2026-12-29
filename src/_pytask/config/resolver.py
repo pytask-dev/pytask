@@ -330,7 +330,12 @@ def _apply_entry(  # noqa: C901, PLR0912, PLR0915
     entry: RawEntry,
 ) -> None:
     original_key = entry.key
-    canonical, is_alias, deprecation = schema.resolve_alias(original_key)
+    lookup_key = (
+        schema.resolve_cli_name(original_key)
+        if entry.origin.layer == "cli"
+        else original_key
+    )
+    canonical, is_alias, deprecation = schema.resolve_alias(lookup_key)
     spec = schema.get(canonical)
     if spec is None:
         # Legacy/unknown key; keep raw and warn after legacy hooks if untouched.

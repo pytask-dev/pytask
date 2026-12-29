@@ -20,6 +20,7 @@ from rich.text import Text
 
 import _pytask
 from _pytask.capture_utils import ShowCapture
+from _pytask.config.schema import CliOption
 from _pytask.config.utils import is_experimental_execution
 from _pytask.console import console
 from _pytask.pluginmanager import hookimpl
@@ -65,83 +66,114 @@ class _TimeUnit(NamedTuple):
 
 
 @hookimpl
-def pytask_extend_command_line_interface(cli: click.Group) -> None:
-    cli.commands["build"].params.extend(
-        [
-            click.Option(
-                ["--log-cli/--no-log-cli"],
-                default=False,
-                help="Enable live log display during task execution.",
-            ),
-            click.Option(
-                ["--log-cli-level"],
-                default=None,
-                metavar="LEVEL",
-                help="CLI logging level.",
-            ),
-            click.Option(
-                ["--log-cli-format"],
-                default=None,
-                help="Log format used by the logging module for live logs.",
-            ),
-            click.Option(
-                ["--log-cli-date-format"],
-                default=None,
-                help="Log date format used by the logging module for live logs.",
-            ),
-            click.Option(
-                ["--show-locals"],
-                is_flag=True,
-                default=False,
-                help="Show local variables in tracebacks.",
-            ),
-            click.Option(
-                ["--log-level"],
-                default=None,
-                metavar="LEVEL",
-                help=(
-                    "Level of messages to catch/display. Not set by default, so it "
-                    "depends on the logger configuration."
-                ),
-            ),
-            click.Option(
-                ["--log-format"],
-                default=DEFAULT_LOG_FORMAT,
-                help="Log format used by the logging module.",
-            ),
-            click.Option(
-                ["--log-date-format"],
-                default=DEFAULT_LOG_DATE_FORMAT,
-                help="Log date format used by the logging module.",
-            ),
-            click.Option(
-                ["--log-file"],
-                default=None,
-                help="Path to a file where logging will be written.",
-            ),
-            click.Option(
-                ["--log-file-mode"],
-                default="w",
-                type=click.Choice(["w", "a"]),
-                help="Log file open mode.",
-            ),
-            click.Option(
-                ["--log-file-level"],
-                default=None,
-                metavar="LEVEL",
-                help="Log file logging level.",
-            ),
-            click.Option(
-                ["--log-file-format"],
-                default=None,
-                help="Log format used by the logging module for the log file.",
-            ),
-            click.Option(
-                ["--log-file-date-format"],
-                default=None,
-                help="Log date format used by the logging module for the log file.",
-            ),
-        ]
+def pytask_config_schema(schema: Any) -> None:
+    """Register logging configuration options."""
+    schema.add_option(
+        "log_cli",
+        default=False,
+        type=bool,
+        help="Enable live log display during task execution.",
+        commands=("build",),
+        cli=CliOption(("--log-cli/--no-log-cli",), is_flag=True),
+    )
+    schema.add_option(
+        "log_cli_level",
+        default=None,
+        type=str,
+        help="CLI logging level.",
+        commands=("build",),
+        cli=CliOption(("--log-cli-level",), metavar="LEVEL"),
+    )
+    schema.add_option(
+        "log_cli_format",
+        default=None,
+        type=str,
+        help="Log format used by the logging module for live logs.",
+        commands=("build",),
+        cli=CliOption(("--log-cli-format",)),
+    )
+    schema.add_option(
+        "log_cli_date_format",
+        default=None,
+        type=str,
+        help="Log date format used by the logging module for live logs.",
+        commands=("build",),
+        cli=CliOption(("--log-cli-date-format",)),
+    )
+    schema.add_option(
+        "show_locals",
+        default=False,
+        type=bool,
+        help="Show local variables in tracebacks.",
+        commands=("build",),
+        cli=CliOption(("--show-locals",), is_flag=True),
+    )
+    schema.add_option(
+        "log_level",
+        default=None,
+        type=str,
+        help=(
+            "Level of messages to catch/display. Not set by default, so it "
+            "depends on the logger configuration."
+        ),
+        commands=("build",),
+        cli=CliOption(("--log-level",), metavar="LEVEL"),
+    )
+    schema.add_option(
+        "log_format",
+        default=DEFAULT_LOG_FORMAT,
+        type=str,
+        help="Log format used by the logging module.",
+        commands=("build",),
+        cli=CliOption(("--log-format",)),
+    )
+    schema.add_option(
+        "log_date_format",
+        default=DEFAULT_LOG_DATE_FORMAT,
+        type=str,
+        help="Log date format used by the logging module.",
+        commands=("build",),
+        cli=CliOption(("--log-date-format",)),
+    )
+    schema.add_option(
+        "log_file",
+        default=None,
+        type=str,
+        help="Path to a file where logging will be written.",
+        commands=("build",),
+        cli=CliOption(("--log-file",)),
+    )
+    schema.add_option(
+        "log_file_mode",
+        default="w",
+        type=click.Choice(["w", "a"]),
+        help="Log file open mode.",
+        commands=("build",),
+        cli=CliOption(("--log-file-mode",)),
+    )
+    schema.add_option(
+        "log_file_level",
+        default=None,
+        type=str,
+        help="Log file logging level.",
+        commands=("build",),
+        cli=CliOption(("--log-file-level",), metavar="LEVEL"),
+    )
+    schema.add_option(
+        "log_file_format",
+        default=None,
+        type=str,
+        help="Log format used by the logging module for the log file.",
+        commands=("build",),
+        cli=CliOption(("--log-file-format",)),
+    )
+    schema.add_option(
+        "log_file_date_format",
+        default=None,
+        type=str,
+        help="Log date format used by the logging module for the log file.",
+        commands=("build",),
+        cli=CliOption(("--log-file-date-format",)),
     )
 
 

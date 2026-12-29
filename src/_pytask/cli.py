@@ -24,12 +24,14 @@ else:  # pragma: no cover
 
 def _extend_command_line_interface(cli: click.Group) -> click.Group:
     """Add parameters from plugins to the commandline interface."""
+    from _pytask.config.setup import build_schema  # noqa: PLC0415
     from _pytask.config.setup import set_cli  # noqa: PLC0415
 
     pm = storage.create()
     pm.hook.pytask_extend_command_line_interface.call_historic(kwargs={"cli": cli})
-    _sort_options_for_each_command_alphabetically(cli)
     set_cli(cli)
+    build_schema(pm, cli=cli)
+    _sort_options_for_each_command_alphabetically(cli)
     return cli
 
 

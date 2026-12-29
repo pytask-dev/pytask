@@ -12,6 +12,7 @@ import click
 
 from _pytask.click import ColoredCommand
 from _pytask.click import ColoredGroup
+from _pytask.config.schema import CliOption
 from _pytask.console import console
 from _pytask.dag import create_dag
 from _pytask.dag_utils import task_and_preceding_tasks
@@ -300,25 +301,17 @@ def _run_lock_command(
 # Command line interface.
 
 
-def _add_lock_command_options(
-    *, dry_run_help: str
-) -> Callable[[Callable[..., None]], Callable[..., None]]:
-    def decorator(func: Callable[..., None]) -> Callable[..., None]:
-        func = click.option(
-            "--dry-run",
-            is_flag=True,
-            default=False,
-            help=dry_run_help,
-        )(func)
-        return click.option(
-            "-y",
-            "--yes",
-            is_flag=True,
-            default=False,
-            help="Apply the changes without prompting for confirmation.",
-        )(func)
-
-    return decorator
+@hookimpl
+def pytask_config_schema(schema: Any) -> None:
+    """Register lock command configuration options."""
+    schema.add_option(
+        "yes",
+        default=False,
+        type=bool,
+        help="Apply the changes without prompting for confirmation.",
+        commands=("lock",),
+        cli=CliOption(("-y", "--yes"), is_flag=True),
+    )
 
 
 @hookimpl(tryfirst=True)
@@ -333,9 +326,6 @@ def lock() -> None:
 
 
 @lock.command(cls=ColoredCommand)
-@_add_lock_command_options(
-    dry_run_help="Show which recorded states would be updated without writing changes."
-)
 def accept(**raw_config: Any) -> None:
     """Accept the current state for selected tasks and their ancestors."""
     sys.exit(
@@ -348,9 +338,6 @@ def accept(**raw_config: Any) -> None:
 
 
 @lock.command(cls=ColoredCommand)
-@_add_lock_command_options(
-    dry_run_help="Show which recorded states would be removed without writing changes."
-)
 def reset(**raw_config: Any) -> None:
     """Remove recorded state for selected tasks."""
     sys.exit(
@@ -363,9 +350,6 @@ def reset(**raw_config: Any) -> None:
 
 
 @lock.command(cls=ColoredCommand)
-@_add_lock_command_options(
-    dry_run_help="Show which stale entries would be removed without writing changes."
-)
 def clean(**raw_config: Any) -> None:
     """Remove stale lockfile entries which no longer correspond to collected tasks."""
     sys.exit(

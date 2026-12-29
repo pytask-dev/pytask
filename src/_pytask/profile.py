@@ -17,6 +17,7 @@ from rich.table import Table
 
 from _pytask.click import ColoredCommand
 from _pytask.click import EnumChoice
+from _pytask.config.schema import CliOption
 from _pytask.console import console
 from _pytask.console import format_task_name
 from _pytask.dag import create_dag
@@ -122,13 +123,20 @@ class DurationNameSpace:
                 profile[task.name]["Elapsed (in s)"] = round(elapsed, 2)
 
 
+@hookimpl
+def pytask_config_schema(schema: Any) -> None:
+    """Register profile configuration options."""
+    schema.add_option(
+        "export",
+        default=_ExportFormats.NO,
+        type=EnumChoice(_ExportFormats),
+        help="Export the profile in the specified format.",
+        commands=("profile",),
+        cli=CliOption(("--export",), type=EnumChoice(_ExportFormats)),
+    )
+
+
 @click.command(cls=ColoredCommand)
-@click.option(
-    "--export",
-    type=EnumChoice(_ExportFormats),
-    default=_ExportFormats.NO,
-    help="Export the profile in the specified format.",
-)
 def profile(**raw_config: Any) -> NoReturn:
     """Show information about resource consumption."""
     pm = storage.get()

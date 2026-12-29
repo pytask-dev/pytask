@@ -69,21 +69,27 @@ New plugins should register typed configuration options through the
 `pytask_config_schema` hook:
 
 ```python
-from pytask import hookimpl
+import click
+from pytask import CliOption, hookimpl
 
 
 @hookimpl
 def pytask_config_schema(schema):
     schema.add_option(
         "plugins.example.timeout",
-        type=int,
+        type=click.IntRange(1, 300),
         default=30,
         help="Timeout in seconds.",
         plugin="example",
         aliases=("timeout",),
         commands=("build",),
+        cli=CliOption(("--timeout",), metavar="SECONDS"),
     )
 ```
+
+Register CLI flags through `cli=CliOption(...)` so pytask derives the Click option from
+the schema definition. Existing `pytask_extend_command_line_interface` options are still
+ingested for backward compatibility during the transition.
 
 Existing `pytask_extend_command_line_interface`, `pytask_parse_config` and
 `pytask_post_parse` hooks continue to work for backward compatibility. Plugins can adopt

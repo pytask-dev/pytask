@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import enum
 import weakref
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -9,13 +10,17 @@ from typing import Any
 
 import click
 
+from _pytask.config.schema import UNSET
+from _pytask.config.schema import CliOption
 from _pytask.config.schema import ConfigSchema
+from _pytask.config.schema import OptionSpec
 from _pytask.shared import parse_markers
 from _pytask.shared import parse_paths
 from _pytask.shared import to_list
 from _pytask.warnings_utils import parse_filterwarnings
 
 if TYPE_CHECKING:
+    from collections.abc import Iterable
     from collections.abc import Iterator
 
     from pluggy import PluginManager
@@ -63,7 +68,7 @@ def iter_click_commands(
             yield key, command
 
 
-def build_schema(pm: PluginManager) -> ConfigSchema:
+def build_schema(pm: PluginManager, cli: click.Group | None = None) -> ConfigSchema:
     """Build and cache the configuration schema for a plugin manager."""
     if pm in _SCHEMAS:
         return _SCHEMAS[pm]
@@ -79,13 +84,188 @@ def build_schema(pm: PluginManager) -> ConfigSchema:
 
         raise ConfigurationError(msg) from e
 
-    cli = get_cli()
-    for command_key, command in iter_click_commands(cli):
-        for param in command.params:
-            schema.add_click_option(param, command_key)
+    if cli is not None:
+        apply_schema_cli(schema, cli)
+    else:
+        scan_legacy_click_options(schema, get_cli())
 
     _SCHEMAS[pm] = schema
     return schema
+
+
+def scan_legacy_click_options(schema: ConfigSchema, cli: click.Group) -> None:
+    """Register Click parameters that were not derived from the schema."""
+    for command_key, command in iter_click_commands(cli):
+        for param in command.params:
+            if getattr(param, "_pytask_schema_key", None) is not None:
+                continue
+            schema.add_click_option(param, command_key)
+
+
+def apply_schema_cli(schema: ConfigSchema, cli: click.Group) -> None:
+    """Generate Click parameters from schema CLI metadata and bind legacy ones."""
+    for spec in schema.specs():
+        for cli_option in spec.cli:
+            _apply_spec_cli_option(schema, cli, spec, cli_option)
+    scan_legacy_click_options(schema, cli)
+
+
+def _resolve_target_commands(  # noqa: C901
+    cli: click.Group, command_keys: Iterable[str]
+) -> list[click.Command]:
+    leaves = list(iter_click_commands(cli))
+    targets: list[click.Command] = []
+    for key in command_keys:
+        if key == "*":
+            targets.extend(command for _, command in leaves)
+            continue
+        if " " in key:
+            command: click.Command = cli
+            found = True
+            for part in key.split():
+                if not isinstance(command, click.Group) or part not in command.commands:
+                    found = False
+                    break
+                command = command.commands[part]
+            if not found or isinstance(command, click.Group):
+                msg = f"CLI option targets unknown command {key!r}."
+                raise ValueError(msg)
+            targets.append(command)
+            continue
+        matched = [command for ckey, command in leaves if ckey == key]
+        if not matched:
+            command = cli.commands.get(key)
+            if command is None or isinstance(command, click.Group):
+                msg = f"CLI option targets unknown command {key!r}."
+                raise ValueError(msg)
+            matched = [command]
+        targets.extend(matched)
+    seen: set[int] = set()
+    unique: list[click.Command] = []
+    for target in targets:
+        if id(target) not in seen:
+            seen.add(id(target))
+            unique.append(target)
+    return unique
+
+
+def _to_click_type(value: Any) -> Any:  # noqa: C901, PLR0911, PLR0912
+    if value is None:
+        return None
+    if isinstance(value, click.ParamType):
+        return value
+    if isinstance(value, bool):
+        return click.BOOL
+    if value is bool:
+        return click.BOOL
+    if value is int:
+        return click.INT
+    if value is float:
+        return click.FLOAT
+    if value is str:
+        return click.STRING
+    if value is Path or isinstance(value, Path):
+        return click.Path(path_type=Path)
+    if isinstance(value, type) and issubclass(value, enum.Enum):
+        from _pytask.click import EnumChoice  # noqa: PLC0415
+
+        return EnumChoice(value)
+    if isinstance(value, tuple) and not all(isinstance(item, type) for item in value):
+        return click.Choice([str(item) for item in value])
+    if isinstance(value, tuple):
+        if str in value:
+            return click.STRING
+        for item in value:
+            converted = _to_click_type(item)
+            if converted is not None:
+                return converted
+        return click.STRING
+    if callable(value) and hasattr(value, "convert"):
+        return value
+    return click.STRING
+
+
+def _build_click_option(  # noqa: C901, PLR0912
+    spec: OptionSpec, cli_option: CliOption
+) -> click.Option:
+    kwargs: dict[str, Any] = {}
+    help_text = cli_option.help if cli_option.help is not None else spec.help
+    kwargs["help"] = help_text or ""
+    if cli_option.metavar is not None:
+        kwargs["metavar"] = cli_option.metavar
+    kwargs["default"] = (
+        spec.default if cli_option.default is UNSET else cli_option.default
+    )
+    if cli_option.multiple:
+        kwargs["multiple"] = True
+    if cli_option.count:
+        kwargs["count"] = True
+    is_flag = cli_option.is_flag
+    if is_flag is None:
+        is_flag = spec.value_type is bool or cli_option.type is bool
+    if is_flag:
+        kwargs["is_flag"] = True
+    raw_type = cli_option.type if cli_option.type is not None else spec.value_type
+    click_type = _to_click_type(raw_type)
+    if click_type is not None:
+        kwargs["type"] = click_type
+    if cli_option.hidden:
+        kwargs["hidden"] = True
+    if cli_option.show_default is not None:
+        kwargs["show_default"] = cli_option.show_default
+    if cli_option.eager:
+        kwargs["eager"] = True
+    if not cli_option.expose_value:
+        kwargs["expose_value"] = False
+    if cli_option.callback is not None:
+        kwargs["callback"] = cli_option.callback
+    if cli_option.nargs is not None:
+        kwargs["nargs"] = cli_option.nargs
+    if cli_option.click_kwargs:
+        kwargs.update(cli_option.click_kwargs)
+    return click.Option(cli_option.decls, **kwargs)
+
+
+def _apply_spec_cli_option(
+    schema: ConfigSchema,
+    cli: click.Group,
+    spec: OptionSpec,
+    cli_option: CliOption,
+) -> None:
+    del schema
+    command_keys = cli_option.commands
+    if command_keys is None:
+        command_keys = spec.commands
+    if command_keys is None or "*" in command_keys:
+        command_keys = ("*",)
+    targets = _resolve_target_commands(cli, command_keys)
+    for command in targets:
+        option = _build_click_option(spec, cli_option)
+        signature = (
+            spec.key,
+            option.name,
+            tuple(option.opts),
+            tuple(option.secondary_opts),
+        )
+        for existing in command.params:
+            existing_signature = getattr(existing, "_pytask_cli_signature", None)
+            if existing_signature == signature:
+                break
+            if (
+                existing.name == option.name
+                or set(option.opts) & set(getattr(existing, "opts", ()))
+                or set(option.secondary_opts)
+                & set(getattr(existing, "secondary_opts", ()))
+            ):
+                msg = (
+                    f"CLI option {option.opts[0]!r} for {spec.key!r} conflicts with "
+                    f"an existing option on command {command.name!r}."
+                )
+                raise ValueError(msg)
+        else:
+            option._pytask_schema_key = spec.key  # ty: ignore[missing-attribute]
+            option._pytask_cli_signature = signature  # ty: ignore[missing-attribute]
+            command.params.append(option)
 
 
 def invalidate_schema(pm: PluginManager | None = None) -> None:
@@ -225,22 +405,6 @@ def _register_core_specs(schema: ConfigSchema) -> None:
         commands=("*",),
     )
 
-    def _parse_pdbcls_value(value: Any, _layer: str) -> Any:
-        if value is None or isinstance(value, tuple):
-            return value
-        return str(value)
-
-    # Fix alias for the historical pdb_cls/programmatic mismatch.
-    schema.add_option(
-        "pdbcls",
-        default=None,
-        converter=_parse_pdbcls_value,
-        type=str,
-        help="Custom debugger class.",
-        commands=("build",),
-        aliases=("pdb_cls",),
-        alias_deprecation=False,
-    )
     schema.add_option(
         "paths",
         default=(),

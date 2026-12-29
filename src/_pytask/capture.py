@@ -46,11 +46,10 @@ from typing import TextIO
 from typing import cast
 from typing import final
 
-import click
-
 from _pytask.capture_utils import CaptureMethod
 from _pytask.capture_utils import ShowCapture
 from _pytask.click import EnumChoice
+from _pytask.config.schema import CliOption
 from _pytask.pluginmanager import hookimpl
 from _pytask.shared import convert_to_enum
 
@@ -65,29 +64,32 @@ if TYPE_CHECKING:
 
 
 @hookimpl
-def pytask_extend_command_line_interface(cli: click.Group) -> None:
-    """Add CLI options for capturing output."""
-    additional_parameters = [
-        click.Option(
-            ["--capture"],
-            type=EnumChoice(CaptureMethod),
-            default=CaptureMethod.FD,
-            help="Per task capturing method.",
-        ),
-        click.Option(
-            ["-s"],
-            is_flag=True,
-            default=False,
-            help="Shortcut for --capture=no.",
-        ),
-        click.Option(
-            ["--show-capture"],
-            type=EnumChoice(ShowCapture),
-            default=ShowCapture.ALL,
-            help="Choose which captured output should be shown for failed tasks.",
-        ),
-    ]
-    cli.commands["build"].params.extend(additional_parameters)
+def pytask_config_schema(schema: Any) -> None:
+    """Register capture configuration options."""
+    schema.add_option(
+        "capture",
+        default=CaptureMethod.FD,
+        type=EnumChoice(CaptureMethod),
+        help="Per task capturing method.",
+        commands=("build",),
+        cli=CliOption(("--capture",), type=EnumChoice(CaptureMethod)),
+    )
+    schema.add_option(
+        "s",
+        default=False,
+        type=bool,
+        help="Shortcut for --capture=no.",
+        commands=("build",),
+        cli=CliOption(("-s",), is_flag=True),
+    )
+    schema.add_option(
+        "show_capture",
+        default=ShowCapture.ALL,
+        type=EnumChoice(ShowCapture),
+        help="Choose which captured output should be shown for failed tasks.",
+        commands=("build",),
+        cli=CliOption(("--show-capture",), type=EnumChoice(ShowCapture)),
+    )
 
 
 @hookimpl

@@ -18,6 +18,7 @@ from rich.style import Style
 from rich.table import Table
 from rich.text import Text
 
+from _pytask.config.schema import CliOption
 from _pytask.console import console
 from _pytask.console import format_task_name
 from _pytask.logging_utils import TaskExecutionStatus
@@ -39,24 +40,27 @@ _LIVE_DISPLAY_OWNER: LiveManager | None = None
 
 
 @hookimpl
-def pytask_extend_command_line_interface(cli: click.Group) -> None:
-    """Extend command line interface."""
-    additional_parameters = [
-        click.Option(
-            ["--n-entries-in-table"],
-            default=15,
-            type=click.IntRange(min=0),
-            help="How many entries to display in the table during the execution. "
-            "Tasks which are running are always displayed.",
+def pytask_config_schema(schema: Any) -> None:
+    """Register live table configuration options."""
+    schema.add_option(
+        "n_entries_in_table",
+        default=15,
+        type=click.IntRange(min=0),
+        help=(
+            "How many entries to display in the table during the execution. "
+            "Tasks which are running are always displayed."
         ),
-        click.Option(
-            ["--sort-table/--do-not-sort-table"],
-            default=True,
-            type=bool,
-            help="Sort the table of tasks at the end of the execution.",
-        ),
-    ]
-    cli.commands["build"].params.extend(additional_parameters)
+        commands=("build",),
+        cli=CliOption(("--n-entries-in-table",)),
+    )
+    schema.add_option(
+        "sort_table",
+        default=True,
+        type=bool,
+        help="Sort the table of tasks at the end of the execution.",
+        commands=("build",),
+        cli=CliOption(("--sort-table/--do-not-sort-table",), is_flag=True),
+    )
 
 
 @hookimpl

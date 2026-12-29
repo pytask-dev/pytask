@@ -11,7 +11,7 @@ import click
 from rich.table import Table
 
 from _pytask.click import ColoredCommand
-from _pytask.click import get_command
+from _pytask.config.schema import CliOption
 from _pytask.console import console
 from _pytask.dag_utils import task_and_preceding_tasks
 from _pytask.exceptions import ConfigurationError
@@ -78,34 +78,46 @@ def markers(**raw_config: Any) -> NoReturn:
 
 @hookimpl
 def pytask_extend_command_line_interface(cli: click.Group) -> None:
-    """Add marker related options."""
+    """Add the markers command."""
     cli.add_command(markers)
 
-    additional_build_parameters = [
-        click.Option(
-            ["--strict-markers"],
-            is_flag=True,
-            help="Raise errors for unknown markers.",
-            default=False,
-        ),
-        click.Option(
-            ["-m", "marker_expression"],
+
+@hookimpl
+def pytask_config_schema(schema: Any) -> None:
+    """Register marker and expression configuration options."""
+    cli_commands = ("build", "clean", "collect", "lock accept", "lock reset")
+    schema.add_option(
+        "strict_markers",
+        default=False,
+        type=bool,
+        help="Raise errors for unknown markers.",
+        commands=("build", "clean", "collect", "lock"),
+        cli=CliOption(("--strict-markers",), commands=cli_commands, is_flag=True),
+    )
+    schema.add_option(
+        "marker_expression",
+        default=None,
+        type=str,
+        help="Select tasks via marker expressions.",
+        commands=("build", "clean", "collect", "lock"),
+        cli=CliOption(
+            ("-m", "marker_expression"),
+            commands=cli_commands,
             metavar="MARKER_EXPRESSION",
-            type=str,
-            help="Select tasks via marker expressions.",
-            default=None,
         ),
-        click.Option(
-            ["-k", "expression"],
+    )
+    schema.add_option(
+        "expression",
+        default=None,
+        type=str,
+        help="Select tasks via expressions on task ids.",
+        commands=("build", "clean", "collect", "lock"),
+        cli=CliOption(
+            ("-k", "expression"),
+            commands=cli_commands,
             metavar="EXPRESSION",
-            type=str,
-            help="Select tasks via expressions on task ids.",
-            default=None,
         ),
-    ]
-    for command in ("build", "clean", "collect", "lock accept", "lock reset"):
-        target = get_command(cli, command)
-        target.params.extend(additional_build_parameters)
+    )
 
 
 @hookimpl

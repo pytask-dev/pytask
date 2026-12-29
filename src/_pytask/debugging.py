@@ -19,6 +19,7 @@ from typing import ClassVar
 import click
 
 from _pytask.capture import CaptureManager
+from _pytask.config.schema import CliOption
 from _pytask.console import console
 from _pytask.live import LiveManager
 from _pytask.node_protocols import PTask
@@ -37,35 +38,49 @@ if TYPE_CHECKING:
     from _pytask.task_result import TaskResult
 
 
+def _parse_pdbcls_config_value(value: Any, _layer: str) -> Any:
+    if value is None or isinstance(value, tuple):
+        return value
+    return str(value)
+
+
 @hookimpl
-def pytask_extend_command_line_interface(cli: click.Group) -> None:
-    """Extend command line interface."""
-    additional_parameters = [
-        click.Option(
-            ["--pdb"],
-            help="Start the interactive debugger on errors.",
-            is_flag=True,
-            default=False,
+def pytask_config_schema(schema: Any) -> None:
+    """Register debugger configuration options."""
+    schema.add_option(
+        "pdb",
+        default=False,
+        type=bool,
+        help="Start the interactive debugger on errors.",
+        commands=("build",),
+        cli=CliOption(("--pdb",), is_flag=True),
+    )
+    schema.add_option(
+        "trace",
+        default=False,
+        type=bool,
+        help="Enter debugger in the beginning of each task.",
+        commands=("build",),
+        cli=CliOption(("--trace",), is_flag=True),
+    )
+    schema.add_option(
+        "pdbcls",
+        default=None,
+        type=str,
+        converter=_parse_pdbcls_config_value,
+        help=(
+            "Start a custom debugger on errors. For example: "
+            "--pdbcls=IPython.terminal.debugger:TerminalPdb"
         ),
-        click.Option(
-            ["--trace"],
-            help="Enter debugger in the beginning of each task.",
-            is_flag=True,
-            default=False,
-        ),
-        click.Option(
-            ["--pdbcls"],
-            help=(
-                "Start a custom debugger on errors. For example: "
-                "--pdbcls=IPython.terminal.debugger:TerminalPdb"
-            ),
-            type=str,
-            default=None,
+        commands=("build",),
+        aliases=("pdb_cls",),
+        alias_deprecation=False,
+        cli=CliOption(
+            ("--pdbcls",),
             metavar="module_name:class_name",
             callback=_pdbcls_callback,
         ),
-    ]
-    cli.commands["build"].params.extend(additional_parameters)
+    )
 
 
 def _parse_pdbcls(value: str | None) -> tuple[str, str] | None:

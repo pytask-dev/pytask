@@ -12,6 +12,7 @@ import click
 from click import Context
 
 from _pytask.click import get_command
+from _pytask.config.schema import CliOption
 from _pytask.config.utils import set_defaults_from_config
 from _pytask.path import import_path
 from _pytask.pluginmanager import hookimpl
@@ -77,19 +78,6 @@ _OVERRIDE_OPTION = click.Option(
     ),
 )
 
-_IGNORE_OPTION = click.Option(
-    ["--ignore"],
-    type=str,
-    multiple=True,
-    help=(
-        "A pattern to ignore files or directories. Refer to 'pathlib.Path.match' "
-        "for more info."
-    ),
-    default=[],
-)
-"""click.Option: An option for the --ignore flag."""
-
-
 _PATH_ARGUMENT = click.Argument(
     ["paths"],
     nargs=-1,
@@ -97,26 +85,6 @@ _PATH_ARGUMENT = click.Argument(
     is_eager=True,
 )
 """click.Argument: An argument for paths."""
-
-
-_VERBOSE_OPTION = click.Option(
-    ["-v", "--verbose"],
-    type=click.IntRange(0, 2),
-    default=1,
-    help="Set pytask verbosity: 0 = quiet, 1 = default, 2 = verbose.",
-)
-"""click.Option: An option to control pytask's verbosity."""
-
-
-_EDITOR_URL_SCHEME_OPTION = click.Option(
-    ["--editor-url-scheme"],
-    default="file",
-    help=(
-        "Use file, vscode, pycharm or a custom url scheme to add URLs to task "
-        "ids to quickly jump to the task definition. Use no_link to disable URLs."
-    ),
-)
-"""click.Option: An option to embed URLs in task ids."""
 
 
 def _load_hook_module_names(  # noqa: C901
@@ -171,6 +139,7 @@ def _load_hook_module_names(  # noqa: C901
 
         pm.register(HookModule)
         loaded.update(new_modules)
+        from _pytask.config.setup import build_schema  # noqa: PLC0415
         from _pytask.config.setup import get_cli  # noqa: PLC0415
         from _pytask.config.setup import invalidate_schema  # noqa: PLC0415
 
@@ -184,6 +153,7 @@ def _load_hook_module_names(  # noqa: C901
                 extend(cli=cli)
                 extended.add(module_key)
         invalidate_schema(pm)
+        build_schema(pm, cli=cli)
     return parsed_modules
 
 
@@ -272,6 +242,52 @@ _HOOK_MODULE_OPTION = click.Option(
 )
 
 
+def _parse_ignore(value: Any, _layer: str) -> list[str]:
+    if isinstance(value, str):
+        value = [value]
+    if not isinstance(value, (list, tuple)):
+        msg = f"Expected a list of strings, got {value!r}."
+        raise TypeError(msg)
+    return [str(item) for item in value]
+
+
+@hookimpl
+def pytask_config_schema(schema: Any) -> None:
+    """Register common CLI and configuration options."""
+    common_commands = ("build", "clean", "collect", "lock", "profile")
+    schema.add_option(
+        "ignore",
+        default=[],
+        type=list,
+        converter=_parse_ignore,
+        help=(
+            "A pattern to ignore files or directories. Refer to 'pathlib.Path.match' "
+            "for more info."
+        ),
+        commands=common_commands,
+        cli=CliOption(("--ignore",), multiple=True),
+    )
+    schema.add_option(
+        "editor_url_scheme",
+        default="file",
+        type=str,
+        help=(
+            "Use file, vscode, pycharm or a custom url scheme to add URLs to task "
+            "ids to quickly jump to the task definition. Use no_link to disable URLs."
+        ),
+        commands=common_commands,
+        cli=CliOption(("--editor-url-scheme",)),
+    )
+    schema.add_option(
+        "verbose",
+        default=1,
+        type=click.IntRange(0, 2),
+        help="Set pytask verbosity: 0 = quiet, 1 = default, 2 = verbose.",
+        commands=("build",),
+        cli=CliOption(("-v", "--verbose")),
+    )
+
+
 @hookimpl(trylast=True)
 def pytask_extend_command_line_interface(cli: click.Group) -> None:
     """Register general markers."""
@@ -297,16 +313,3 @@ def pytask_extend_command_line_interface(cli: click.Group) -> None:
                 _PATH_ARGUMENT,
             )
         )
-    for command in (
-        "build",
-        "clean",
-        "collect",
-        "lock accept",
-        "lock clean",
-        "lock reset",
-        "profile",
-    ):
-        target = get_command(cli, command)
-        target.params.extend([_IGNORE_OPTION, _EDITOR_URL_SCHEME_OPTION])
-    for command in ("build",):
-        cli.commands[command].params.append(_VERBOSE_OPTION)

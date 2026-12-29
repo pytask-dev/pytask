@@ -19,6 +19,7 @@ from _pytask.compat import import_optional_dependency
 from _pytask.config.runtime import prepare_programmatic_invocation
 from _pytask.config.runtime import reset_active_invocation
 from _pytask.config.runtime import set_active_invocation
+from _pytask.config.schema import CliOption
 from _pytask.console import console
 from _pytask.dag import create_dag
 from _pytask.exceptions import CollectionError
@@ -69,22 +70,39 @@ _HELP_TEXT_RANK_DIRECTION: str = (
 )
 
 
+@hookimpl
+def pytask_config_schema(schema: Any) -> None:
+    """Register DAG configuration options."""
+    schema.add_option(
+        "layout",
+        default="dot",
+        type=str,
+        help=_HELP_TEXT_LAYOUT,
+        commands=("dag",),
+        cli=CliOption(("-l", "--layout")),
+    )
+    schema.add_option(
+        "output_path",
+        default="dag.pdf",
+        type=click.Path(
+            file_okay=True, dir_okay=False, path_type=Path, resolve_path=True
+        ),
+        help=_HELP_TEXT_OUTPUT,
+        commands=("dag",),
+        path_base=True,
+        cli=CliOption(("-o", "--output-path")),
+    )
+    schema.add_option(
+        "rank_direction",
+        default=_RankDirection.TB,
+        type=EnumChoice(_RankDirection),
+        help=_HELP_TEXT_RANK_DIRECTION,
+        commands=("dag",),
+        cli=CliOption(("-r", "--rank-direction"), type=EnumChoice(_RankDirection)),
+    )
+
+
 @click.command(cls=ColoredCommand)
-@click.option("-l", "--layout", type=str, default="dot", help=_HELP_TEXT_LAYOUT)
-@click.option(
-    "-o",
-    "--output-path",
-    type=click.Path(file_okay=True, dir_okay=False, path_type=Path, resolve_path=True),
-    default="dag.pdf",
-    help=_HELP_TEXT_OUTPUT,
-)
-@click.option(
-    "-r",
-    "--rank-direction",
-    type=EnumChoice(_RankDirection),
-    help=_HELP_TEXT_RANK_DIRECTION,
-    default=_RankDirection.TB,
-)
 def dag(**raw_config: Any) -> int:
     """Create a visualization of the directed acyclic graph."""
     try:

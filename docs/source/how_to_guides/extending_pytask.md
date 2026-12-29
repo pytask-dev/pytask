@@ -80,21 +80,51 @@ participate in validation, `-O/--override`, `pytask config show/describe` and
 `pytask config migrate`.
 
 ```py title="my_plugin.py"
-from pytask import hookimpl
+import click
+from pytask import CliOption, hookimpl
 
 
 @hookimpl
 def pytask_config_schema(schema):
     schema.add_option(
         "plugins.my_plugin.timeout",
-        type=int,
+        type=click.IntRange(1, 300),
         default=30,
         help="Timeout in seconds.",
         plugin="my_plugin",
         aliases=("timeout",),  # deprecated flat key for backward compatibility
         commands=("build",),
+        cli=CliOption(("--timeout",), metavar="SECONDS"),
     )
 ```
+
+`cli=` is optional. Without it, the option is config-only. With `cli=`, pytask generates
+the Click option for the listed commands from the same declaration, so validation, help
+text, defaults, and types cannot drift between the CLI and configuration file. Supported
+metadata includes `param_decls`, `commands`, `help`, `metavar`, `type`, `multiple`,
+`count`, `is_flag`, `hidden`, `show_default`, `eager`, `expose_value`, `callback`,
+`nargs`, and an escape hatch `click_kwargs`. `cli` may also be a list of `CliOption`
+objects when a flag has different help text or command scopes per command.
+
+For example, a repeatable flag uses the normal Click metadata while configuration files
+still store the resulting integer or list:
+
+```python
+schema.add_option(
+    "verbose",
+    type=click.IntRange(0, 2),
+    default=0,
+    commands=("build",),
+    cli=CliOption(("-v", "--verbose"), count=True),
+)
+```
+
+For backward compatibility, Click options added through
+`pytask_extend_command_line_interface` are still turned into configuration options
+automatically. New plugins should use `pytask_config_schema` with `cli=` metadata so
+there is one source of truth. The explicit Click hook remains necessary for CLI-only
+plumbing such as control flags (`--config`, `--no-config`, `--strict-config`, `-O`,
+`--help`) and positional arguments.
 
 Plugins can read their options through the schema-aware config accessors. Aliases are
 resolved automatically and values expose provenance:

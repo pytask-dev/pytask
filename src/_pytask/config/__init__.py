@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 from typing import Any
 
+from _pytask.config.resolver import _expand_nested_values
 from _pytask.config.runtime import ConfigInvocation
 from _pytask.config.runtime import LegacyConfigDict
 from _pytask.config.runtime import get_active_invocation
@@ -84,13 +85,16 @@ def _overlay_raw_config(
     invocation: ConfigInvocation,
 ) -> None:
     """Preserve modifications made to raw_config by legacy plugin wrappers."""
+    file_keys = set(invocation.file_values or {})
+    if invocation.file_values:
+        file_keys.update(_expand_nested_values(schema, invocation.file_values))
     for key, value in raw_config.items():
         if key in {"config", "command"} or is_unset(value):
             continue
         if (
             key in invocation.cli_values
             or key in invocation.api_values
-            or key in (invocation.file_values or {})
+            or key in file_keys
         ):
             continue
         spec = schema.get(key)

@@ -435,3 +435,135 @@ def test_config_show_explicit_config_defaults_paths_to_config_root(tmp_path, run
     assert result.exit_code == ExitCode.OK, result.output
     values = json.loads(result.output)["values"]
     assert values[0]["value"] == [str(sub.resolve())]
+
+
+def test_hook_module_schema_cli_metadata_generates_option(tmp_path, runner):
+    plugin = tmp_path / "plugin.py"
+    plugin.write_text(
+        textwrap.dedent(
+            """
+            from pathlib import Path
+
+            import click
+            from pytask import CliOption, hookimpl
+
+
+            @hookimpl
+            def pytask_config_schema(schema):
+                schema.add_option(
+                    "plugins.demo.level",
+                    default=1,
+                    type=click.IntRange(1, 5),
+                    help="Demo level.",
+                    plugin="demo",
+                    aliases=("level",),
+                    commands=("build",),
+                    cli=CliOption(("--demo-level",), type=click.IntRange(1, 5)),
+                )
+
+
+            @hookimpl
+            def pytask_parse_config(config):
+                Path(VALUE_FILE).write_text(str(config.get_value("level")))
+            """
+        ).replace("VALUE_FILE", repr((tmp_path / "value.txt").as_posix()))
+    )
+    (tmp_path / "task_x.py").write_text("def task_x(): pass\n")
+    _write_pyproject(
+        tmp_path,
+        """
+        [tool.pytask.plugins.demo]
+        level = 2
+        """,
+    )
+    result = runner.invoke(
+        cli,
+        [
+            str(tmp_path),
+            "--hook-module",
+            plugin.as_posix(),
+            "--demo-level",
+            "4",
+        ],
+    )
+    assert result.exit_code == ExitCode.OK, result.output
+    assert (tmp_path / "value.txt").read_text() == "4"
+
+    result = runner.invoke(
+        cli,
+        [
+            str(tmp_path),
+            "--hook-module",
+            plugin.as_posix(),
+            "--demo-level",
+            "9",
+        ],
+    )
+    assert result.exit_code != ExitCode.OK
+    assert "9 is not in the range 1<=x<=5" in result.output
+
+
+def test_schema_cli_metadata_supports_flags_multiple_and_count(tmp_path, runner):
+    plugin = tmp_path / "plugin.py"
+    plugin.write_text(
+        textwrap.dedent(
+            """
+            from pathlib import Path
+
+            import click
+            from pytask import CliOption, hookimpl
+
+
+            @hookimpl
+            def pytask_config_schema(schema):
+                schema.add_option(
+                    "plugins.demo.flag",
+                    default=False,
+                    type=bool,
+                    commands=("collect",),
+                    cli=CliOption(("--flag",), is_flag=True),
+                )
+                schema.add_option(
+                    "plugins.demo.tags",
+                    default=[],
+                    type=list,
+                    commands=("collect",),
+                    cli=CliOption(("--tag",), type=str, multiple=True),
+                )
+                schema.add_option(
+                    "plugins.demo.verbosity",
+                    default=0,
+                    type=click.IntRange(0, 2),
+                    commands=("collect",),
+                    cli=CliOption(("-q", "--verbosity"), count=True),
+                )
+
+
+            @hookimpl
+            def pytask_parse_config(config):
+                view = config.for_plugin("demo")
+                Path(VALUE_FILE).write_text(
+                    f"{view.get_value('flag')}|{view.get_value('tags')}|"
+                    f"{view.get_value('verbosity')}"
+                )
+            """
+        ).replace("VALUE_FILE", repr((tmp_path / "values.txt").as_posix()))
+    )
+    (tmp_path / "task_x.py").write_text("def task_x(): pass\n")
+    result = runner.invoke(
+        cli,
+        [
+            "collect",
+            str(tmp_path),
+            "--hook-module",
+            plugin.as_posix(),
+            "--flag",
+            "--tag",
+            "a",
+            "--tag",
+            "b",
+            "-qq",
+        ],
+    )
+    assert result.exit_code == ExitCode.OK, result.output
+    assert (tmp_path / "values.txt").read_text() == "True|['a', 'b']|2"
