@@ -73,7 +73,7 @@ class ContractPlugin:
                 default=2,
                 help="Contract level.",
                 aliases=("contract_level",),
-                cli=CliOption(("--contract-level",), help="Contract level."),
+                cli=CliOption("--contract-level", help="Contract level."),
             )
         )
 

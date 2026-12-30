@@ -45,7 +45,7 @@ def pytask_config_schema(schema: ConfigSchema) -> None:
             default=False,
             help="Disables the summary for warnings.",
             commands=("build",),
-            cli=CliOption(("--disable-warnings",), is_flag=True),
+            cli=CliOption("--disable-warnings", is_flag=True),
         )
     )
 

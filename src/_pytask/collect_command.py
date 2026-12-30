@@ -73,7 +73,7 @@ def pytask_config_schema(schema: ConfigSchema) -> None:
             default=False,
             help="Show a task's dependencies and products.",
             commands=("collect",),
-            cli=CliOption(("--nodes",), is_flag=True),
+            cli=CliOption("--nodes", is_flag=True),
         )
     )
 

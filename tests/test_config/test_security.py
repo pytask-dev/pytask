@@ -631,7 +631,7 @@ def test_generated_cli_help_redacts_secret_defaults(runner):
                     "ordinary_option",
                     default="visible-default",
                     help="Ordinary option.",
-                    cli=CliOption(("--ordinary-option",), help="Ordinary option."),
+                    cli=CliOption("--ordinary-option", help="Ordinary option."),
                 ),
                 Option(
                     "api_token",
@@ -639,9 +639,9 @@ def test_generated_cli_help_redacts_secret_defaults(runner):
                     help="API token.",
                     secret=True,
                     cli=CliOption(
-                        ("--api-token",),
+                        "--api-token",
                         help="API token.",
-                        click_kwargs={"show_default": True},
+                        show_default=True,
                     ),
                 ),
             )

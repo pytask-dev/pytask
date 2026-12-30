@@ -83,7 +83,7 @@ def test_default_cli_option_is_generated_on_all_commands():
                 "plugins.demo.level",
                 default=1,
                 help="Demo level.",
-                cli=CliOption(("--demo-level",), metavar="N"),
+                cli=CliOption("--demo-level", metavar="N"),
             )
         )
 
@@ -114,14 +114,14 @@ def test_explicit_schema_and_cli_command_scopes():
                 "plugins.demo.scoped",
                 default=0,
                 commands=("clean",),
-                cli=CliOption(("--scoped",)),
+                cli=CliOption("--scoped"),
             ),
             Option(
                 "plugins.demo.remapped",
                 default=0,
                 commands=("build",),
                 cli=CliOption(
-                    ("--remapped",),
+                    "--remapped",
                     commands=("clean", "lock accept"),
                 ),
             ),
@@ -174,7 +174,7 @@ def test_is_eager_metadata_and_click_processing_order():
                 default=False,
                 commands=("build",),
                 cli=CliOption(
-                    ("--early",),
+                    "--early",
                     is_flag=True,
                     is_eager=True,
                     callback=eager_callback,
@@ -193,26 +193,71 @@ def test_is_eager_metadata_and_click_processing_order():
     assert events == ["eager", "normal", "command"]
 
 
-def test_generated_option_defaults_prefer_cli_metadata_over_schema_default():
+def test_generated_option_uses_configuration_default_and_rejects_cli_default():
     def configure(schema):
         schema.register(
             Option(
                 "plugins.demo.schema_default",
                 default=1,
-                cli=CliOption(("--a",)),
-            ),
-            Option(
-                "plugins.demo.cli_default",
-                default=2,
-                cli=CliOption(("--b",), default=5),
-            ),
+                cli=CliOption("--a"),
+            )
         )
 
     cli = _make_cli()
     build_schema(_make_pm(SchemaPlugin(configure)), cli=cli)
     command = _command(cli, "build")
     assert _find_option(command, "--a").default == 1
-    assert _find_option(command, "--b").default == 5
+
+    with pytest.raises(TypeError, match="default"):
+        CliOption("--b", default=5)
+
+
+def test_cli_option_forwards_click_kwargs_and_overrides_configuration_metadata():
+    def configure(schema):
+        schema.register(
+            Option(
+                "plugins.demo.level",
+                default="1",
+                type=str,
+                help="Configuration help.",
+                cli=CliOption(
+                    "--level",
+                    help="CLI help.",
+                    type=click.INT,
+                    show_default=True,
+                    envvar="DEMO_LEVEL",
+                ),
+            ),
+            Option(
+                "plugins.demo.token",
+                default="configured-token",
+                type=str,
+                help="API token.",
+                secret=True,
+                cli=CliOption(
+                    "--token",
+                    show_default=True,
+                    hide_input=True,
+                    prompt=True,
+                ),
+            ),
+        )
+
+    cli = _make_cli()
+    build_schema(_make_pm(SchemaPlugin(configure)), cli=cli)
+    command = _command(cli, "build")
+
+    level = _find_option(command, "--level")
+    assert isinstance(level.type, click.types.IntParamType)
+    assert level.help == "CLI help."
+    assert level.show_default is True
+    assert level.envvar == "DEMO_LEVEL"
+
+    token = _find_option(command, "--token")
+    assert token.help == "API token."
+    assert token.show_default is False
+    assert token.hide_input is True
+    assert isinstance(token.prompt, str)
 
 
 @pytest.mark.parametrize(
@@ -233,7 +278,7 @@ def test_primary_secondary_flag_collisions_raise(existing_decl, new_decl):
                 "plugins.demo.switch",
                 default=False,
                 commands=("build",),
-                cli=CliOption((new_decl,), is_flag=True),
+                cli=CliOption(new_decl, is_flag=True),
             )
         )
 
@@ -248,13 +293,13 @@ def test_schema_cli_metadata_conflicts_raise_clearly():
                 "plugins.demo.first",
                 default=False,
                 commands=("build",),
-                cli=CliOption(("--switch/--no-switch",), is_flag=True),
+                cli=CliOption("--switch/--no-switch", is_flag=True),
             ),
             Option(
                 "plugins.demo.second",
                 default=False,
                 commands=("build",),
-                cli=CliOption(("--no-switch",), is_flag=True),
+                cli=CliOption("--no-switch", is_flag=True),
             ),
         )
 
@@ -272,7 +317,7 @@ def test_build_schema_freezes_after_legacy_binding_and_cli_generation():
             Option(
                 "plugins.demo.modern",
                 default=1,
-                cli=CliOption(("--modern",)),
+                cli=CliOption("--modern"),
             )
         )
 
@@ -302,7 +347,7 @@ def test_invalidate_schema_reuses_generated_options_and_adds_new_ones():
                 Option(
                     "plugins.demo.first",
                     default=1,
-                    cli=CliOption(("--first",), is_eager=True),
+                    cli=CliOption("--first", is_eager=True),
                 )
             )
             if state["second"]:
@@ -310,7 +355,7 @@ def test_invalidate_schema_reuses_generated_options_and_adds_new_ones():
                     Option(
                         "plugins.demo.second",
                         default=2,
-                        cli=CliOption(("--second",)),
+                        cli=CliOption("--second"),
                     )
                 )
 
@@ -345,7 +390,7 @@ def test_changed_generated_option_metadata_is_not_silently_reused():
                 Option(
                     "plugins.demo.switch",
                     default=False,
-                    cli=CliOption(("--switch",), is_flag=True, is_eager=state["eager"]),
+                    cli=CliOption("--switch", is_flag=True, is_eager=state["eager"]),
                 )
             )
 
@@ -378,7 +423,7 @@ def test_schema_generated_cli_option_integrates_with_config_precedence(
                     default=1,
                     type=int,
                     help="Demo level.",
-                    cli=CliOption(("--schema-demo-level",)),
+                    cli=CliOption("--schema-demo-level",),
                 ))
 
 

@@ -82,7 +82,7 @@ def pytask_config_schema(schema: ConfigSchema) -> None:
             default="dot",
             help=_HELP_TEXT_LAYOUT,
             commands=("dag",),
-            cli=CliOption(("-l", "--layout")),
+            cli=CliOption("-l", "--layout"),
         ),
         Option(
             "output_path",
@@ -93,7 +93,7 @@ def pytask_config_schema(schema: ConfigSchema) -> None:
             help=_HELP_TEXT_OUTPUT,
             commands=("dag",),
             path_base=True,
-            cli=CliOption(("-o", "--output-path")),
+            cli=CliOption("-o", "--output-path"),
         ),
         Option(
             "rank_direction",
@@ -101,7 +101,7 @@ def pytask_config_schema(schema: ConfigSchema) -> None:
             type=EnumChoice(_RankDirection),
             help=_HELP_TEXT_RANK_DIRECTION,
             commands=("dag",),
-            cli=CliOption(("-r", "--rank-direction"), type=EnumChoice(_RankDirection)),
+            cli=CliOption("-r", "--rank-direction", type=EnumChoice(_RankDirection)),
         ),
     )
 

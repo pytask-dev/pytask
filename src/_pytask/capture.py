@@ -76,14 +76,14 @@ def pytask_config_schema(schema: ConfigSchema) -> None:
             type=EnumChoice(CaptureMethod),
             help="Per task capturing method.",
             commands=("build",),
-            cli=CliOption(("--capture",), type=EnumChoice(CaptureMethod)),
+            cli=CliOption("--capture", type=EnumChoice(CaptureMethod)),
         ),
         Option(
             "s",
             default=False,
             help="Shortcut for --capture=no.",
             commands=("build",),
-            cli=CliOption(("-s",), is_flag=True),
+            cli=CliOption("-s", is_flag=True),
         ),
         Option(
             "show_capture",
@@ -91,7 +91,7 @@ def pytask_config_schema(schema: ConfigSchema) -> None:
             type=EnumChoice(ShowCapture),
             help="Choose which captured output should be shown for failed tasks.",
             commands=("build",),
-            cli=CliOption(("--show-capture",), type=EnumChoice(ShowCapture)),
+            cli=CliOption("--show-capture", type=EnumChoice(ShowCapture)),
         ),
     )
 

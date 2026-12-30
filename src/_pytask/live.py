@@ -58,14 +58,14 @@ def pytask_config_schema(schema: ConfigSchema) -> None:
                 "Tasks which are running are always displayed."
             ),
             commands=("build",),
-            cli=CliOption(("--n-entries-in-table",)),
+            cli=CliOption("--n-entries-in-table"),
         ),
         Option(
             "sort_table",
             default=True,
             help="Sort the table of tasks at the end of the execution.",
             commands=("build",),
-            cli=CliOption(("--sort-table/--do-not-sort-table",), is_flag=True),
+            cli=CliOption("--sort-table/--do-not-sort-table", is_flag=True),
         ),
     )
 

@@ -79,7 +79,7 @@ def pytask_config_schema(schema: ConfigSchema) -> None:
             default=False,
             help="Enable live log display during task execution.",
             commands=("build",),
-            cli=CliOption(("--log-cli/--no-log-cli",), is_flag=True),
+            cli=CliOption("--log-cli/--no-log-cli", is_flag=True),
         ),
         Option(
             "log_cli_level",
@@ -87,7 +87,7 @@ def pytask_config_schema(schema: ConfigSchema) -> None:
             type=str,
             help="CLI logging level.",
             commands=("build",),
-            cli=CliOption(("--log-cli-level",), metavar="LEVEL"),
+            cli=CliOption("--log-cli-level", metavar="LEVEL"),
         ),
         Option(
             "log_cli_format",
@@ -95,7 +95,7 @@ def pytask_config_schema(schema: ConfigSchema) -> None:
             type=str,
             help="Log format used by the logging module for live logs.",
             commands=("build",),
-            cli=CliOption(("--log-cli-format",)),
+            cli=CliOption("--log-cli-format"),
         ),
         Option(
             "log_cli_date_format",
@@ -103,14 +103,14 @@ def pytask_config_schema(schema: ConfigSchema) -> None:
             type=str,
             help="Log date format used by the logging module for live logs.",
             commands=("build",),
-            cli=CliOption(("--log-cli-date-format",)),
+            cli=CliOption("--log-cli-date-format"),
         ),
         Option(
             "show_locals",
             default=False,
             help="Show local variables in tracebacks.",
             commands=("build",),
-            cli=CliOption(("--show-locals",), is_flag=True),
+            cli=CliOption("--show-locals", is_flag=True),
         ),
         Option(
             "log_level",
@@ -121,7 +121,7 @@ def pytask_config_schema(schema: ConfigSchema) -> None:
                 "depends on the logger configuration."
             ),
             commands=("build",),
-            cli=CliOption(("--log-level",), metavar="LEVEL"),
+            cli=CliOption("--log-level", metavar="LEVEL"),
         ),
         Option(
             "log_format",
@@ -129,7 +129,7 @@ def pytask_config_schema(schema: ConfigSchema) -> None:
             type=str,
             help="Log format used by the logging module.",
             commands=("build",),
-            cli=CliOption(("--log-format",)),
+            cli=CliOption("--log-format"),
         ),
         Option(
             "log_date_format",
@@ -137,7 +137,7 @@ def pytask_config_schema(schema: ConfigSchema) -> None:
             type=str,
             help="Log date format used by the logging module.",
             commands=("build",),
-            cli=CliOption(("--log-date-format",)),
+            cli=CliOption("--log-date-format"),
         ),
         Option(
             "log_file",
@@ -145,7 +145,7 @@ def pytask_config_schema(schema: ConfigSchema) -> None:
             type=str,
             help="Path to a file where logging will be written.",
             commands=("build",),
-            cli=CliOption(("--log-file",)),
+            cli=CliOption("--log-file"),
         ),
         Option(
             "log_file_mode",
@@ -153,7 +153,7 @@ def pytask_config_schema(schema: ConfigSchema) -> None:
             type=click.Choice(["w", "a"]),
             help="Log file open mode.",
             commands=("build",),
-            cli=CliOption(("--log-file-mode",)),
+            cli=CliOption("--log-file-mode"),
         ),
         Option(
             "log_file_level",
@@ -161,7 +161,7 @@ def pytask_config_schema(schema: ConfigSchema) -> None:
             type=str,
             help="Log file logging level.",
             commands=("build",),
-            cli=CliOption(("--log-file-level",), metavar="LEVEL"),
+            cli=CliOption("--log-file-level", metavar="LEVEL"),
         ),
         Option(
             "log_file_format",
@@ -169,7 +169,7 @@ def pytask_config_schema(schema: ConfigSchema) -> None:
             type=str,
             help="Log format used by the logging module for the log file.",
             commands=("build",),
-            cli=CliOption(("--log-file-format",)),
+            cli=CliOption("--log-file-format"),
         ),
         Option(
             "log_file_date_format",
@@ -177,7 +177,7 @@ def pytask_config_schema(schema: ConfigSchema) -> None:
             type=str,
             help="Log date format used by the logging module for the log file.",
             commands=("build",),
-            cli=CliOption(("--log-file-date-format",)),
+            cli=CliOption("--log-file-date-format"),
         ),
     )
 

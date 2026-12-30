@@ -89,8 +89,11 @@ def pytask_config_schema(schema: ConfigSchema) -> None:
 ```
 
 Register CLI flags through `cli=CliOption(...)` so pytask derives the Click option from
-the schema definition. Existing `pytask_extend_command_line_interface` options are still
-ingested for backward compatibility during the transition.
+the schema definition. `CliOption` takes Click option declarations followed by Click
+keyword arguments and a `commands` scope override. The configuration `Option` owns the
+default and supplies inherited type, help, and command scope; `CliOption` can override
+the CLI presentation where needed. Existing `pytask_extend_command_line_interface`
+options are still ingested for backward compatibility during the transition.
 
 Existing `pytask_extend_command_line_interface`, `pytask_parse_config` and
 `pytask_post_parse` hooks continue to work for backward compatibility. They receive a

@@ -323,14 +323,14 @@ def pytask_config_schema(schema: ConfigSchema) -> None:
             default=False,
             help="Trace all function calls in the plugin framework.",
             commands=("build",),
-            cli=CliOption(("--debug-pytask",), is_flag=True),
+            cli=CliOption("--debug-pytask", is_flag=True),
         ),
         Option(
             "stop_after_first_failure",
             default=False,
             help="Stop after the first failure.",
             commands=("build",),
-            cli=CliOption(("-x", "--stop-after-first-failure"), is_flag=True),
+            cli=CliOption("-x", "--stop-after-first-failure", is_flag=True),
         ),
         Option(
             "max_failures",
@@ -338,21 +338,21 @@ def pytask_config_schema(schema: ConfigSchema) -> None:
             type=click.FloatRange(min=1),
             help="Stop after some failures.",
             commands=("build",),
-            cli=CliOption(("--max-failures",)),
+            cli=CliOption("--max-failures"),
         ),
         Option(
             "show_errors_immediately",
             default=False,
             help="Show errors with tracebacks as soon as the task fails.",
             commands=("build",),
-            cli=CliOption(("--show-errors-immediately",), is_flag=True),
+            cli=CliOption("--show-errors-immediately", is_flag=True),
         ),
         Option(
             "show_traceback",
             default=True,
             help="Choose whether tracebacks should be displayed or not.",
             commands=("build",),
-            cli=CliOption(("--show-traceback/--show-no-traceback",), is_flag=True),
+            cli=CliOption("--show-traceback/--show-no-traceback", is_flag=True),
         ),
         Option(
             "dry_run",
@@ -360,9 +360,9 @@ def pytask_config_schema(schema: ConfigSchema) -> None:
             help="Perform a dry-run.",
             commands=("build", "lock"),
             cli=(
-                CliOption(("--dry-run",), commands=("build",), is_flag=True),
+                CliOption("--dry-run", commands=("build",), is_flag=True),
                 CliOption(
-                    ("--dry-run",),
+                    "--dry-run",
                     commands=("lock accept",),
                     help=(
                         "Show which recorded states would be updated without writing "
@@ -371,7 +371,7 @@ def pytask_config_schema(schema: ConfigSchema) -> None:
                     is_flag=True,
                 ),
                 CliOption(
-                    ("--dry-run",),
+                    "--dry-run",
                     commands=("lock reset",),
                     help=(
                         "Show which recorded states would be removed without writing "
@@ -380,7 +380,7 @@ def pytask_config_schema(schema: ConfigSchema) -> None:
                     is_flag=True,
                 ),
                 CliOption(
-                    ("--dry-run",),
+                    "--dry-run",
                     commands=("lock clean",),
                     help=(
                         "Show which stale entries would be removed "
@@ -395,14 +395,14 @@ def pytask_config_schema(schema: ConfigSchema) -> None:
             default=False,
             help="Execute a task even if it succeeded successfully before.",
             commands=("build",),
-            cli=CliOption(("-f", "--force"), is_flag=True),
+            cli=CliOption("-f", "--force", is_flag=True),
         ),
         Option(
             "explain",
             default=False,
             help="Explain why tasks need to be executed by showing what changed.",
             commands=("build",),
-            cli=CliOption(("--explain",), is_flag=True),
+            cli=CliOption("--explain", is_flag=True),
         ),
     )
 

@@ -12,7 +12,6 @@ from typing import Any
 import click
 
 from _pytask.config.compat import bind_legacy_parameter
-from _pytask.config.schema import UNSET
 from _pytask.config.schema import CliOption
 from _pytask.config.schema import ConfigSchema
 from _pytask.config.schema import Option
@@ -251,45 +250,37 @@ def _to_click_type(value: Any) -> Any:  # noqa: C901, PLR0911, PLR0912
     return click.STRING
 
 
-def _build_click_option(  # noqa: C901, PLR0912
-    spec: OptionSpec, cli_option: CliOption
-) -> click.Option:
-    kwargs: dict[str, Any] = {}
-    help_text = cli_option.help if cli_option.help is not None else spec.help
-    kwargs["help"] = help_text or ""
-    if cli_option.metavar is not None:
-        kwargs["metavar"] = cli_option.metavar
-    kwargs["default"] = (
-        spec.default if cli_option.default is UNSET else cli_option.default
-    )
-    if cli_option.multiple:
-        kwargs["multiple"] = True
-    if cli_option.count:
-        kwargs["count"] = True
-    is_flag = cli_option.is_flag
-    if is_flag is None:
-        is_flag = spec.value_type is bool or cli_option.type is bool
-    if is_flag:
-        kwargs["is_flag"] = True
-    raw_type = cli_option.type if cli_option.type is not None else spec.value_type
-    click_type = _to_click_type(raw_type)
-    if click_type is not None:
-        kwargs["type"] = click_type
-    if cli_option.hidden:
-        kwargs["hidden"] = True
-    if cli_option.show_default is not None:
-        kwargs["show_default"] = cli_option.show_default
-    if cli_option.is_eager:
-        kwargs["is_eager"] = True
-    if not cli_option.expose_value:
-        kwargs["expose_value"] = False
-    if cli_option.callback is not None:
-        kwargs["callback"] = cli_option.callback
-    if cli_option.nargs is not None:
-        kwargs["nargs"] = cli_option.nargs
-    if cli_option.click_kwargs:
-        kwargs.update(cli_option.click_kwargs)
-    return click.Option(cli_option.decls, **kwargs)
+def _build_click_option(spec: OptionSpec, cli_option: CliOption) -> click.Option:
+    kwargs = dict(cli_option.kwargs)
+    kwargs["default"] = spec.default
+    if kwargs.get("help") is None:
+        kwargs["help"] = spec.help or ""
+
+    raw_type = kwargs.get("type")
+    if raw_type is None:
+        raw_type = spec.value_type
+    if "type" in kwargs or raw_type is not None:
+        click_type = _to_click_type(raw_type)
+        if click_type is None:
+            kwargs.pop("type", None)
+        else:
+            kwargs["type"] = click_type
+
+    if kwargs.get("is_flag") is None:
+        is_bool = (
+            spec.value_type is bool
+            or raw_type is bool
+            or isinstance(raw_type, click.types.BoolParamType)
+        )
+        if is_bool:
+            kwargs["is_flag"] = True
+        else:
+            kwargs.pop("is_flag", None)
+
+    if spec.secret:
+        kwargs["show_default"] = False
+
+    return click.Option(cli_option.param_decls, **kwargs)
 
 
 def _apply_spec_cli_option(

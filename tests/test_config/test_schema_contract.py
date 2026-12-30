@@ -140,7 +140,7 @@ def test_freeze_preserves_legacy_click_binding_and_cli_generation():
                 Option(
                     "plugins.demo.modern",
                     default=2,
-                    cli=CliOption(("--modern", "--alternate"), help="Modern option."),
+                    cli=CliOption("--modern", "--alternate", help="Modern option."),
                 ),
             )
 
@@ -205,21 +205,30 @@ def test_register_compiles_typed_declarations_under_canonical_keys():
         schema.register(timeout)
 
 
-def test_option_and_cli_option_only_accept_keyword_metadata():
+def test_option_and_cli_option_metadata_contracts():
     option = Option("plugins.demo.timeout", default=30, help="Timeout.")
     assert option.key == "plugins.demo.timeout"
     assert option.help == "Timeout."
 
     cli = CliOption("--timeout", metavar="SECONDS")
-    assert cli.param_decls == "--timeout"
-    assert cli.metavar == "SECONDS"
+    assert cli.param_decls == ("--timeout",)
+    assert cli.kwargs == {"metavar": "SECONDS"}
+
+    multi = CliOption("-f", "--force")
+    assert multi.param_decls == ("-f", "--force")
 
     with pytest.raises(TypeError):
         cast("Any", Option)("plugins.demo.timeout", 30)
     with pytest.raises(TypeError):
-        cast("Any", CliOption)("--timeout", "SECONDS")
-    with pytest.raises(TypeError):
         cast("Any", Option)("plugins.demo.timeout", default=30, unknown=True)
+    with pytest.raises(TypeError):
+        CliOption()
+    with pytest.raises(TypeError):
+        cast("Any", CliOption)(("--timeout",))
+    with pytest.raises(TypeError, match="default"):
+        CliOption("--timeout", default=30)
+    with pytest.raises(ValueError, match="expose_value"):
+        CliOption("--timeout", expose_value=False)
 
 
 def test_config_schema_public_surface_is_registration_only():

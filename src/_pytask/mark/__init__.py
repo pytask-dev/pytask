@@ -96,7 +96,7 @@ def pytask_config_schema(schema: ConfigSchema) -> None:
             default=False,
             help="Raise errors for unknown markers.",
             commands=("build", "clean", "collect", "lock"),
-            cli=CliOption(("--strict-markers",), commands=cli_commands, is_flag=True),
+            cli=CliOption("--strict-markers", commands=cli_commands, is_flag=True),
         ),
         Option(
             "marker_expression",
@@ -105,7 +105,8 @@ def pytask_config_schema(schema: ConfigSchema) -> None:
             help="Select tasks via marker expressions.",
             commands=("build", "clean", "collect", "lock"),
             cli=CliOption(
-                ("-m", "marker_expression"),
+                "-m",
+                "marker_expression",
                 commands=cli_commands,
                 metavar="MARKER_EXPRESSION",
             ),
@@ -117,7 +118,8 @@ def pytask_config_schema(schema: ConfigSchema) -> None:
             help="Select tasks via expressions on task ids.",
             commands=("build", "clean", "collect", "lock"),
             cli=CliOption(
-                ("-k", "expression"),
+                "-k",
+                "expression",
                 commands=cli_commands,
                 metavar="EXPRESSION",
             ),

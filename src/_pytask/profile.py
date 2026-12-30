@@ -137,7 +137,7 @@ def pytask_config_schema(schema: ConfigSchema) -> None:
             type=EnumChoice(_ExportFormats),
             help="Export the profile in the specified format.",
             commands=("profile",),
-            cli=CliOption(("--export",), type=EnumChoice(_ExportFormats)),
+            cli=CliOption("--export", type=EnumChoice(_ExportFormats)),
         )
     )
 

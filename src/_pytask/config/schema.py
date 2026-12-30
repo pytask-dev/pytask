@@ -75,38 +75,57 @@ class ConfigValue(Generic[T]):
         return {"value": value, "origin": str(self.origin)}
 
 
-@dataclass(frozen=True, kw_only=True)
 class CliOption:
-    """Metadata for a Click option generated from a schema option."""
+    """Deferred metadata for a Click option generated from a schema option.
 
-    param_decls: tuple[str, ...] | str = field(kw_only=False)
-    commands: tuple[str, ...] | None = None
-    help: str | None = None
-    metavar: str | None = None
-    type: Any = None
-    default: Any = UNSET
-    multiple: bool = False
-    count: bool = False
-    is_flag: bool | None = None
-    hidden: bool = False
-    show_default: bool | None = None
-    is_eager: bool = False
-    expose_value: bool = True
-    callback: Callable[..., Any] | None = None
-    nargs: int | None = None
-    click_kwargs: Mapping[str, Any] | None = None
+    Positional arguments are Click option declarations such as
+    ``CliOption("-f", "--force")``. Remaining keyword arguments are forwarded to
+    :class:`click.Option` when the schema is bound to commands. ``commands`` is a
+    pytask-specific command scope override. ``default`` is rejected because
+    configuration owns the single authoritative default.
+    """
+
+    __slots__ = ("commands", "kwargs", "param_decls")
+
+    def __init__(
+        self,
+        *param_decls: str,
+        commands: tuple[str, ...] | None = None,
+        **kwargs: Any,
+    ) -> None:
+        if not param_decls:
+            msg = "CliOption requires at least one option declaration."
+            raise TypeError(msg)
+        if any(not isinstance(decl, str) for decl in param_decls):
+            msg = (
+                "CliOption declarations must be separate strings, for example "
+                "CliOption('-f', '--force')."
+            )
+            raise TypeError(msg)
+        if "default" in kwargs:
+            msg = "CliOption does not accept 'default'; set the default on Option."
+            raise TypeError(msg)
+        if "expose_value" in kwargs and not kwargs["expose_value"]:
+            msg = (
+                "CliOption does not support expose_value=False; use "
+                "pytask_extend_command_line_interface for a CLI-only option."
+            )
+            raise ValueError(msg)
+        if commands is not None:
+            commands = tuple(commands) if not isinstance(commands, str) else (commands,)
+        self.param_decls = param_decls
+        self.commands = commands
+        self.kwargs = dict(kwargs)
 
     @property
     def decls(self) -> tuple[str, ...]:
         """Return the Click parameter declarations as a tuple."""
-        if isinstance(self.param_decls, str):
-            return (self.param_decls,)
-        return tuple(self.param_decls)
+        return self.param_decls
 
     @property
     def name(self) -> str:
         """Derive the Click parameter name from the declarations."""
-        name = click.Option(self.decls).name
+        name = click.Option(self.param_decls).name
         assert name is not None
         return name
 
@@ -130,9 +149,9 @@ class Option(Generic[T]):
     alias_deprecation: bool = True
 
     def cli_options(self) -> tuple[CliOption, ...]:
-        """Normalize the CLI declarations and hide secret defaults."""
+        """Normalize the CLI declarations."""
         options = (self.cli,) if isinstance(self.cli, CliOption) else self.cli or ()
-        return _sanitize_secret_cli_options(options) if self.secret else options
+        return tuple(options)
 
     def __str__(self) -> str:
         return self.key
@@ -369,27 +388,6 @@ class ConfigSchema:
             }
             result[spec.key] = entry
         return result
-
-
-def _sanitize_secret_cli_options(
-    cli_options: tuple[CliOption, ...],
-) -> tuple[CliOption, ...]:
-    """Ensure generated CLI help never renders a secret default value."""
-    sanitized: list[CliOption] = []
-    for option in cli_options:
-        click_kwargs = (
-            dict(option.click_kwargs) if option.click_kwargs is not None else None
-        )
-        if click_kwargs is not None:
-            click_kwargs.pop("show_default", None)
-        sanitized.append(
-            replace(
-                option,
-                show_default=False,
-                click_kwargs=click_kwargs,
-            )
-        )
-    return tuple(sanitized)
 
 
 def _jsonable(value: Any) -> Any:

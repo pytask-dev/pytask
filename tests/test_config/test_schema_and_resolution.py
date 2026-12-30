@@ -455,7 +455,7 @@ def test_hook_module_schema_cli_metadata_generates_option(tmp_path, runner):
                     help="Demo level.",
                     aliases=("level",),
                     commands=("build",),
-                    cli=CliOption(("--demo-level",), type=click.IntRange(1, 5)),
+                    cli=CliOption("--demo-level", type=click.IntRange(1, 5)),
                 ))
 
 
@@ -523,21 +523,21 @@ def test_schema_cli_metadata_supports_flags_multiple_and_count(tmp_path, runner)
                     default=False,
                     type=bool,
                     commands=("collect",),
-                    cli=CliOption(("--flag",), is_flag=True),
+                    cli=CliOption("--flag", is_flag=True),
                 ),
                 Option(
                     "plugins.demo.tags",
                     default=[],
                     type=list,
                     commands=("collect",),
-                    cli=CliOption(("--tag",), type=str, multiple=True),
+                    cli=CliOption("--tag", type=str, multiple=True),
                 ),
                 Option(
                     "plugins.demo.verbosity",
                     default=0,
                     type=click.IntRange(0, 2),
                     commands=("collect",),
-                    cli=CliOption(("-q", "--verbosity"), count=True),
+                    cli=CliOption("-q", "--verbosity", count=True),
                 ))
 
 

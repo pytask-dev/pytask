@@ -104,12 +104,17 @@ from this key. Existing projects can still use `timeout` during the 0.8 migratio
 period. New projects should use the canonical name.
 
 `cli=` is optional. Without it, the option is config-only. With `cli=`, pytask generates
-the Click option for the listed commands from the same declaration, so validation, help
-text, defaults, and types cannot drift between the CLI and configuration file. Supported
-metadata includes `param_decls`, `commands`, `help`, `metavar`, `type`, `multiple`,
-`count`, `is_flag`, `hidden`, `show_default`, `is_eager`, `expose_value`, `callback`,
-`nargs`, and an escape hatch `click_kwargs`. `cli` may also be a tuple of `CliOption`
-objects when a flag has different help text or command scopes per command.
+the Click option for the listed commands from the same declaration, so validation,
+defaults, and types cannot drift between the CLI and configuration file. `CliOption`
+takes one or more Click option declarations as positional arguments and forwards all
+remaining keyword arguments to `click.Option` when the CLI is built. `commands` is a
+pytask-specific extension that overrides the command scope from `Option`. Configuration
+metadata such as `help` and `type` is inherited unless the `CliOption` overrides it.
+`default` is rejected because `Option` is the single source of the default, and
+`show_default` is always disabled for secret options. `expose_value=False` is rejected
+as well; use `pytask_extend_command_line_interface` for a CLI-only action. `cli` may
+also be a tuple of `CliOption` objects when a flag has different help text or command
+scopes per command.
 
 For example, a repeatable flag uses the normal Click metadata while configuration files
 still store the resulting integer or list:
@@ -121,7 +126,7 @@ schema.register(
         type=click.IntRange(0, 2),
         default=0,
         commands=("build",),
-        cli=CliOption(("-v", "--verbose"), count=True),
+        cli=CliOption("-v", "--verbose", count=True),
     )
 )
 ```

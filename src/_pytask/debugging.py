@@ -58,14 +58,14 @@ def pytask_config_schema(schema: ConfigSchema) -> None:
             default=False,
             help="Start the interactive debugger on errors.",
             commands=("build",),
-            cli=CliOption(("--pdb",), is_flag=True),
+            cli=CliOption("--pdb", is_flag=True),
         ),
         Option(
             "trace",
             default=False,
             help="Enter debugger in the beginning of each task.",
             commands=("build",),
-            cli=CliOption(("--trace",), is_flag=True),
+            cli=CliOption("--trace", is_flag=True),
         ),
         Option(
             "pdbcls",
@@ -80,7 +80,7 @@ def pytask_config_schema(schema: ConfigSchema) -> None:
             aliases=("pdb_cls",),
             alias_deprecation=False,
             cli=CliOption(
-                ("--pdbcls",),
+                "--pdbcls",
                 metavar="module_name:class_name",
                 callback=_pdbcls_callback,
             ),

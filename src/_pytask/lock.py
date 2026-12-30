@@ -314,7 +314,7 @@ def pytask_config_schema(schema: ConfigSchema) -> None:
             default=False,
             help="Apply the changes without prompting for confirmation.",
             commands=("lock",),
-            cli=CliOption(("-y", "--yes"), is_flag=True),
+            cli=CliOption("-y", "--yes", is_flag=True),
         )
     )
 
