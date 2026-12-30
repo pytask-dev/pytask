@@ -1,211 +1,183 @@
+[build-system]
+build-backend = "hatchling.build"
+requires = [ "hatch-vcs", "hatchling" ]
+
 [project]
 name = "pytask"
 description = "pytask is a workflow management system that facilitates reproducible data analyses."
+readme.content-type = "text/markdown"
+readme.file = "README.md"
+license.text = "MIT"
+authors = [ { name = "Tobias Raabe", email = "raabe@posteo.de" } ]
 requires-python = ">=3.11"
 classifiers = [
-    "Development Status :: 4 - Beta",
-    "Environment :: Console",
-    "Intended Audience :: Science/Research",
-    "License :: OSI Approved :: MIT License",
-    "Operating System :: MacOS :: MacOS X",
-    "Operating System :: Microsoft :: Windows",
-    "Operating System :: POSIX",
-    "Programming Language :: Python :: 3 :: Only",
-    "Programming Language :: Python :: 3.11",
-    "Programming Language :: Python :: 3.12",
-    "Programming Language :: Python :: 3.13",
-    "Programming Language :: Python :: 3.14",
-    "Topic :: Scientific/Engineering",
-    "Topic :: Software Development :: Build Tools",
+  "Development Status :: 4 - Beta",
+  "Environment :: Console",
+  "Intended Audience :: Science/Research",
+  "License :: OSI Approved :: MIT License",
+  "Operating System :: MacOS :: MacOS X",
+  "Operating System :: Microsoft :: Windows",
+  "Operating System :: POSIX",
+  "Programming Language :: Python :: 3 :: Only",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Programming Language :: Python :: 3.14",
+  "Programming Language :: Python :: 3.15",
+  "Topic :: Scientific/Engineering",
+  "Topic :: Software Development :: Build Tools",
 ]
-dynamic = ["version"]
+dynamic = [ "version" ]
 dependencies = [
-    "click>=8.1.8,!=8.2.0",
-    "click-default-group>=1.2.4",
-    "msgspec>=0.18.6",
-    "optree>=0.16.0",
-    "packaging>=23.0.0",
-    "pluggy>=1.3.0",
-    "rich>=13.8.0",
-    "msgspec[toml]>=0.18.6",
-    "typing-extensions>=4.8.0",
-    "universal-pathlib>=0.2.2",
-    "tomlkit>=0.15.3",
+  "click>=8.1.8,!=8.2",
+  "click-default-group>=1.2.4",
+  "msgspec>=0.18.6",
+  "msgspec[toml]>=0.18.6",
+  "optree>=0.16",
+  "packaging>=23",
+  "pluggy>=1.3",
+  "rich>=13.8",
+  "tomlkit>=0.15.3",
+  "typing-extensions>=4.8",
+  "universal-pathlib>=0.2.2",
 ]
-
-[project.optional-dependencies]
-dag = ["networkx>=2.4.0"]
-
-[project.readme]
-file = "README.md"
-content-type = "text/markdown"
-
-[project.license]
-text = "MIT"
-
-[[project.authors]]
-name = "Tobias Raabe"
-email = "raabe@posteo.de"
+optional-dependencies.dag = [ "networkx>=2.4" ]
+urls.Changelog = "https://pytask-dev.readthedocs.io/en/stable/changelog.html"
+urls.Documentation = "https://pytask-dev.readthedocs.io/en/stable"
+urls.Github = "https://github.com/pytask-dev/pytask"
+urls.Homepage = "https://pytask-dev.readthedocs.io/en/stable"
+urls.Tracker = "https://github.com/pytask-dev/pytask/issues"
+scripts.pytask = "pytask:cli"
 
 [dependency-groups]
-docs = [
-    "furo>=2024.8.6",
-    "ipython>=8.13.2",
-    "ipywidgets>=8.1.6",
-    "matplotlib>=3.5.0",
-    "mkdocstrings[python]>=0.30.0",
-    "networkx>=2.4.0",
-    "zensical>=0.0.23",
-]
-docs-live = ["sphinx-autobuild>=2024.10.3"]
-plugin-list = ["httpx>=0.27.0", "tabulate[widechars]>=0.9.0"]
 test = [
-    "hypothesis>=6.100",
-    { include-group = "typing" },
-    "cloudpickle>=3.0.0",
-    "deepdiff>=7.0.0",
-    "nbmake>=1.5.5",
-    "pygments>=2.18.0",
-    "pexpect>=4.9.0",
-    "pytest>=8.4.0",
-    "pytest-cov>=5.0.0",
-    "pytest-xdist>=3.6.1",
-    "syrupy>=4.5.0",
-    "aiohttp>=3.11.0",                                                        # For HTTPPath tests.
-    "coiled>=1.42.0; python_version < '3.14'",
-    "networkx>=2.4.0",
-    "pygraphviz>=2.0;platform_system=='Linux'",
-    "pytest-typing>=26.3.0",
+  "hypothesis>=6.100",
+  { include-group = "typing" },
+  "aiohttp>=3.11",                           # For HTTPPath tests.
+  "cloudpickle>=3",
+  "coiled>=1.42; python_version<'3.14'",
+  "deepdiff>=7",
+  "nbmake>=1.5.5",
+  "networkx>=2.4",
+  "pexpect>=4.9",
+  "pygments>=2.18",
+  "pygraphviz>=2; platform_system=='Linux'",
+  "pytest>=8.4",
+  "pytest-cov>=5",
+  "pytest-typing>=26.3",
+  "pytest-xdist>=3.6.1",
+  "syrupy>=4.5",
 ]
-typing = ["ty>=0.0.91"]
+docs = [
+  "furo>=2024.8.6",
+  "ipython>=8.13.2",
+  "ipywidgets>=8.1.6",
+  "matplotlib>=3.5",
+  "mkdocstrings[python]>=0.30",
+  "networkx>=2.4",
+  "zensical>=0.0.23",
+]
+docs-live = [ "sphinx-autobuild>=2024.10.3" ]
+plugin-list = [ "httpx>=0.27", "tabulate[widechars]>=0.9" ]
+typing = [ "ty>=0.0.91" ]
 
-[project.urls]
-Changelog = "https://pytask-dev.readthedocs.io/en/stable/changelog.html"
-Documentation = "https://pytask-dev.readthedocs.io/en/stable"
-Github = "https://github.com/pytask-dev/pytask"
-Homepage = "https://pytask-dev.readthedocs.io/en/stable"
-Tracker = "https://github.com/pytask-dev/pytask/issues"
-
-[project.scripts]
-pytask = "pytask:cli"
-
-[build-system]
-requires = ["hatchling", "hatch_vcs"]
-build-backend = "hatchling.build"
-
-[tool.hatch.build.hooks.vcs]
-version-file = "src/_pytask/_version.py"
-
-[tool.hatch.build.targets.sdist]
-exclude = ["tests"]
-only-packages = true
-
-[tool.hatch.build.targets.wheel]
-only-include = ["src"]
-sources = ["src"]
-
-[tool.hatch.version]
-source = "vcs"
-
-[tool.hatch.metadata]
-allow-direct-references = true
+[tool.hatch]
+version.source = "vcs"
+metadata.allow-direct-references = true
+build.hooks.vcs.version-file = "src/_pytask/_version.py"
+build.targets.sdist.exclude = [ "tests" ]
+build.targets.sdist.only-packages = true
+build.targets.wheel.only-include = [ "src" ]
+build.targets.wheel.sources = [ "src" ]
 
 [tool.ruff]
+extend-include = [ "*.ipynb" ]
 fix = true
 unsafe-fixes = true
-extend-include = ["*.ipynb"]
-
-[tool.ruff.lint]
-select = ["ALL"]
-ignore = [
-    "ANN401", # flake8-annotate typing.Any
-    "COM812", # Comply with ruff-format.
-    "CPY001", # Missing copyright notice at top of file.
-    "ISC001", # Comply with ruff-format.
-    "FBT",
-    "S101",   # raise errors for asserts.
-    "S603",   # Call check with subprocess.run.
-    "S607",   # Call subprocess.run with partial executable path.
-    "SLF001", # access private members.
+lint.select = [ "ALL" ]
+lint.ignore = [
+  "ANN401", # flake8-annotate typing.Any
+  "COM812", # Comply with ruff-format.
+  "CPY001", # Missing copyright notice at top of file.
+  "FBT",
+  "ISC001", # Comply with ruff-format.
+  "S101",   # raise errors for asserts.
+  "S603",   # Call check with subprocess.run.
+  "S607",   # Call subprocess.run with partial executable path.
+  "SLF001", # access private members.
 ]
-
-[tool.ruff.lint.per-file-ignores]
-"src/_pytask/_hashlib.py" = ["ALL"]
-"src/_pytask/capture.py" = ["PGH003"]
-"src/_pytask/hookspecs.py" = ["ARG001"]
-"src/_pytask/outcomes.py" = ["N818"]
-"src/_pytask/dag.py" = ["B023"]
-"tests/test_capture.py" = ["T201", "PT011"]
-"tests/*" = ["ANN", "D", "FBT", "PLR2004", "S101"]
-"tests/test_jupyter/*" = ["INP001"]
-"tests/_test_data/*" = ["INP001"]
-"tests/_test_data/*/*" = ["INP001"]
-"tests/_test_data/*/*/*" = ["INP001"]
-"scripts/*" = ["D", "INP001"]
-"docs_src/*" = ["ARG001", "D", "INP001", "S301"]
-"docs_src/*/*.py" = ["FA100", "FA102", "PLR2004", "TC"]
-"docs/source/how_to_guides/functional_interface*" = [
-    "B018",
-    "D",
-    "INP",
-    "ARG005",
+lint.per-file-ignores."docs/source/how_to_guides/functional_interface*" = [
+  "ARG005",
+  "B018",
+  "D",
+  "INP",
 ]
-"docs_src/how_to_guides/using_task_returns_*_task.py" = ["ARG005", "E731"]
+lint.per-file-ignores."docs_src/*" = [ "ARG001", "D", "INP001", "S301" ]
+lint.per-file-ignores."docs_src/*/*.py" = [ "FA100", "FA102", "PLR2004", "TC" ]
+lint.per-file-ignores."docs_src/how_to_guides/using_task_returns_*_task.py" = [ "ARG005", "E731" ]
+lint.per-file-ignores."scripts/*" = [ "D", "INP001" ]
+lint.per-file-ignores."src/_pytask/_hashlib.py" = [ "ALL" ]
+lint.per-file-ignores."src/_pytask/capture.py" = [ "PGH003" ]
+lint.per-file-ignores."src/_pytask/dag.py" = [ "B023" ]
+lint.per-file-ignores."src/_pytask/hookspecs.py" = [ "ARG001" ]
+lint.per-file-ignores."src/_pytask/outcomes.py" = [ "N818" ]
+lint.per-file-ignores."tests/*" = [ "ANN", "D", "FBT", "PLR2004", "S101" ]
+lint.per-file-ignores."tests/_test_data/*" = [ "INP001" ]
+lint.per-file-ignores."tests/_test_data/*/*" = [ "INP001" ]
+lint.per-file-ignores."tests/_test_data/*/*/*" = [ "INP001" ]
+lint.per-file-ignores."tests/test_capture.py" = [ "PT011", "T201" ]
+lint.per-file-ignores."tests/test_jupyter/*" = [ "INP001" ]
+lint.isort.force-single-line = true
+lint.pydocstyle.convention = "numpy"
 
-[tool.ruff.lint.isort]
-force-single-line = true
-
-[tool.ruff.lint.pydocstyle]
-convention = "numpy"
-
-[tool.pytest.ini_options]
-typing_checkers = ["ty"]
-testpaths = ["src", "tests"]
-filterwarnings = [
-    "ignore:'@pytask.mark.*. is deprecated:FutureWarning",
-    "ignore:The --rsyncdir command line argument:DeprecationWarning",
-    "ignore:'asyncio\\..*' is deprecated:DeprecationWarning",
-]
-
-[tool.ty.rules]
-unused-ignore-comment = "error"
+[tool.ty]
+src.include = [ "src", "tests" ]
+src.exclude = [ "src/_pytask/_hashlib.py" ]
+rules.unused-ignore-comment = "error"
+terminal.error-on-warning = true
 
 [[tool.ty.overrides]]
 include = [
-    "src/_pytask/_version.py",
-    "tests/test_dag_command.py",
+  "src/_pytask/_version.py",
+  "tests/test_dag_command.py",
 ]
 
 [tool.ty.overrides.rules]
 unused-ignore-comment = "ignore"
 
 [[tool.ty.overrides]]
-include = ["src/_pytask/click.py"]
+include = [ "src/_pytask/coiled_utils.py" ]
+
+[tool.ty.overrides.rules]
+import-not-found = "ignore"
+
+[[tool.ty.overrides]]
+include = [ "src/_pytask/click.py" ]
 
 [tool.ty.overrides.rules]
 missing-attribute = "ignore"
 unused-ignore-comment = "ignore"
 
 [[tool.ty.overrides]]
-include = ["src/_pytask/debugging.py"]
+include = [ "src/_pytask/debugging.py" ]
 
 [tool.ty.overrides.rules]
 unsupported-base = "ignore"
 
 [[tool.ty.overrides]]
-include = ["src/_pytask/hookspecs.py"]
+include = [ "src/_pytask/hookspecs.py" ]
 
 [tool.ty.overrides.rules]
 invalid-implicit-return-in-function-with-stub-body = "ignore"
 
 [[tool.ty.overrides]]
-include = ["src/_pytask/warnings_utils.py"]
+include = [ "src/_pytask/warnings_utils.py" ]
 
 [tool.ty.overrides.rules]
 missing-attribute = "ignore"
 
 [[tool.ty.overrides]]
-include = ["tests/**/*.py", "tests/**/*.ipynb"]
+include = [ "tests/**/*.py", "tests/**/*.ipynb" ]
 
 [tool.ty.overrides.rules]
 not-callable = "ignore"
@@ -216,25 +188,27 @@ unresolved-reference = "ignore"
 unsupported-operator = "ignore"
 
 [[tool.ty.overrides]]
-include = ["tests/test_config/test_schema_contract.py"]
+include = [ "tests/test_config/test_schema_contract.py" ]
 
 [tool.ty.overrides.rules]
 invalid-argument-type = "error"
 unused-ignore-comment = "error"
 
-[tool.ty.src]
-include = ["src", "tests"]
-exclude = ["src/_pytask/_hashlib.py"]
+[tool.pytest]
+ini_options.testpaths = [ "src", "tests" ]
+ini_options.filterwarnings = [
+  "ignore:'@pytask.mark.*. is deprecated:FutureWarning",
+  "ignore:The --rsyncdir command line argument:DeprecationWarning",
+  "ignore:'asyncio\\..*' is deprecated:DeprecationWarning",
+]
+ini_options.typing_checkers = [ "ty" ]
 
-[tool.ty.terminal]
-error-on-warning = true
-
-[tool.coverage.report]
-exclude_also = [
-    "pragma: no cover",
-    "if TYPE_CHECKING.*:",
-    "\\.\\.\\.",
-    "def __repr__",
+[tool.coverage]
+report.exclude_also = [
+  "\\.\\.\\.",
+  "def __repr__",
+  "if TYPE_CHECKING.*:",
+  "pragma: no cover",
 ]
 
 [tool.mdformat]

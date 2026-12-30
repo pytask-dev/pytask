@@ -59,7 +59,7 @@ def test_make_memoize_key():
         return a + b
 
     argspec = inspect.getfullargspec(func)
-    # typed makes the key different each run.
+    # the typing flag makes the key different each run.
     key = _make_memoize_key(
         (1,), {"b": 2}, typed=True, argspec=argspec, prefix="prefix"
     )
