@@ -8,12 +8,12 @@ releases are available on [PyPI](https://pypi.org/project/pytask) and
 ## 0.8.0 - Unreleased
 
 - Make the typed configuration schema the single source of truth for command-line
-  options. `schema.add_option(..., cli=CliOption(...))` now generates Click options,
+  options. `schema.register(Option(..., cli=CliOption(...)))` now generates Click options,
   including flags, ranges, multiple values, and repeatable counts, while
   `pytask_extend_command_line_interface` remains supported for legacy plugins and
   CLI-only control parameters.
 - Declare plugin options with `Option[T]` and `schema.register(...)`. Hooks can read
-  typed values from `config[option]` and inspect their origins. `session.settings`
+  typed values from `config[option]` and inspect their origins. `session.config.settings`
   retains the initial values and `config.stash` stores process-local plugin runtime
   state.
 - Add a typed process-local `Stash` and `StashKey[T]` API for plugin-owned runtime

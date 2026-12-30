@@ -12,6 +12,7 @@ import pytest
 from _pytask.dag_integrity import DAGIntegrity
 from _pytask.dag_integrity import invalidate_task_states
 from _pytask.lockfile import LockfileState
+from _pytask.run_state import LOCKFILE_STATE
 from pytask import ExitCode
 from pytask import PathNode
 from pytask import TaskOutcome
@@ -386,7 +387,7 @@ def test_interrupted_build_does_not_restore_invalidated_results(tmp_path: Path) 
     )
     session = build(paths=tmp_path)
     assert session.exit_code == ExitCode.OK
-    lock = session.config["lockfile_state"]
+    lock = session.config.stash[LOCKFILE_STATE]
     changed = next(task for task in session.tasks if task.base_name == "task_changed")
     task_id = "task_example.py::task_changed"
     assert lock.get_task_entry(task_id) is not None

@@ -2,14 +2,12 @@ from __future__ import annotations
 
 import importlib
 import textwrap
-from typing import TYPE_CHECKING
 
+from _pytask.config.schema import Option
 from pytask import ExitCode
 from pytask import build
 from pytask import hookimpl
-
-if TYPE_CHECKING:
-    import pytest
+from tests.test_config.cli_helpers import register_plugin_for_build
 
 
 class MutatingLegacyPlugin:
@@ -22,22 +20,8 @@ class MutatingLegacyPlugin:
         config.pop("pdb_cls", None)
 
 
-def _register_plugin(monkeypatch: pytest.MonkeyPatch) -> None:
-    build_module = importlib.import_module("_pytask.build")
-    get_plugin_manager = build_module.get_plugin_manager
-
-    def get_plugin_manager_with_plugin():
-        pm = get_plugin_manager()
-        pm.register(MutatingLegacyPlugin())
-        return pm
-
-    monkeypatch.setattr(
-        build_module, "get_plugin_manager", get_plugin_manager_with_plugin
-    )
-
-
 def test_session_settings_snapshot_is_isolated_from_legacy_hooks(tmp_path, monkeypatch):
-    _register_plugin(monkeypatch)
+    register_plugin_for_build(monkeypatch, MutatingLegacyPlugin())
     pyproject = tmp_path / "pyproject.toml"
     pyproject.write_text(
         textwrap.dedent(
@@ -57,8 +41,8 @@ def test_session_settings_snapshot_is_isolated_from_legacy_hooks(tmp_path, monke
     session = build(paths=tmp_path)
     assert session.exit_code == ExitCode.OK
 
-    settings = session.settings
-    assert settings is session.settings
+    settings = session.config.settings
+    assert settings is session.config.settings
     assert not hasattr(settings, "resolved")
     task_files = settings.get_config_value("task_files")
     assert task_files.value == ["jobs*.py"]
@@ -86,28 +70,31 @@ def test_session_settings_snapshot_is_isolated_from_legacy_hooks(tmp_path, monke
     # A second invocation must not observe mutations from the first session.
     second = build(paths=tmp_path)
     assert second.exit_code == ExitCode.OK
-    assert second.settings.get_value("task_files") == ["jobs*.py"]
-    assert second.settings.get_value("markers") == {}
-    assert second.settings.get_value("ignore") == []
-    assert second.settings.get_value("pdbcls") == "pdb:Pdb"
-    assert second.settings.get_value("experimental") == {"execution-engine": True}
-    assert second.settings.get_value("executors") == {}
+    assert second.config.settings.get_value("task_files") == ["jobs*.py"]
+    assert second.config.settings.get_value("markers") == {}
+    assert second.config.settings.get_value("ignore") == []
+    assert second.config.settings.get_value("pdbcls") == "pdb:Pdb"
+    assert second.config.settings.get_value("experimental") == {
+        "execution-engine": True
+    }
+    assert second.config.settings.get_value("executors") == {}
 
 
 class NestedLegacyPlugin:
     @hookimpl
     def pytask_config_schema(self, schema):
-        schema.for_plugin("nested").add_option(
-            "payload",
-            type=dict,
-            default={"outer": {"inner": []}},
-            aliases=("payload",),
-        )
-        schema.for_plugin("nested").add_option(
-            "removable",
-            type=str,
-            default="default",
-            aliases=("removable_alias",),
+        schema.register(
+            Option(
+                "plugins.nested.payload",
+                type=dict,
+                default={"outer": {"inner": []}},
+                aliases=("payload",),
+            ),
+            Option(
+                "plugins.nested.removable",
+                default="default",
+                aliases=("removable_alias",),
+            ),
         )
 
     @hookimpl
@@ -150,7 +137,7 @@ def test_legacy_nested_mutations_and_deleted_alias_stay_out_of_snapshot(
     assert session.config["payload"]["outer"]["inner"] == ["from-file", "old-hook"]
     assert "removable" not in session.config
 
-    settings = session.settings
+    settings = session.config.settings
     payload = settings.get_config_value("payload")
     assert payload.value == {"outer": {"inner": ["from-file"]}}
     assert payload.origin.layer == "file"
@@ -180,13 +167,15 @@ def test_stop_after_first_failure_precedence_keeps_original_snapshot(tmp_path):
     session = build(paths=tmp_path)
     assert session.exit_code == ExitCode.OK
     assert session.config["max_failures"] == 1
-    assert session.settings.get_value("max_failures") == 5
-    assert session.settings.get_config_value("max_failures").origin.layer == "file"
-    assert session.settings.get_value("stop_after_first_failure") is True
+    assert session.config.settings.get_value("max_failures") == 5
+    assert (
+        session.config.settings.get_config_value("max_failures").origin.layer == "file"
+    )
+    assert session.config.settings.get_value("stop_after_first_failure") is True
 
     explicit = build(paths=tmp_path, max_failures=5)
     assert explicit.exit_code == ExitCode.OK
     assert explicit.config["max_failures"] == 5
-    assert explicit.settings.get_config_value("max_failures").origin.layer == (
+    assert explicit.config.settings.get_config_value("max_failures").origin.layer == (
         "programmatic"
     )

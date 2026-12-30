@@ -26,7 +26,6 @@ from _pytask.config.schema import ConfigValue
 from _pytask.config.schema import Option
 from _pytask.config.schema import OptionSpec
 from _pytask.config.schema import Origin
-from _pytask.config.schema import PluginSchema
 from _pytask.config.utils import is_experimental_execution
 from _pytask.console import console
 from _pytask.dag_command import build_dag
@@ -81,6 +80,7 @@ from _pytask.execute_utils import load_task_arguments, invoke_task, invoke_task_
 from _pytask.executors import Capacity
 from _pytask.executors import Executor
 from _pytask.executors import ExecutorRegistry
+from _pytask.run_state import EXECUTOR_REGISTRY
 from _pytask.executors import Resources
 from _pytask.resource_requests import get_task_resources
 from _pytask.reports import ExecutionReport
@@ -108,6 +108,7 @@ from _pytask.warnings_utils import warning_record_to_str
 from _pytask.cli import cli
 
 __all__ = [
+    "EXECUTOR_REGISTRY",
     "Capacity",
     "CaptureMethod",
     "CarryOverPath",
@@ -152,7 +153,6 @@ __all__ = [
     "PathNode",
     "Persisted",
     "PickleNode",
-    "PluginSchema",
     "Product",
     "PytaskError",
     "PytaskWarning",

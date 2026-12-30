@@ -9,6 +9,7 @@ from pluggy import PluginManager
 
 from _pytask import hookspecs
 from _pytask.config.schema import CliOption
+from _pytask.config.schema import Option
 from _pytask.config.setup import build_schema
 from _pytask.config.setup import invalidate_schema
 from _pytask.pluginmanager import hookimpl
@@ -75,14 +76,15 @@ def _command(cli, name):
     return command
 
 
-def test_for_plugin_default_cli_option_is_generated_on_all_commands():
+def test_default_cli_option_is_generated_on_all_commands():
     def configure(schema):
-        schema.for_plugin("demo").add_option(
-            "level",
-            default=1,
-            type=int,
-            help="Demo level.",
-            cli=CliOption(("--demo-level",), metavar="N"),
+        schema.register(
+            Option(
+                "plugins.demo.level",
+                default=1,
+                help="Demo level.",
+                cli=CliOption(("--demo-level",), metavar="N"),
+            )
         )
 
     cli = _make_cli()
@@ -107,22 +109,21 @@ def test_for_plugin_default_cli_option_is_generated_on_all_commands():
 
 def test_explicit_schema_and_cli_command_scopes():
     def configure(schema):
-        view = schema.for_plugin("demo")
-        view.add_option(
-            "scoped",
-            default=0,
-            type=int,
-            commands=("clean",),
-            cli=CliOption(("--scoped",)),
-        )
-        view.add_option(
-            "remapped",
-            default=0,
-            type=int,
-            commands=("build",),
-            cli=CliOption(
-                ("--remapped",),
-                commands=("clean", "lock accept"),
+        schema.register(
+            Option(
+                "plugins.demo.scoped",
+                default=0,
+                commands=("clean",),
+                cli=CliOption(("--scoped",)),
+            ),
+            Option(
+                "plugins.demo.remapped",
+                default=0,
+                commands=("build",),
+                cli=CliOption(
+                    ("--remapped",),
+                    commands=("clean", "lock accept"),
+                ),
             ),
         )
 
@@ -167,17 +168,18 @@ def test_is_eager_metadata_and_click_processing_order():
         assert early is True
 
     def configure(schema):
-        schema.for_plugin("demo").add_option(
-            "early",
-            default=False,
-            type=bool,
-            commands=("build",),
-            cli=CliOption(
-                ("--early",),
-                is_flag=True,
-                is_eager=True,
-                callback=eager_callback,
-            ),
+        schema.register(
+            Option(
+                "plugins.demo.early",
+                default=False,
+                commands=("build",),
+                cli=CliOption(
+                    ("--early",),
+                    is_flag=True,
+                    is_eager=True,
+                    callback=eager_callback,
+                ),
+            )
         )
 
     build_schema(_make_pm(SchemaPlugin(configure)), cli=cli)
@@ -193,13 +195,17 @@ def test_is_eager_metadata_and_click_processing_order():
 
 def test_generated_option_defaults_prefer_cli_metadata_over_schema_default():
     def configure(schema):
-        view = schema.for_plugin("demo")
-        view.add_option("schema_default", default=1, type=int, cli=CliOption(("--a",)))
-        view.add_option(
-            "cli_default",
-            default=2,
-            type=int,
-            cli=CliOption(("--b",), default=5),
+        schema.register(
+            Option(
+                "plugins.demo.schema_default",
+                default=1,
+                cli=CliOption(("--a",)),
+            ),
+            Option(
+                "plugins.demo.cli_default",
+                default=2,
+                cli=CliOption(("--b",), default=5),
+            ),
         )
 
     cli = _make_cli()
@@ -222,12 +228,13 @@ def test_primary_secondary_flag_collisions_raise(existing_decl, new_decl):
     cli.commands["build"].params.append(click.Option((existing_decl,), is_flag=True))
 
     def configure(schema):
-        schema.for_plugin("demo").add_option(
-            "switch",
-            default=False,
-            type=bool,
-            commands=("build",),
-            cli=CliOption((new_decl,), is_flag=True),
+        schema.register(
+            Option(
+                "plugins.demo.switch",
+                default=False,
+                commands=("build",),
+                cli=CliOption((new_decl,), is_flag=True),
+            )
         )
 
     with pytest.raises(ValueError, match=r"conflicts.*build"):
@@ -236,20 +243,19 @@ def test_primary_secondary_flag_collisions_raise(existing_decl, new_decl):
 
 def test_schema_cli_metadata_conflicts_raise_clearly():
     def configure(schema):
-        view = schema.for_plugin("demo")
-        view.add_option(
-            "first",
-            default=False,
-            type=bool,
-            commands=("build",),
-            cli=CliOption(("--switch/--no-switch",), is_flag=True),
-        )
-        view.add_option(
-            "second",
-            default=False,
-            type=bool,
-            commands=("build",),
-            cli=CliOption(("--no-switch",), is_flag=True),
+        schema.register(
+            Option(
+                "plugins.demo.first",
+                default=False,
+                commands=("build",),
+                cli=CliOption(("--switch/--no-switch",), is_flag=True),
+            ),
+            Option(
+                "plugins.demo.second",
+                default=False,
+                commands=("build",),
+                cli=CliOption(("--no-switch",), is_flag=True),
+            ),
         )
 
     cli = _make_cli()
@@ -262,11 +268,12 @@ def test_build_schema_freezes_after_legacy_binding_and_cli_generation():
     cli.commands["build"].params.append(click.Option(("--legacy",), default="old"))
 
     def configure(schema):
-        schema.for_plugin("demo").add_option(
-            "modern",
-            default=1,
-            type=int,
-            cli=CliOption(("--modern",)),
+        schema.register(
+            Option(
+                "plugins.demo.modern",
+                default=1,
+                cli=CliOption(("--modern",)),
+            )
         )
 
     schema = build_schema(_make_pm(SchemaPlugin(configure)), cli=cli)
@@ -278,9 +285,9 @@ def test_build_schema_freezes_after_legacy_binding_and_cli_generation():
     assert legacy.source == "click"
 
     with pytest.raises(RuntimeError, match="frozen"):
-        schema.add_option("late", default=1)
+        schema.register(Option("late", default=1))
     with pytest.raises(RuntimeError, match="frozen"):
-        schema.for_plugin("demo").add_option("late", default=1)
+        schema.register(Option("plugins.demo.late", default=1))
 
 
 def test_invalidate_schema_reuses_generated_options_and_adds_new_ones():
@@ -291,19 +298,20 @@ def test_invalidate_schema_reuses_generated_options_and_adds_new_ones():
     class DynamicPlugin:
         @hookimpl
         def pytask_config_schema(self, schema):
-            view = schema.for_plugin("demo")
-            view.add_option(
-                "first",
-                default=1,
-                type=int,
-                cli=CliOption(("--first",), is_eager=True),
+            schema.register(
+                Option(
+                    "plugins.demo.first",
+                    default=1,
+                    cli=CliOption(("--first",), is_eager=True),
+                )
             )
             if state["second"]:
-                view.add_option(
-                    "second",
-                    default=2,
-                    type=int,
-                    cli=CliOption(("--second",)),
+                schema.register(
+                    Option(
+                        "plugins.demo.second",
+                        default=2,
+                        cli=CliOption(("--second",)),
+                    )
                 )
 
     pm = _make_pm(DynamicPlugin())
@@ -333,11 +341,12 @@ def test_changed_generated_option_metadata_is_not_silently_reused():
     class ChangingPlugin:
         @hookimpl
         def pytask_config_schema(self, schema):
-            schema.for_plugin("demo").add_option(
-                "switch",
-                default=False,
-                type=bool,
-                cli=CliOption(("--switch",), is_flag=True, is_eager=state["eager"]),
+            schema.register(
+                Option(
+                    "plugins.demo.switch",
+                    default=False,
+                    cli=CliOption(("--switch",), is_flag=True, is_eager=state["eager"]),
+                )
             )
 
     pm = _make_pm(ChangingPlugin())
@@ -359,18 +368,18 @@ def test_schema_generated_cli_option_integrates_with_config_precedence(
             f"""
             from pathlib import Path
 
-            from pytask import CliOption, hookimpl
+            from pytask import CliOption, Option, hookimpl
 
 
             @hookimpl
             def pytask_config_schema(schema):
-                schema.for_plugin("demo").add_option(
-                    "level",
+                schema.register(Option(
+                    "plugins.demo.level",
                     default=1,
                     type=int,
                     help="Demo level.",
                     cli=CliOption(("--schema-demo-level",)),
-                )
+                ))
 
 
             @hookimpl

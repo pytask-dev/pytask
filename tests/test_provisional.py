@@ -7,6 +7,7 @@ import pytest
 
 from _pytask.node_protocols import PTask
 from _pytask.pluginmanager import get_plugin_manager
+from _pytask.run_state import LOCKFILE_STATE
 from _pytask.scheduler import SimpleScheduler
 from pytask import CollectionOutcome
 from pytask import ExitCode
@@ -810,7 +811,9 @@ def test_reject_ambiguous_resolved_provisional_nodes(tmp_path, monkeypatch, is_p
     assert session.scheduler is before["scheduler"]
     assert tmp_path.joinpath("task-ran").exists() is is_product
     assert (
-        session.config["lockfile_state"].get_task_entry("task_module.py::task_example")
+        session.config.stash[LOCKFILE_STATE].get_task_entry(
+            "task_module.py::task_example"
+        )
         is None
     )
 
@@ -1097,14 +1100,14 @@ def test_failed_provisional_product_validation_invalidates_previous_result(tmp_p
 
     first = build(paths=tmp_path)
     assert first.exit_code == ExitCode.OK
-    assert first.config["lockfile_state"].get_task_entry(task_id) is not None
+    assert first.config.stash[LOCKFILE_STATE].get_task_entry(task_id) is not None
     assert output.read_text() == "good"
 
     collision.touch()
     failed = build(paths=tmp_path, force=True)
     assert failed.exit_code == ExitCode.FAILED
     assert output.read_text() == "bad"
-    assert failed.config["lockfile_state"].get_task_entry(task_id) is None
+    assert failed.config.stash[LOCKFILE_STATE].get_task_entry(task_id) is None
 
     collision.unlink()
     recovered = build(paths=tmp_path)

@@ -11,6 +11,7 @@ import click
 from rich.table import Table
 
 from _pytask.click import ColoredCommand
+from _pytask.config.schema import Option
 from _pytask.console import console
 from _pytask.dag_utils import task_and_preceding_tasks
 from _pytask.exceptions import ConfigurationError
@@ -89,36 +90,37 @@ def pytask_config_schema(schema: ConfigSchema) -> None:
 
     """Register marker and expression configuration options."""
     cli_commands = ("build", "clean", "collect", "lock accept", "lock reset")
-    schema.add_option(
-        "strict_markers",
-        default=False,
-        type=bool,
-        help="Raise errors for unknown markers.",
-        commands=("build", "clean", "collect", "lock"),
-        cli=CliOption(("--strict-markers",), commands=cli_commands, is_flag=True),
-    )
-    schema.add_option(
-        "marker_expression",
-        default=None,
-        type=str,
-        help="Select tasks via marker expressions.",
-        commands=("build", "clean", "collect", "lock"),
-        cli=CliOption(
-            ("-m", "marker_expression"),
-            commands=cli_commands,
-            metavar="MARKER_EXPRESSION",
+    schema.register(
+        Option(
+            "strict_markers",
+            default=False,
+            help="Raise errors for unknown markers.",
+            commands=("build", "clean", "collect", "lock"),
+            cli=CliOption(("--strict-markers",), commands=cli_commands, is_flag=True),
         ),
-    )
-    schema.add_option(
-        "expression",
-        default=None,
-        type=str,
-        help="Select tasks via expressions on task ids.",
-        commands=("build", "clean", "collect", "lock"),
-        cli=CliOption(
-            ("-k", "expression"),
-            commands=cli_commands,
-            metavar="EXPRESSION",
+        Option(
+            "marker_expression",
+            default=None,
+            type=str,
+            help="Select tasks via marker expressions.",
+            commands=("build", "clean", "collect", "lock"),
+            cli=CliOption(
+                ("-m", "marker_expression"),
+                commands=cli_commands,
+                metavar="MARKER_EXPRESSION",
+            ),
+        ),
+        Option(
+            "expression",
+            default=None,
+            type=str,
+            help="Select tasks via expressions on task ids.",
+            commands=("build", "clean", "collect", "lock"),
+            cli=CliOption(
+                ("-k", "expression"),
+                commands=cli_commands,
+                metavar="EXPRESSION",
+            ),
         ),
     )
 

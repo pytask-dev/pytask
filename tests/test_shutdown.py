@@ -6,6 +6,8 @@ from unittest.mock import Mock
 import pytest
 
 from _pytask.execution import ExecutionLoop
+from _pytask.run_state import EXECUTOR_FACTORIES
+from pytask import Config
 from pytask import ExecutionStateUnknownError
 from pytask import TaskResult
 from pytask import TaskWithoutPath
@@ -111,14 +113,13 @@ def test_cleanup_preserves_original_exception():
     session = Mock()
     executor = Mock()
     executor.shutdown.side_effect = RuntimeError("shutdown failed")
-    session.config = {
-        "_executor_factories": {
+    session.config = Config({"dry_run": False, "explain": False})
+    session.config.stash.setdefault(EXECUTOR_FACTORIES, {}).update(
+        {
             "first": Mock(return_value=executor),
             "second": Mock(side_effect=ValueError("startup failed")),
-        },
-        "dry_run": False,
-        "explain": False,
-    }
+        }
+    )
     with pytest.raises(ValueError, match="startup failed") as exc:
         ExecutionLoop(session).run()
     assert "shutdown failed" in exc.value.__notes__[0]

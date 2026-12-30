@@ -16,6 +16,7 @@ from typing import cast
 
 from _pytask.mark_utils import get_marks
 from _pytask.outcomes import Exit
+from _pytask.run_state import SHARED_CAPTURE
 
 if TYPE_CHECKING:
     from collections.abc import Generator
@@ -229,7 +230,7 @@ def catch_warnings_for_item(
     ``item`` can be None if we are not in the context of an item execution.
 
     """
-    if task is not None and session.config.get("_shared_capture"):
+    if task is not None and session.config.stash.get(SHARED_CAPTURE, None):
         # Inline generators can overlap pool workers in the same process.
         with capture_task_warnings(
             task,

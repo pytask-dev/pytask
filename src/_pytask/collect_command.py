@@ -13,6 +13,7 @@ from rich.text import Text
 from rich.tree import Tree
 
 from _pytask.click import ColoredCommand
+from _pytask.config.schema import Option
 from _pytask.console import FILE_ICON
 from _pytask.console import PYTHON_ICON
 from _pytask.console import TASK_ICON
@@ -66,13 +67,14 @@ def pytask_config_schema(schema: ConfigSchema) -> None:
     from _pytask.config.schema import CliOption  # noqa: PLC0415
 
     """Register collect configuration options."""
-    schema.add_option(
-        "nodes",
-        default=False,
-        type=bool,
-        help="Show a task's dependencies and products.",
-        commands=("collect",),
-        cli=CliOption(("--nodes",), is_flag=True),
+    schema.register(
+        Option(
+            "nodes",
+            default=False,
+            help="Show a task's dependencies and products.",
+            commands=("collect",),
+            cli=CliOption(("--nodes",), is_flag=True),
+        )
     )
 
 

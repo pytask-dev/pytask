@@ -18,6 +18,7 @@ from rich.style import Style
 from rich.table import Table
 from rich.text import Text
 
+from _pytask.config.schema import Option
 from _pytask.console import console
 from _pytask.console import format_task_name
 from _pytask.logging_utils import TaskExecutionStatus
@@ -26,6 +27,7 @@ from _pytask.outcomes import CollectionOutcome
 from _pytask.outcomes import Exit
 from _pytask.outcomes import TaskOutcome
 from _pytask.pluginmanager import hookimpl
+from _pytask.run_state import PROGRESS_ROUTES
 
 if TYPE_CHECKING:
     from collections.abc import Generator
@@ -46,24 +48,25 @@ def pytask_config_schema(schema: ConfigSchema) -> None:
     from _pytask.config.schema import CliOption  # noqa: PLC0415
 
     """Register live table configuration options."""
-    schema.add_option(
-        "n_entries_in_table",
-        default=15,
-        type=click.IntRange(min=0),
-        help=(
-            "How many entries to display in the table during the execution. "
-            "Tasks which are running are always displayed."
+    schema.register(
+        Option(
+            "n_entries_in_table",
+            default=15,
+            type=click.IntRange(min=0),
+            help=(
+                "How many entries to display in the table during the execution. "
+                "Tasks which are running are always displayed."
+            ),
+            commands=("build",),
+            cli=CliOption(("--n-entries-in-table",)),
         ),
-        commands=("build",),
-        cli=CliOption(("--n-entries-in-table",)),
-    )
-    schema.add_option(
-        "sort_table",
-        default=True,
-        type=bool,
-        help="Sort the table of tasks at the end of the execution.",
-        commands=("build",),
-        cli=CliOption(("--sort-table/--do-not-sort-table",), is_flag=True),
+        Option(
+            "sort_table",
+            default=True,
+            help="Sort the table of tasks at the end of the execution.",
+            commands=("build",),
+            cli=CliOption(("--sort-table/--do-not-sort-table",), is_flag=True),
+        ),
     )
 
 
@@ -95,8 +98,8 @@ def pytask_execute(session: Session) -> Generator[None, None, None]:
     if session.config["verbose"] >= 1:
         live_execution = session.config["pm"].get_plugin("live_execution")
         if live_execution:
-            live_execution.progress_routes = session.config.get(
-                "_progress_routes", set()
+            live_execution.progress_routes = session.config.stash.get(
+                PROGRESS_ROUTES, set()
             )
             live_execution.n_tasks = len(session.tasks)
     return (yield)

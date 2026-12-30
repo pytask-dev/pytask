@@ -19,6 +19,7 @@ from typing import ClassVar
 import click
 
 from _pytask.capture import CaptureManager
+from _pytask.config.schema import Option
 from _pytask.console import console
 from _pytask.live import LiveManager
 from _pytask.node_protocols import PTask
@@ -51,38 +52,38 @@ def pytask_config_schema(schema: ConfigSchema) -> None:
     from _pytask.config.schema import CliOption  # noqa: PLC0415
 
     """Register debugger configuration options."""
-    schema.add_option(
-        "pdb",
-        default=False,
-        type=bool,
-        help="Start the interactive debugger on errors.",
-        commands=("build",),
-        cli=CliOption(("--pdb",), is_flag=True),
-    )
-    schema.add_option(
-        "trace",
-        default=False,
-        type=bool,
-        help="Enter debugger in the beginning of each task.",
-        commands=("build",),
-        cli=CliOption(("--trace",), is_flag=True),
-    )
-    schema.add_option(
-        "pdbcls",
-        default=None,
-        type=str,
-        converter=_parse_pdbcls_config_value,
-        help=(
-            "Start a custom debugger on errors. For example: "
-            "--pdbcls=IPython.terminal.debugger:TerminalPdb"
+    schema.register(
+        Option(
+            "pdb",
+            default=False,
+            help="Start the interactive debugger on errors.",
+            commands=("build",),
+            cli=CliOption(("--pdb",), is_flag=True),
         ),
-        commands=("build",),
-        aliases=("pdb_cls",),
-        alias_deprecation=False,
-        cli=CliOption(
-            ("--pdbcls",),
-            metavar="module_name:class_name",
-            callback=_pdbcls_callback,
+        Option(
+            "trace",
+            default=False,
+            help="Enter debugger in the beginning of each task.",
+            commands=("build",),
+            cli=CliOption(("--trace",), is_flag=True),
+        ),
+        Option(
+            "pdbcls",
+            default=None,
+            type=str,
+            converter=_parse_pdbcls_config_value,
+            help=(
+                "Start a custom debugger on errors. For example: "
+                "--pdbcls=IPython.terminal.debugger:TerminalPdb"
+            ),
+            commands=("build",),
+            aliases=("pdb_cls",),
+            alias_deprecation=False,
+            cli=CliOption(
+                ("--pdbcls",),
+                metavar="module_name:class_name",
+                callback=_pdbcls_callback,
+            ),
         ),
     )
 

@@ -6,6 +6,7 @@ import tomllib
 
 from _pytask.config import commands as config_command
 from _pytask.config.schema import ConfigSchema
+from _pytask.config.schema import Option
 from tests.test_config.cli_helpers import config_cli
 from tests.test_config.cli_helpers import write_config
 
@@ -113,20 +114,19 @@ def test_show_origin_flag_and_key_filter_by_alias_and_dotted_path(
 
 def test_show_toml_and_redacts_secret_values(runner, tmp_path, monkeypatch):
     schema = ConfigSchema()
-    schema.add_option("check_casing_of_paths", default=True, type=bool)
-    schema.add_option("api_token", default="default", type=str, secret=True)
+    schema.register(
+        Option("check_casing_of_paths", default=True),
+        Option("api_token", default="default", secret=True),
+    )
     monkeypatch.setattr(config_command, "build_schema", lambda _pm: schema)
 
-    path = tmp_path / "pyproject.toml"
-    path.write_text(
-        textwrap.dedent(
-            """
+    path = write_config(
+        tmp_path,
+        """
             [tool.pytask]
             check_casing_of_paths = false
             api_token = "supersecret"
-            """
-        ),
-        encoding="utf-8",
+            """,
     )
 
     toml_result = runner.invoke(
@@ -270,10 +270,9 @@ def test_validate_strict_rejects_unknown_key(runner, tmp_path, monkeypatch):
 
 
 def test_migrate_moves_legacy_table_and_preserves_comments(runner, tmp_path):
-    path = tmp_path / "pyproject.toml"
-    path.write_text(
-        textwrap.dedent(
-            """
+    path = write_config(
+        tmp_path,
+        """
             # Project configuration
             [project]
             name = "demo"
@@ -282,9 +281,7 @@ def test_migrate_moves_legacy_table_and_preserves_comments(runner, tmp_path):
             # keep this comment
             check_casing_of_paths = false # inline comment
             task_files = ["task_*.py"]
-            """
-        ),
-        encoding="utf-8",
+            """,
     )
 
     result = runner.invoke(config_cli, ["config", "migrate", "-c", str(path)])
@@ -309,16 +306,13 @@ def test_migrate_moves_legacy_table_and_preserves_comments(runner, tmp_path):
 
 
 def test_migrate_preserves_unknown_and_reports_it(runner, tmp_path):
-    path = tmp_path / "pyproject.toml"
-    path.write_text(
-        textwrap.dedent(
-            """
+    path = write_config(
+        tmp_path,
+        """
             [tool.pytask.ini_options]
             check_casing_of_paths = false
             unknown_thing = 1
-            """
-        ),
-        encoding="utf-8",
+            """,
     )
 
     result = runner.invoke(config_cli, ["config", "migrate", "-c", str(path)])
@@ -330,28 +324,26 @@ def test_migrate_preserves_unknown_and_reports_it(runner, tmp_path):
 
 def test_migrate_alias_key_moves_into_plugins_table(runner, tmp_path, monkeypatch):
     schema = ConfigSchema()
-    schema.add_option("check_casing_of_paths", default=True, type=bool)
-    schema.for_plugin("parallel").add_option(
-        "n_workers",
-        default=1,
-        type=int,
-        aliases=("n_workers",),
+    schema.register(
+        Option("check_casing_of_paths", default=True),
+        Option(
+            "plugins.parallel.n_workers",
+            default=1,
+            aliases=("n_workers",),
+        ),
     )
     monkeypatch.setattr(config_command, "build_schema", lambda _pm: schema)
 
-    path = tmp_path / "pyproject.toml"
-    path.write_text(
-        textwrap.dedent(
-            """
+    path = write_config(
+        tmp_path,
+        """
             [tool.pytask]
             n_workers = 4 # moved comment
             check_casing_of_paths = false
 
             [tool.pytask.plugins.existing]
             foo = "bar"
-            """
-        ),
-        encoding="utf-8",
+            """,
     )
 
     result = runner.invoke(config_cli, ["config", "migrate", "-c", str(path)])
@@ -460,15 +452,12 @@ def test_migrate_discovers_pyproject_in_cwd(runner, tmp_path, monkeypatch):
 
 
 def test_migrate_renames_root_alias_key(runner, tmp_path):
-    path = tmp_path / "pyproject.toml"
-    path.write_text(
-        textwrap.dedent(
-            """
+    path = write_config(
+        tmp_path,
+        """
             [tool.pytask.ini_options]
             pdb_cls = "pdb:Pdb" # custom debugger
-            """
-        ),
-        encoding="utf-8",
+            """,
     )
     result = runner.invoke(config_cli, ["config", "migrate", "-c", str(path)])
     assert result.exit_code == 0, result.output
@@ -496,10 +485,9 @@ def test_migrate_root_alias_target_conflict_fails(runner, tmp_path):
 
 
 def test_migrate_preserves_unrelated_tool_tables_and_section_order(runner, tmp_path):
-    path = tmp_path / "pyproject.toml"
-    path.write_text(
-        textwrap.dedent(
-            """\
+    path = write_config(
+        tmp_path,
+        """\
             # top comment
             [build-system]
             requires = ["hatchling"]
@@ -517,9 +505,7 @@ def test_migrate_preserves_unrelated_tool_tables_and_section_order(runner, tmp_p
 
             [tool.mypy]
             strict = true
-            """
-        ),
-        encoding="utf-8",
+            """,
     )
     result = runner.invoke(config_cli, ["config", "migrate", "-c", str(path)])
     assert result.exit_code == 0, result.output
@@ -617,19 +603,19 @@ def test_migrate_inserts_plugin_table_before_following_section(
     runner, tmp_path, monkeypatch
 ):
     schema = ConfigSchema()
-    schema.add_option("check_casing_of_paths", default=True, type=bool)
-    schema.for_plugin("parallel").add_option(
-        "n_workers",
-        default=1,
-        type=int,
-        aliases=("n_workers",),
+    schema.register(
+        Option("check_casing_of_paths", default=True),
+        Option(
+            "plugins.parallel.n_workers",
+            default=1,
+            aliases=("n_workers",),
+        ),
     )
     monkeypatch.setattr(config_command, "build_schema", lambda _pm: schema)
 
-    path = tmp_path / "pyproject.toml"
-    path.write_text(
-        textwrap.dedent(
-            """\
+    path = write_config(
+        tmp_path,
+        """\
             [tool.pytask.ini_options]
             # comment before n_workers
             n_workers = 4
@@ -637,9 +623,7 @@ def test_migrate_inserts_plugin_table_before_following_section(
             # comment before mypy
             [tool.mypy]
             strict = true
-            """
-        ),
-        encoding="utf-8",
+            """,
     )
 
     result = runner.invoke(config_cli, ["config", "migrate", "-c", str(path)])
@@ -662,16 +646,15 @@ def test_migrate_inserts_new_plugin_table_after_existing_plugins(
     runner, tmp_path, monkeypatch
 ):
     schema = ConfigSchema()
-    schema.for_plugin("parallel").add_option(
-        "n_workers", default=1, type=int, aliases=("n_workers",)
+    schema.register(
+        Option("plugins.parallel.n_workers", default=1, aliases=("n_workers",)),
+        Option("plugins.existing.foo", default=""),
     )
-    schema.add_option("plugins.existing.foo", default="", type=str)
     monkeypatch.setattr(config_command, "build_schema", lambda _pm: schema)
 
-    path = tmp_path / "pyproject.toml"
-    path.write_text(
-        textwrap.dedent(
-            """\
+    path = write_config(
+        tmp_path,
+        """\
             [tool.pytask]
             n_workers = 4
 
@@ -681,9 +664,7 @@ def test_migrate_inserts_new_plugin_table_after_existing_plugins(
             # comment before mypy
             [tool.mypy]
             strict = true
-            """
-        ),
-        encoding="utf-8",
+            """,
     )
 
     result = runner.invoke(config_cli, ["config", "migrate", "-c", str(path)])
@@ -706,54 +687,24 @@ def test_migrate_maps_plugin_aliases_to_canonical_namespaces_and_is_idempotent(
     runner, tmp_path, monkeypatch
 ):
     schema = ConfigSchema()
-    schema.add_option("check_casing_of_paths", default=True, type=bool)
-
-    r_plugin = schema.for_plugin("r")
-    r_plugin.add_option(
-        "serializer", default="rds", type=str, aliases=("r_serializer",)
-    )
-    r_plugin.add_option("suffix", default=".rds", type=str, aliases=("r_suffix",))
-    r_plugin.add_option("options", default=[], type=list, aliases=("r_options",))
-
-    julia = schema.for_plugin("julia")
-    julia.add_option(
-        "serializer", default="serialize", type=str, aliases=("julia_serializer",)
-    )
-    julia.add_option("suffix", default=".jls", type=str, aliases=("julia_suffix",))
-    julia.add_option("options", default=[], type=list, aliases=("julia_options",))
-    julia.add_option("project", default=".", type=str, aliases=("julia_project",))
-
-    stata = schema.for_plugin("stata")
-    stata.add_option(
-        "executable", default="stata", type=str, aliases=("stata_executable",)
-    )
-    stata.add_option("keep_log", default=False, type=bool, aliases=("stata_keep_log",))
-    stata.add_option(
-        "check_log_lines",
-        default=True,
-        type=bool,
-        aliases=("stata_check_log_lines",),
-    )
-
-    latex = schema.for_plugin("latex")
-    latex.add_option(
-        "infer_dependencies",
-        default=True,
-        type=bool,
-        aliases=("latex_infer_dependencies",),
-    )
-
-    parallel = schema.for_plugin("parallel")
-    parallel.add_option("n_workers", default=1, type=int, aliases=("n_workers",))
-    parallel.add_option(
-        "backend", default="sequential", type=str, aliases=("parallel_backend",)
-    )
+    schema.register(Option("check_casing_of_paths", default=True))
+    for plugin, options in {
+        "r": {"serializer": "rds", "suffix": ".rds"},
+        "julia": {"serializer": "serialize", "project": "."},
+        "stata": {"executable": "stata", "keep_log": False, "check_log_lines": True},
+        "latex": {"infer_dependencies": True},
+        "parallel": {"n_workers": 1, "backend": "sequential"},
+    }.items():
+        for key, default in options.items():
+            alias = key if key == "n_workers" else f"{plugin}_{key}"
+            schema.register(
+                Option(f"plugins.{plugin}.{key}", default=default, aliases=(alias,))
+            )
     monkeypatch.setattr(config_command, "build_schema", lambda _pm: schema)
 
-    path = tmp_path / "pyproject.toml"
-    path.write_text(
-        textwrap.dedent(
-            """\
+    path = write_config(
+        tmp_path,
+        """\
             # Project configuration
             [project]
             name = "demo"
@@ -773,9 +724,7 @@ def test_migrate_maps_plugin_aliases_to_canonical_namespaces_and_is_idempotent(
             parallel_backend = "loky"
 
             # trailing comment outside pytask
-            """
-        ),
-        encoding="utf-8",
+            """,
     )
 
     result = runner.invoke(config_cli, ["config", "migrate", "-c", str(path)])

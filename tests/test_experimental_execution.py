@@ -68,11 +68,11 @@ def test_external_backend_and_out_of_order_completion(tmp_path, runner):
     hooks.write_text(
         dedent("""
         from concurrent.futures import Future
-        from pytask import Capacity, Resources, TaskResult, hookimpl
+        from pytask import EXECUTOR_REGISTRY, Capacity, Resources, TaskResult, hookimpl
 
         @hookimpl
         def pytask_post_parse(config):
-            config["executors"].register("external", Backend)
+            config.stash[EXECUTOR_REGISTRY].register("external", Backend)
 
         class Backend:
             def __init__(self, session, *, notify_capacity_changed):

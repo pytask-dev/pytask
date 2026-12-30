@@ -10,7 +10,6 @@ from typing import Any
 from pluggy import HookRelay
 
 from _pytask.config.runtime import Config
-from _pytask.config.runtime import Settings
 from _pytask.dag_graph import DAG
 from _pytask.dag_utils import immediate_task_predecessors
 from _pytask.outcomes import ExitCode
@@ -95,11 +94,6 @@ class Session:
             self._task_reports[key]
             for key in immediate_task_predecessors(task.signature, self.dag)
         ]
-
-    @property
-    def settings(self) -> Settings:
-        """Return a read-only view of the original resolved settings."""
-        return self.config.settings
 
     @classmethod
     def from_config(cls, config: Config | Mapping[str, Any]) -> Session:

@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING
 from rich.padding import Padding
 from rich.panel import Panel
 
+from _pytask.config.schema import Option
 from _pytask.console import console
 from _pytask.console import create_panel_title
 from _pytask.pluginmanager import hookimpl
@@ -38,13 +39,14 @@ def pytask_config_schema(schema: ConfigSchema) -> None:
     from _pytask.config.schema import CliOption  # noqa: PLC0415
 
     """Register warning configuration options."""
-    schema.add_option(
-        "disable_warnings",
-        default=False,
-        type=bool,
-        help="Disables the summary for warnings.",
-        commands=("build",),
-        cli=CliOption(("--disable-warnings",), is_flag=True),
+    schema.register(
+        Option(
+            "disable_warnings",
+            default=False,
+            help="Disables the summary for warnings.",
+            commands=("build",),
+            cli=CliOption(("--disable-warnings",), is_flag=True),
+        )
     )
 
 

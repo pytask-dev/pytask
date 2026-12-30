@@ -10,8 +10,8 @@ from typing import Any
 
 import click
 
+from _pytask.config.compat import read_config_file
 from _pytask.config.runtime import build_bootstrap_state
-from _pytask.config.schema import read_config_file
 from _pytask.exceptions import ConfigurationError
 
 if TYPE_CHECKING:

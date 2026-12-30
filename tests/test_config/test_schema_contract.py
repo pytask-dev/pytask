@@ -8,6 +8,7 @@ import pytest
 from pluggy import PluginManager
 
 from _pytask import hookspecs
+from _pytask.config.compat import bind_legacy_parameter
 from _pytask.config.schema import CliOption
 from _pytask.config.schema import ConfigSchema
 from _pytask.config.schema import Option
@@ -44,14 +45,15 @@ def _make_pm(plugin: object) -> PluginManager:
 
 def test_frozen_schema_rejects_spec_and_default_mutations():
     schema = ConfigSchema()
-    view = schema.for_plugin("demo")
-    view.add_option("level", default=1, type=int)
+    schema.register(Option("plugins.demo.level", default=1))
     caller_default = ["a"]
-    schema.add_option("items", default=caller_default, type=list)
-    schema.add_option(
-        "plugins.demo.settings",
-        default={"nested": ["v"]},
-        type=dict,
+    schema.register(
+        Option("items", default=caller_default, type=list),
+        Option(
+            "plugins.demo.settings",
+            default={"nested": ["v"]},
+            type=dict,
+        ),
     )
     caller_default.append("caller-mutation")
 
@@ -84,13 +86,11 @@ def test_frozen_schema_rejects_spec_and_default_mutations():
     assert schema.get("items") is items
 
     with pytest.raises(RuntimeError, match="frozen"):
-        schema.add_option("late", default=1, type=int)
+        schema.register(Option("late", default=1))
     with pytest.raises(RuntimeError, match="frozen"):
-        view.add_option("late", default=1, type=int)
+        schema.register(Option("plugins.demo.late", default=1))
     with pytest.raises(RuntimeError, match="frozen"):
-        schema.add_click_option(click.Option(["--late"], type=int), "build")
-    with pytest.raises(RuntimeError, match="frozen"):
-        schema.for_plugin("new").add_option("late", default=1, type=int)
+        bind_legacy_parameter(schema, click.Option(["--late"], type=int), "build")
 
 
 def test_freeze_preserves_legacy_click_binding_and_cli_generation():
@@ -112,18 +112,18 @@ def test_freeze_preserves_legacy_click_binding_and_cli_generation():
     class BindingPlugin:
         @hookimpl
         def pytask_config_schema(self, schema):
-            schema.for_plugin("demo").add_option(
-                "level",
-                default=1,
-                type=int,
-                aliases=("level",),
-                commands=("clean",),
-            )
-            schema.for_plugin("demo").add_option(
-                "modern",
-                default=2,
-                type=int,
-                cli=CliOption(("--modern",), help="Modern option."),
+            schema.register(
+                Option(
+                    "plugins.demo.level",
+                    default=1,
+                    aliases=("level",),
+                    commands=("clean",),
+                ),
+                Option(
+                    "plugins.demo.modern",
+                    default=2,
+                    cli=CliOption(("--modern",), help="Modern option."),
+                ),
             )
 
     schema = build_runtime_schema(_make_pm(BindingPlugin()), cli=cli)
@@ -158,9 +158,9 @@ def test_freeze_preserves_legacy_click_binding_and_cli_generation():
     assert "--level" not in clean_params
 
     with pytest.raises(RuntimeError, match="frozen"):
-        schema.add_option("late", default=0, type=int)
+        schema.register(Option("late", default=0))
     with pytest.raises(RuntimeError, match="frozen"):
-        schema.add_click_option(click.Option(("--late",), type=int), "build")
+        bind_legacy_parameter(schema, click.Option(("--late",), type=int), "build")
 
 
 def test_register_compiles_typed_declarations_under_canonical_keys():

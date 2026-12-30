@@ -115,12 +115,14 @@ For example, a repeatable flag uses the normal Click metadata while configuratio
 still store the resulting integer or list:
 
 ```python
-schema.add_option(
-    "verbose",
-    type=click.IntRange(0, 2),
-    default=0,
-    commands=("build",),
-    cli=CliOption(("-v", "--verbose"), count=True),
+schema.register(
+    Option(
+        "verbose",
+        type=click.IntRange(0, 2),
+        default=0,
+        commands=("build",),
+        cli=CliOption(("-v", "--verbose"), count=True),
+    )
 )
 ```
 
@@ -164,9 +166,15 @@ initialize backends, register plugins, or mutate configuration.
 
 Legacy flat-key access (`config["timeout"]`, `config.get(...)`) and mutations remain
 supported for backward compatibility. `config` exposes effective legacy state, while
-`session.settings` is a read-only, isolated view of the original resolved settings and
-their provenance. `config.stash` holds typed process-local derived plugin state. See the
+`session.config.settings` is a read-only, isolated view of the original resolved
+settings and their provenance. `config.stash` holds typed process-local derived plugin
+state. See the
 [configuration migration guide](migrating_configuration.md#plugin-authors).
+
+Experimental execution plugins can register a backend during `pytask_post_parse` through
+`config.stash[EXECUTOR_REGISTRY].register("name", factory)`. Import `EXECUTOR_REGISTRY`
+from `pytask`. The registry owns effective executor definitions.
+`config.settings["executors"]` retains the definitions supplied by the user.
 
 ## Packaging a plugin
 

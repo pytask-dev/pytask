@@ -2,27 +2,22 @@ from __future__ import annotations
 
 import pytest
 
-from _pytask import pluginmanager as pluginmanager_module
 from _pytask.config.validation import validate_config
 from _pytask.executors import COORDINATOR
+from _pytask.run_state import EXECUTOR_REGISTRY
 from pytask import Capacity
 from pytask import ExecutorRegistry
 from pytask import ExitCode
 from pytask import Resources
 from pytask import cli
 from pytask import hookimpl
+from tests.test_config.cli_helpers import register_plugin_for_cli
 
 OPT_IN = ("experimental.execution-engine=true",)
 
 
 def _override_args(overrides: tuple[str, ...]) -> list[str]:
     return [part for override in overrides for part in ("-O", override)]
-
-
-def _register_plugin_for_cli(monkeypatch, plugin: object) -> None:
-    manager = pluginmanager_module.get_plugin_manager()
-    manager.register(plugin)
-    monkeypatch.setattr(pluginmanager_module, "get_plugin_manager", lambda: manager)
 
 
 class _Backend:
@@ -51,7 +46,7 @@ class _RegisterBackends:
         if "executors" not in config:
             return
         for name in ("custom", "threads"):
-            config["executors"].register(name, _Backend)
+            config.stash[EXECUTOR_REGISTRY].register(name, _Backend)
             self.registered.append(name)
 
 
@@ -254,7 +249,7 @@ def test_valid_named_executor_config_accepted_by_validate_and_build(
     tmp_path, monkeypatch, runner, overrides
 ):
     plugin = _RegisterBackends()
-    _register_plugin_for_cli(monkeypatch, plugin)
+    register_plugin_for_cli(monkeypatch, plugin)
     (tmp_path / "task_example.py").write_text(
         "def task_example():\n    pass\n", encoding="utf-8"
     )

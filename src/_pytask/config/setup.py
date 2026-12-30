@@ -11,9 +11,11 @@ from typing import Any
 
 import click
 
+from _pytask.config.compat import bind_legacy_parameter
 from _pytask.config.schema import UNSET
 from _pytask.config.schema import CliOption
 from _pytask.config.schema import ConfigSchema
+from _pytask.config.schema import Option
 from _pytask.config.schema import OptionSpec
 from _pytask.shared import parse_markers
 from _pytask.shared import to_list
@@ -163,7 +165,7 @@ def scan_legacy_click_options(schema: ConfigSchema, cli: click.Group) -> None:
         for param in command.params:
             if getattr(param, "_pytask_schema_key", None) is not None:
                 continue
-            schema.add_click_option(param, command_key)
+            bind_legacy_parameter(schema, param, command_key)
 
 
 def apply_schema_cli(schema: ConfigSchema, cli: click.Group) -> None:
@@ -334,17 +336,8 @@ def invalidate_schema(pm: PluginManager | None = None) -> None:
         _SCHEMAS.pop(pm, None)
 
 
-def _parse_bool_loose(value: Any, _layer: str) -> bool:
-    if isinstance(value, bool):
-        return value
-    if isinstance(value, str):
-        lowered = value.strip().lower()
-        if lowered in {"1", "true", "yes", "on"}:
-            return True
-        if lowered in {"0", "false", "no", "off"}:
-            return False
-    msg = f"Expected a boolean, got {value!r}."
-    raise ValueError(msg)
+def _parse_filters(value: Any, _layer: str) -> list[Any]:
+    return parse_filterwarnings(value)
 
 
 def _parse_markers(value: Any, _layer: str) -> dict[str, str]:
@@ -363,114 +356,105 @@ def _parse_task_files(value: Any, _layer: str) -> list[str]:
 
 
 def _register_core_specs(schema: ConfigSchema) -> None:
-    schema.add_option(
-        "markers",
-        default={},
-        converter=_parse_markers,
-        type=dict,
-        help="Markers and their descriptions.",
-        commands=("*",),
-    )
-    schema.add_option(
-        "task_files",
-        default=["task_*.py"],
-        converter=_parse_task_files,
-        type=list,
-        help="Patterns for task files.",
-        commands=("*",),
-    )
-    schema.add_option(
-        "filterwarnings",
-        default=[],
-        converter=lambda value, _layer: parse_filterwarnings(value),
-        type=list,
-        help="Warning filters.",
-        commands=("*",),
-    )
-    schema.add_option(
-        "check_casing_of_paths",
-        default=True,
-        converter=_parse_bool_loose,
-        type=bool,
-        help="Check file names for differing casings.",
-        commands=("*",),
-    )
-    schema.add_option(
-        "experimental",
-        default={},
-        type=dict,
-        help="Experimental features.",
-        commands=("*",),
-    )
-    schema.add_option(
-        "executors",
-        default={},
-        type=dict,
-        help="Named executor definitions for the experimental execution engine.",
-        commands=("*",),
-    )
-    schema.add_option(
-        "default_executor",
-        default=None,
-        type=str,
-        help="Default executor name.",
-        commands=("*",),
-    )
-    schema.add_option(
-        "default_async_executor",
-        default=None,
-        type=str,
-        help="Default async executor name.",
-        commands=("*",),
-    )
-    schema.add_option(
-        "exclusive_groups",
-        default={},
-        type=dict,
-        help="Exclusive group limits for the experimental execution engine.",
-        commands=("*",),
-    )
-    schema.add_option(
-        "executor",
-        default=None,
-        type=str,
-        help="Executor to use.",
-        commands=("*",),
-    )
-    schema.add_option(
-        "tasks",
-        default=(),
-        converter=lambda value, _layer: value,
-        type=object,
-        help="Tasks passed programmatically.",
-        commands=("build",),
-    )
-    schema.add_option(
-        "lockfile_path",
-        default=None,
-        type=Path,
-        path_base=True,
-        help="Path to lockfile.",
-        commands=("*",),
+    schema.register(
+        Option(
+            "markers",
+            default={},
+            converter=_parse_markers,
+            type=dict,
+            help="Markers and their descriptions.",
+        ),
+        Option(
+            "task_files",
+            default=["task_*.py"],
+            converter=_parse_task_files,
+            type=list,
+            help="Patterns for task files.",
+        ),
+        Option(
+            "filterwarnings",
+            default=[],
+            converter=_parse_filters,
+            type=list,
+            help="Warning filters.",
+        ),
+        Option(
+            "check_casing_of_paths",
+            default=True,
+            help="Check file names for differing casings.",
+        ),
+        Option(
+            "experimental",
+            default={},
+            type=dict,
+            help="Experimental features.",
+        ),
+        Option(
+            "executors",
+            default={},
+            type=dict,
+            help="Named executor definitions for the experimental execution engine.",
+        ),
+        Option(
+            "default_executor",
+            default=None,
+            type=str,
+            help="Default executor name.",
+        ),
+        Option(
+            "default_async_executor",
+            default=None,
+            type=str,
+            help="Default async executor name.",
+        ),
+        Option(
+            "exclusive_groups",
+            default={},
+            type=dict,
+            help="Exclusive group limits for the experimental execution engine.",
+        ),
+        Option(
+            "executor",
+            default=None,
+            type=str,
+            help="Executor to use.",
+        ),
+        Option(
+            "tasks",
+            default=(),
+            converter=lambda value, _layer: value,
+            type=object,
+            help="Tasks passed programmatically.",
+            commands=("build",),
+        ),
+        Option(
+            "lockfile_path",
+            default=None,
+            type=Path,
+            path_base=True,
+            help="Path to lockfile.",
+        ),
     )
 
-    schema.add_option(
-        "paths",
-        default=(),
-        type=list,
-        help="Paths to collect tasks from.",
-        commands=("*",),
-        path_base=True,
+    schema.register(
+        Option(
+            "paths",
+            default=(),
+            type=list,
+            help="Paths to collect tasks from.",
+            path_base=True,
+        )
     )
 
     def _parse_hook_modules(value: Any, _layer: str) -> list[str]:
         return [str(item) for item in to_list(value)]
 
-    schema.add_option(
-        "hook_module",
-        default=(),
-        converter=_parse_hook_modules,
-        type=list,
-        help="Hook module paths or names.",
-        commands=("*",),
+    schema.register(
+        Option(
+            "hook_module",
+            default=(),
+            converter=_parse_hook_modules,
+            type=list,
+            help="Hook module paths or names.",
+        )
     )

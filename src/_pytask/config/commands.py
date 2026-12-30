@@ -13,6 +13,7 @@ from typing import Any
 import click
 import tomlkit
 
+from _pytask.config.compat import unknown_messages
 from _pytask.config.migrate import _atomic_write_text
 from _pytask.config.migrate import _format_diff
 from _pytask.config.migrate import _locate_migration_file
@@ -87,41 +88,6 @@ def _format_origin_flag(show_origin: bool, origin: str) -> str:
     return f"  (origin: {origin})" if show_origin else ""
 
 
-def _unknown_messages(resolved: ResolvedConfig) -> list[str]:
-    messages: list[str] = []
-    schema = resolved.schema
-    for key, entry in resolved.unknown.items():
-        suggestion = schema.nearest(key) if schema is not None else None
-        hint = f" Did you mean {suggestion!r}?" if suggestion else ""
-        messages.append(
-            f"Unknown configuration option {key!r} in {entry.origin}.{hint}"
-        )
-    return messages
-
-
-def _drop_consumed_legacy_unknowns(pm: PluginManager, resolved: ResolvedConfig) -> None:
-    """Ignore unknown keys that a legacy plugin's parse hook consumes."""
-    if not resolved.unknown:
-        return
-
-    config = create_legacy_config(resolved, pm=pm)
-    hook_caller = getattr(pm.hook, "pytask_parse_config", None)
-    if hook_caller is None:
-        return
-    for hookimpl_ in hook_caller.get_hookimpls():
-        plugin = hookimpl_.plugin
-        module_name = getattr(plugin, "__name__", "")
-        if module_name.startswith("_pytask."):
-            continue
-        try:
-            hookimpl_.function(config=config)
-        except Exception:  # noqa: BLE001, S112
-            continue
-    for key in list(resolved.unknown):
-        if key in config._touched or key.split(".")[-1] in config._touched:
-            del resolved.unknown[key]
-
-
 def _resolve_cli_config(
     *,
     config_path: Path | None,
@@ -141,10 +107,8 @@ def _resolve_cli_config(
         warnings.simplefilter("ignore", PytaskWarning)
         resolved = resolve_config(schema, invocation)
 
-    _drop_consumed_legacy_unknowns(pm, resolved)
-
     if strict and resolved.unknown:
-        messages = _unknown_messages(resolved)
+        messages = unknown_messages(resolved)
         msg = "Unknown configuration options in strict mode:\n" + "\n".join(messages)
         raise ConfigurationError(msg)
 
@@ -504,13 +468,7 @@ def validate_command(
         _fail_from_exception(exc)
         return
 
-    unknown_messages = _unknown_messages(resolved)
-    if strict_config and unknown_messages:
-        _fail(
-            "Unknown configuration options in strict mode:\n"
-            + "\n".join(unknown_messages)
-        )
-        return
+    unknown = unknown_messages(resolved)
 
     try:
         config = create_legacy_config(resolved, pm=storage.get())
@@ -528,7 +486,7 @@ def validate_command(
         click.echo(f"Warning: {message}")
     for message in resolved.deprecated:
         click.echo(f"Deprecated: {message}")
-    for message in unknown_messages:
+    for message in unknown:
         click.echo(f"Warning: {message}")
 
     if resolved.config_path is not None:

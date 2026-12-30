@@ -12,6 +12,7 @@ import click
 from click import Context
 
 from _pytask.click import get_command
+from _pytask.config.schema import Option
 from _pytask.config.utils import set_defaults_from_config
 from _pytask.path import import_path
 from _pytask.pluginmanager import hookimpl
@@ -218,7 +219,7 @@ def preload_hook_modules(args: list[str]) -> None:  # noqa: C901, PLR0912
 
     if config_path is not None and config_path.exists() and not hook_modules:
         try:
-            from _pytask.config.schema import read_config_file  # noqa: PLC0415
+            from _pytask.config.compat import read_config_file  # noqa: PLC0415
 
             values, _ = read_config_file(config_path)
         except Exception:  # noqa: BLE001
@@ -258,36 +259,39 @@ def pytask_config_schema(schema: ConfigSchema) -> None:
 
     """Register common CLI and configuration options."""
     common_commands = ("build", "clean", "collect", "lock", "profile")
-    schema.add_option(
-        "ignore",
-        default=[],
-        type=list,
-        converter=_parse_ignore,
-        help=(
-            "A pattern to ignore files or directories. Refer to 'pathlib.Path.match' "
-            "for more info."
+    schema.register(
+        Option(
+            "ignore",
+            default=[],
+            type=list,
+            converter=_parse_ignore,
+            help=(
+                "A pattern to ignore files or directories. "
+                "Refer to 'pathlib.Path.match' "
+                "for more info."
+            ),
+            commands=common_commands,
+            cli=CliOption(("--ignore",), multiple=True),
         ),
-        commands=common_commands,
-        cli=CliOption(("--ignore",), multiple=True),
-    )
-    schema.add_option(
-        "editor_url_scheme",
-        default="file",
-        type=str,
-        help=(
-            "Use file, vscode, pycharm or a custom url scheme to add URLs to task "
-            "ids to quickly jump to the task definition. Use no_link to disable URLs."
+        Option(
+            "editor_url_scheme",
+            default="file",
+            help=(
+                "Use file, vscode, pycharm or a custom url scheme to add URLs to task "
+                "ids to quickly jump to the task definition. "
+                "Use no_link to disable URLs."
+            ),
+            commands=common_commands,
+            cli=CliOption(("--editor-url-scheme",)),
         ),
-        commands=common_commands,
-        cli=CliOption(("--editor-url-scheme",)),
-    )
-    schema.add_option(
-        "verbose",
-        default=1,
-        type=click.IntRange(0, 2),
-        help="Set pytask verbosity: 0 = quiet, 1 = default, 2 = verbose.",
-        commands=("build",),
-        cli=CliOption(("-v", "--verbose")),
+        Option(
+            "verbose",
+            default=1,
+            type=click.IntRange(0, 2),
+            help="Set pytask verbosity: 0 = quiet, 1 = default, 2 = verbose.",
+            commands=("build",),
+            cli=CliOption(("-v", "--verbose")),
+        ),
     )
 
 

@@ -1,52 +1,22 @@
 from __future__ import annotations
 
-import importlib
 import textwrap
 import warnings
 
 import click
 import pytest
 
-from _pytask import pluginmanager as pluginmanager_module
 from _pytask.config.runtime import Config
 from _pytask.config.schema import CliOption
+from _pytask.config.schema import Option
 from _pytask.warnings_utils import PytaskWarning
 from pytask import ExitCode
 from pytask import build
 from pytask import cli
 from pytask import hookimpl
-
-
-def _register_plugin_for_build(monkeypatch: pytest.MonkeyPatch, plugin: object) -> None:
-    build_module = importlib.import_module("_pytask.build")
-    get_plugin_manager = build_module.get_plugin_manager
-
-    def get_plugin_manager_with_plugin():
-        plugin_manager = get_plugin_manager()
-        plugin_manager.register(plugin)
-        return plugin_manager
-
-    monkeypatch.setattr(
-        build_module, "get_plugin_manager", get_plugin_manager_with_plugin
-    )
-
-
-def _register_plugin_for_cli(monkeypatch: pytest.MonkeyPatch, plugin: object):
-    real_get_plugin_manager = pluginmanager_module.get_plugin_manager
-    plugin_manager = real_get_plugin_manager()
-    plugin_manager.register(plugin)
-    monkeypatch.setattr(
-        pluginmanager_module,
-        "get_plugin_manager",
-        lambda: plugin_manager,
-    )
-    return plugin_manager
-
-
-def _write_config(tmp_path, content: str):
-    path = tmp_path / "pyproject.toml"
-    path.write_text(textwrap.dedent(content), encoding="utf-8")
-    return path
+from tests.test_config.cli_helpers import register_plugin_for_build
+from tests.test_config.cli_helpers import register_plugin_for_cli
+from tests.test_config.cli_helpers import write_config
 
 
 def _write_hook_plugin(tmp_path, record_path):
@@ -57,19 +27,19 @@ def _write_hook_plugin(tmp_path, record_path):
             from pathlib import Path
 
             import click
-            from pytask import CliOption, hookimpl
+            from pytask import CliOption, Option, hookimpl
 
 
             @hookimpl
             def pytask_config_schema(schema):
-                schema.for_plugin("contract").add_option(
-                    "level",
+                schema.register(Option(
+                    "plugins.contract.level",
                     type=click.IntRange(1, 10),
                     default=2,
                     help="Contract level.",
                     aliases=("contract_level",),
                     cli=CliOption(("--contract-level",), help="Contract level."),
-                )
+                ))
 
 
             @hookimpl
@@ -91,13 +61,15 @@ class ContractPlugin:
 
     @hookimpl
     def pytask_config_schema(self, schema):
-        schema.for_plugin("contract").add_option(
-            "level",
-            type=click.IntRange(1, 10),
-            default=2,
-            help="Contract level.",
-            aliases=("contract_level",),
-            cli=CliOption(("--contract-level",), help="Contract level."),
+        schema.register(
+            Option(
+                "plugins.contract.level",
+                type=click.IntRange(1, 10),
+                default=2,
+                help="Contract level.",
+                aliases=("contract_level",),
+                cli=CliOption(("--contract-level",), help="Contract level."),
+            )
         )
 
     @hookimpl
@@ -115,11 +87,12 @@ class ValidationPlugin:
 
     @hookimpl
     def pytask_config_schema(self, schema):
-        schema.for_plugin("check").add_option(
-            "limit",
-            type=int,
-            default=1,
-            aliases=("check_limit",),
+        schema.register(
+            Option(
+                "plugins.check.limit",
+                default=1,
+                aliases=("check_limit",),
+            )
         )
 
     @hookimpl
@@ -148,7 +121,7 @@ def test_precedence_defaults_file_override_cli_and_python(
     plugin_path = _write_hook_plugin(tmp_path, record_path)
 
     def run_cli(config_content, extra_args=()):
-        _write_config(tmp_path, config_content)
+        write_config(tmp_path, config_content)
         result = runner.invoke(
             cli,
             [
@@ -180,14 +153,14 @@ def test_precedence_defaults_file_override_cli_and_python(
     )
 
     plugin = ContractPlugin()
-    _register_plugin_for_build(monkeypatch, plugin)
+    register_plugin_for_build(monkeypatch, plugin)
 
-    _write_config(tmp_path, "[tool.pytask]\n")
+    write_config(tmp_path, "[tool.pytask]\n")
     session = build(paths=tmp_path)
     assert session.exit_code == ExitCode.OK
     assert session.config.get_value("plugins.contract.level") == 2
 
-    _write_config(tmp_path, "[tool.pytask.plugins.contract]\nlevel = 3\n")
+    write_config(tmp_path, "[tool.pytask.plugins.contract]\nlevel = 3\n")
     session = build(paths=tmp_path)
     assert session.exit_code == ExitCode.OK
     assert session.config.get_value("plugins.contract.level") == 3
@@ -209,7 +182,7 @@ def test_dedicated_cli_alias_spelling_has_no_deprecation_warning(tmp_path, runne
     (tmp_path / "task_x.py").write_text("def task_x(): pass\n")
     record_path = tmp_path / "recorded.txt"
     plugin_path = _write_hook_plugin(tmp_path, record_path)
-    _write_config(tmp_path, "[tool.pytask.plugins.contract]\nlevel = 3\n")
+    write_config(tmp_path, "[tool.pytask.plugins.contract]\nlevel = 3\n")
 
     with warnings.catch_warnings(record=True) as records:
         warnings.simplefilter("always")
@@ -238,7 +211,7 @@ def test_override_alias_warns_but_canonical_override_does_not(tmp_path, runner):
     (tmp_path / "task_x.py").write_text("def task_x(): pass\n")
     record_path = tmp_path / "recorded.txt"
     plugin_path = _write_hook_plugin(tmp_path, record_path)
-    _write_config(tmp_path, "[tool.pytask]\n")
+    write_config(tmp_path, "[tool.pytask]\n")
 
     with warnings.catch_warnings(record=True) as records:
         warnings.simplefilter("always")
@@ -293,15 +266,15 @@ def test_deprecated_flat_alias_warns_for_file_and_python_arguments(
 ):
     (tmp_path / "task_x.py").write_text("def task_x(): pass\n")
     plugin = ContractPlugin()
-    _register_plugin_for_build(monkeypatch, plugin)
+    register_plugin_for_build(monkeypatch, plugin)
 
-    _write_config(tmp_path, "[tool.pytask]\ncontract_level = 3\n")
+    write_config(tmp_path, "[tool.pytask]\ncontract_level = 3\n")
     with pytest.warns(PytaskWarning, match="contract_level"):
         session = build(paths=tmp_path)
     assert session.exit_code == ExitCode.OK
     assert session.config.get_value("plugins.contract.level") == 3
 
-    _write_config(tmp_path, "[tool.pytask]\n")
+    write_config(tmp_path, "[tool.pytask]\n")
     with pytest.warns(PytaskWarning, match="contract_level"):
         session = build(paths=tmp_path, contract_level=4)
     assert session.exit_code == ExitCode.OK
@@ -327,7 +300,7 @@ def test_strict_config_rejects_migrated_alias_but_accepts_canonical_key(
     record_path = tmp_path / "recorded.txt"
     plugin_path = _write_hook_plugin(tmp_path, record_path)
 
-    _write_config(tmp_path, "[tool.pytask]\ncontract_level = 3\n")
+    write_config(tmp_path, "[tool.pytask]\ncontract_level = 3\n")
     result = runner.invoke(
         cli,
         [
@@ -341,7 +314,7 @@ def test_strict_config_rejects_migrated_alias_but_accepts_canonical_key(
     assert result.exit_code == ExitCode.CONFIGURATION_FAILED
     assert "contract_level" in result.output
 
-    _write_config(tmp_path, "[tool.pytask]\n")
+    write_config(tmp_path, "[tool.pytask]\n")
     result = runner.invoke(
         cli,
         [
@@ -357,7 +330,7 @@ def test_strict_config_rejects_migrated_alias_but_accepts_canonical_key(
     assert result.exit_code == ExitCode.CONFIGURATION_FAILED
     assert "contract_level" in result.output
 
-    _write_config(tmp_path, "[tool.pytask.plugins.contract]\nlevel = 3\n")
+    write_config(tmp_path, "[tool.pytask.plugins.contract]\nlevel = 3\n")
     result = runner.invoke(
         cli,
         [
@@ -376,7 +349,7 @@ def test_cli_and_python_parity_for_validation(tmp_path, monkeypatch, runner):
     (tmp_path / "task_x.py").write_text("def task_x(): pass\n")
     record_path = tmp_path / "recorded.txt"
     plugin_path = _write_hook_plugin(tmp_path, record_path)
-    _write_config(tmp_path, "[tool.pytask.plugins.contract]\nlevel = 3\n")
+    write_config(tmp_path, "[tool.pytask.plugins.contract]\nlevel = 3\n")
 
     result = runner.invoke(
         cli,
@@ -407,14 +380,14 @@ def test_cli_and_python_parity_for_validation(tmp_path, monkeypatch, runner):
     assert "11" in result.output
 
     plugin = ContractPlugin()
-    _register_plugin_for_build(monkeypatch, plugin)
+    register_plugin_for_build(monkeypatch, plugin)
     session = build(paths=tmp_path, **{"plugins.contract.level": 5})
     assert session.exit_code == ExitCode.OK
 
     session = build(paths=tmp_path, **{"plugins.contract.level": 11})
     assert session.exit_code == ExitCode.CONFIGURATION_FAILED
 
-    _write_config(tmp_path, "[tool.pytask.plugins.contract]\nlevel = 11\n")
+    write_config(tmp_path, "[tool.pytask.plugins.contract]\nlevel = 11\n")
     result = runner.invoke(
         cli,
         [
@@ -434,12 +407,13 @@ def test_validation_hook_runs_in_config_validate_without_backend_init(
     tmp_path, monkeypatch, runner
 ):
     plugin = ValidationPlugin()
-    _register_plugin_for_cli(monkeypatch, plugin)
-    config_path = _write_config(
+    register_plugin_for_cli(monkeypatch, plugin)
+    config_path = write_config(
         tmp_path,
         """
         [tool.pytask.plugins.check]
         limit = 4
+        unknown = 1
         """,
     )
 
@@ -449,9 +423,10 @@ def test_validation_hook_runs_in_config_validate_without_backend_init(
     )
     assert result.exit_code == 0, result.output
     assert "OK:" in result.output
+    assert "plugins.check.unknown" in result.output
     assert plugin.events == [("validate", 4)]
 
-    _write_config(
+    write_config(
         tmp_path,
         """
         [tool.pytask.plugins.check]
@@ -468,7 +443,7 @@ def test_validation_hook_runs_in_config_validate_without_backend_init(
 
 
 def test_config_validate_catches_core_validation_errors(tmp_path, runner):
-    config_path = _write_config(
+    config_path = write_config(
         tmp_path,
         """
         [tool.pytask]
@@ -488,7 +463,7 @@ def test_config_validate_catches_core_validation_errors(tmp_path, runner):
 
 def test_validation_hook_runs_in_configure_before_parse(tmp_path, monkeypatch):
     (tmp_path / "task_x.py").write_text("def task_x(): pass\n")
-    _write_config(
+    write_config(
         tmp_path,
         """
         [tool.pytask.plugins.check]
@@ -496,7 +471,7 @@ def test_validation_hook_runs_in_configure_before_parse(tmp_path, monkeypatch):
         """,
     )
     plugin = ValidationPlugin()
-    _register_plugin_for_build(monkeypatch, plugin)
+    register_plugin_for_build(monkeypatch, plugin)
 
     session = build(paths=tmp_path)
     assert session.exit_code == ExitCode.OK
@@ -506,7 +481,7 @@ def test_validation_hook_runs_in_configure_before_parse(tmp_path, monkeypatch):
         ("post_parse", 5),
     ]
 
-    _write_config(
+    write_config(
         tmp_path,
         """
         [tool.pytask.plugins.check]

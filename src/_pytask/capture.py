@@ -49,6 +49,7 @@ from typing import final
 from _pytask.capture_utils import CaptureMethod
 from _pytask.capture_utils import ShowCapture
 from _pytask.click import EnumChoice
+from _pytask.config.schema import Option
 from _pytask.pluginmanager import hookimpl
 
 if TYPE_CHECKING:
@@ -68,29 +69,30 @@ def pytask_config_schema(schema: ConfigSchema) -> None:
     from _pytask.config.schema import CliOption  # noqa: PLC0415
 
     """Register capture configuration options."""
-    schema.add_option(
-        "capture",
-        default=CaptureMethod.FD,
-        type=EnumChoice(CaptureMethod),
-        help="Per task capturing method.",
-        commands=("build",),
-        cli=CliOption(("--capture",), type=EnumChoice(CaptureMethod)),
-    )
-    schema.add_option(
-        "s",
-        default=False,
-        type=bool,
-        help="Shortcut for --capture=no.",
-        commands=("build",),
-        cli=CliOption(("-s",), is_flag=True),
-    )
-    schema.add_option(
-        "show_capture",
-        default=ShowCapture.ALL,
-        type=EnumChoice(ShowCapture),
-        help="Choose which captured output should be shown for failed tasks.",
-        commands=("build",),
-        cli=CliOption(("--show-capture",), type=EnumChoice(ShowCapture)),
+    schema.register(
+        Option(
+            "capture",
+            default=CaptureMethod.FD,
+            type=EnumChoice(CaptureMethod),
+            help="Per task capturing method.",
+            commands=("build",),
+            cli=CliOption(("--capture",), type=EnumChoice(CaptureMethod)),
+        ),
+        Option(
+            "s",
+            default=False,
+            help="Shortcut for --capture=no.",
+            commands=("build",),
+            cli=CliOption(("-s",), is_flag=True),
+        ),
+        Option(
+            "show_capture",
+            default=ShowCapture.ALL,
+            type=EnumChoice(ShowCapture),
+            help="Choose which captured output should be shown for failed tasks.",
+            commands=("build",),
+            cli=CliOption(("--show-capture",), type=EnumChoice(ShowCapture)),
+        ),
     )
 
 

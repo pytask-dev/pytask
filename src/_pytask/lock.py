@@ -12,6 +12,7 @@ import click
 
 from _pytask.click import ColoredCommand
 from _pytask.click import ColoredGroup
+from _pytask.config.schema import Option
 from _pytask.console import console
 from _pytask.dag import create_dag
 from _pytask.dag_utils import task_and_preceding_tasks
@@ -32,6 +33,7 @@ from _pytask.node_protocols import PTask
 from _pytask.outcomes import ExitCode
 from _pytask.pluginmanager import hookimpl
 from _pytask.pluginmanager import storage
+from _pytask.run_state import LOCKFILE_STATE
 from _pytask.session import Session
 from _pytask.traceback import Traceback
 
@@ -172,7 +174,7 @@ def _plan_accept_changes(session: Session) -> list[_PlannedChange]:
             msg = f"{task_id!r} has no state and cannot be accepted."
             raise ExecutionError(msg)
 
-        existing = session.config["lockfile_state"].get_task_entry(entry.id)
+        existing = session.config.stash[LOCKFILE_STATE].get_task_entry(entry.id)
         if existing != entry:
             planned_changes.append(_PlannedChange(task_id=entry.id, entry=entry))
 
@@ -185,14 +187,14 @@ def _plan_reset_changes(session: Session) -> list[_PlannedChange]:
 
     for task in _select_tasks_exact(session):
         task_id = build_portable_task_id(task, root)
-        if session.config["lockfile_state"].get_task_entry(task_id) is not None:
+        if session.config.stash[LOCKFILE_STATE].get_task_entry(task_id) is not None:
             planned_changes.append(_PlannedChange(task_id=task_id))
 
     return planned_changes
 
 
 def _plan_clean_changes(session: Session) -> list[_PlannedChange]:
-    state: LockfileState = session.config["lockfile_state"]
+    state: LockfileState = session.config.stash[LOCKFILE_STATE]
     current_task_ids = {
         build_portable_task_id(task, session.config["root"]) for task in session.tasks
     }
@@ -222,7 +224,7 @@ def _apply_changes(
     if not accepted:
         return []
 
-    state: LockfileState = session.config["lockfile_state"]
+    state: LockfileState = session.config.stash[LOCKFILE_STATE]
     entries = [change.entry for change in accepted if change.entry is not None]
     if entries:
         state.set_task_entries(entries)
@@ -276,7 +278,7 @@ def _run_lock_command(
             # has no net changes. Flush it so replayed entries are persisted and the
             # journal is removed.
             if not session.config["dry_run"]:
-                session.config["lockfile_state"].flush()
+                session.config.stash[LOCKFILE_STATE].flush()
 
             console.print()
             console.rule(style="default")
@@ -306,13 +308,14 @@ def pytask_config_schema(schema: ConfigSchema) -> None:
     from _pytask.config.schema import CliOption  # noqa: PLC0415
 
     """Register lock command configuration options."""
-    schema.add_option(
-        "yes",
-        default=False,
-        type=bool,
-        help="Apply the changes without prompting for confirmation.",
-        commands=("lock",),
-        cli=CliOption(("-y", "--yes"), is_flag=True),
+    schema.register(
+        Option(
+            "yes",
+            default=False,
+            help="Apply the changes without prompting for confirmation.",
+            commands=("lock",),
+            cli=CliOption(("-y", "--yes"), is_flag=True),
+        )
     )
 
 

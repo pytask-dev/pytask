@@ -1,0 +1,222 @@
+"""Compatibility with pre-schema TOML, Click options and configuration hooks."""
+
+from __future__ import annotations
+
+import tomllib
+from typing import TYPE_CHECKING
+from typing import Any
+
+import click
+
+from _pytask.config.schema import ConfigSchema
+from _pytask.config.schema import OptionSpec
+from _pytask.config.schema import _clone_config_value
+from _pytask.config.schema import _parse_bool
+from _pytask.config.schema import is_unset
+from _pytask.exceptions import ConfigurationError
+from _pytask.shared import to_list
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+    from collections.abc import Collection
+    from pathlib import Path
+
+    from _pytask.config.resolver import RawEntry
+    from _pytask.config.resolver import ResolvedConfig
+    from _pytask.config.runtime import Config
+    from _pytask.config.runtime import ConfigInvocation
+
+
+def read_config_file(
+    path: Path,
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Read pytask configuration from a TOML file.
+
+    Returns a tuple of (config values, metadata). Supports both the new
+    ``[tool.pytask]`` table and the legacy ``[tool.pytask.ini_options]`` table.
+    """
+    try:
+        data = tomllib.loads(path.read_text(encoding="utf-8"))
+    except tomllib.TOMLDecodeError as e:
+        msg = f"Could not parse configuration file {path}: {e}"
+        raise ConfigurationError(msg) from None
+    except OSError as e:
+        msg = f"Could not read configuration file {path}: {e}"
+        raise ConfigurationError(msg) from None
+
+    tool = data.get("tool", {})
+    pytask_table = tool.get("pytask") if isinstance(tool, dict) else None
+    if not isinstance(pytask_table, dict):
+        return {}, {"table": None, "legacy": False}
+    if "ini_options" not in pytask_table:
+        return pytask_table, {"table": "tool.pytask", "legacy": False}
+    if len(pytask_table) > 1:
+        msg = (
+            f"{path} defines both [tool.pytask] and [tool.pytask.ini_options]. "
+            "Keep one table or run 'pytask config migrate'."
+        )
+        raise ConfigurationError(msg)
+
+    legacy = pytask_table["ini_options"]
+    if isinstance(legacy, dict):
+        return legacy, {"table": "tool.pytask.ini_options", "legacy": True}
+    return {}, {"table": "tool.pytask", "legacy": False}
+
+
+def bind_legacy_parameter(
+    schema: ConfigSchema, param: click.Parameter, command: str
+) -> None:
+    """Import an external Click parameter, or extend an existing binding."""
+    name = param.name
+    if not name or name in {
+        "config",
+        "help",
+        "version",
+        "override",
+        "strict_config",
+        "no_config",
+    }:
+        return
+    if getattr(param, "hidden", False) or not param.expose_value:
+        return
+    spec = schema.get(schema.resolve_cli_name(name))
+    if spec is None:
+        multiple = bool(getattr(param, "multiple", False))
+        default = _normalize_click_default(param.default, multiple=multiple)
+        spec = OptionSpec(
+            key=name,
+            _default=_clone_config_value(default),
+            converter=_click_converter(param, multiple=multiple),
+            help=getattr(param, "help", "") or "",
+            type_name=_describe_click_type(param),
+            value_type=param.type,
+            commands=(command,),
+            cli_names=(name,),
+            source="click",
+            path_base=isinstance(param.type, click.Path),
+        )
+    schema.bind_click(spec, name, command)
+
+
+def _normalize_click_default(value: Any, *, multiple: bool) -> Any:
+    if is_unset(value):
+        return () if multiple else None
+    if multiple and value is None:
+        return ()
+    return value
+
+
+def _describe_click_type(param: click.Parameter) -> str:
+    if bool(getattr(param, "is_flag", False)):
+        return "bool"
+    param_type = getattr(param, "type", None)
+    return getattr(param_type, "name", type(param_type).__name__)
+
+
+def _click_converter(  # noqa: C901
+    param: click.Parameter, *, multiple: bool
+) -> Callable[[Any, str], Any]:
+    param_type = getattr(param, "type", None)
+    is_bool_flag = bool(getattr(param, "is_flag", False))
+
+    def convert(value: Any, layer: str) -> Any:
+        if multiple:
+            value = to_list(value)
+            if layer == "file" and isinstance(value, str):
+                value = [value]
+            return [convert_one(v, layer) for v in value]
+        return convert_one(value, layer)
+
+    def convert_one(value: Any, layer: str) -> Any:
+        if layer == "cli" and not isinstance(value, str):
+            return value
+        if is_bool_flag and isinstance(value, str):
+            return _parse_bool(value)
+        if getattr(param, "name", None) == "paths":
+            return value
+        if param_type is None:
+            return value
+        try:
+            return param_type.convert(value, param, None)
+        except click.BadParameter as e:
+            enum_type = getattr(param_type, "enum_type", None)
+            if enum_type is not None:
+                values = [member.value for member in enum_type]
+                msg = (
+                    f"Value {value!r} is not a valid {enum_type!r}. "
+                    f"Valid values are {values}."
+                )
+                raise ValueError(msg) from None
+            raise ValueError(e.format_message()) from None
+        except Exception as e:  # noqa: BLE001
+            msg = str(e) or f"Invalid value {value!r}."
+            raise ValueError(msg) from None
+
+    return convert
+
+
+def overlay_raw_config(
+    config: Config,
+    schema: ConfigSchema,
+    raw_config: dict[str, Any],
+    invocation: ConfigInvocation,
+) -> None:
+    """Preserve modifications made to raw_config by legacy plugin wrappers."""
+    from _pytask.config.resolver import _expand_nested_values  # noqa: PLC0415
+
+    file_keys = set(invocation.file_values or {})
+    if invocation.file_values:
+        file_keys.update(_expand_nested_values(schema, invocation.file_values))
+    for key, value in raw_config.items():
+        if key in {"config", "command"} or is_unset(value):
+            continue
+        if (
+            key in invocation.cli_values
+            or key in invocation.api_values
+            or key in file_keys
+        ):
+            continue
+        origin = config.settings.get_origin(key)
+        if origin is not None and origin.layer == "override":
+            continue
+        spec = schema.get(key)
+        if spec is None:
+            continue
+        try:
+            if value == spec.default:
+                continue
+        except Exception:  # noqa: BLE001, S112
+            continue
+        if key in config and config.get(key) == value:
+            continue
+        config[key] = value
+
+
+def unknown_messages(
+    resolved: ResolvedConfig, consumed: Collection[str] = ()
+) -> list[str]:
+    """Diagnose unregistered keys, excluding exact reads by legacy hooks."""
+    messages: list[str] = []
+    schema = resolved.schema
+    for key, entry in resolved.unknown.items():
+        if key in consumed:
+            continue
+        suggestion = schema.nearest(key)
+        hint = f" Did you mean {suggestion!r}?" if suggestion else ""
+        messages.append(
+            f"Unknown configuration option {key!r} in {entry.origin}.{hint}"
+        )
+    return messages
+
+
+def warn_alias(resolved: ResolvedConfig, spec: OptionSpec, entry: RawEntry) -> None:
+    """Warn for old input names while keeping declared CLI spellings valid."""
+    if not spec.alias_deprecation:
+        return
+    if entry.origin.layer == "cli" and entry.key in (spec.cli_option, *spec.cli_names):
+        return
+    message = spec.deprecated or (
+        f"Configuration option {entry.key!r} is deprecated and will be "
+        f"removed in pytask 0.9; use {spec.key!r}."
+    )
+    resolved.deprecated.append(f"{message} (from {entry.origin})")

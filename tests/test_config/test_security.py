@@ -13,6 +13,7 @@ from _pytask.config.runtime import ConfigInvocation
 from _pytask.config.runtime import create_legacy_config
 from _pytask.config.schema import CliOption
 from _pytask.config.schema import ConfigSchema
+from _pytask.config.schema import Option
 from _pytask.config.setup import build_schema as build_runtime_schema
 from _pytask.pluginmanager import hookimpl
 from _pytask.shared import parse_markers
@@ -22,32 +23,34 @@ from tests.test_config.cli_helpers import write_config
 
 def _secret_schema() -> ConfigSchema:
     schema = ConfigSchema()
-    schema.add_option(
-        "api_token",
-        default="default-token",
-        type=str,
-        aliases=("token",),
-        secret=True,
-    )
-    schema.add_option("socket_secret", default=False, type=bool, secret=True)
-    schema.add_option(
-        "markers",
-        default={},
-        converter=lambda value, _layer: parse_markers(value),
-        type=dict,
+    schema.register(
+        Option(
+            "api_token",
+            default="default-token",
+            aliases=("token",),
+            secret=True,
+        ),
+        Option("socket_secret", default=False, secret=True),
+        Option(
+            "markers",
+            default={},
+            converter=lambda value, _layer: parse_markers(value),
+            type=dict,
+        ),
     )
     return schema
 
 
 def test_flat_dict_is_derived_from_canonical_values(tmp_path):
     schema = ConfigSchema()
-    schema.add_option("plugins.demo.level", default=1, type=int, aliases=("level",))
-    schema.add_option(
-        "plugins.demo.token",
-        default="default-token",
-        type=str,
-        aliases=("token",),
-        secret=True,
+    schema.register(
+        Option("plugins.demo.level", default=1, aliases=("level",)),
+        Option(
+            "plugins.demo.token",
+            default="default-token",
+            aliases=("token",),
+            secret=True,
+        ),
     )
 
     resolved = resolve_config(
@@ -319,26 +322,28 @@ def _assert_secret_absent(result, *secrets: str) -> None:
 
 def _synthetic_security_schema() -> ConfigSchema:
     schema = ConfigSchema()
-    schema.add_option("ordinary_option", default="visible-default", type=str)
-    schema.add_option(
-        "api_token",
-        default=_FAKE_SECRET_DEFAULT,
-        type=str,
-        aliases=("token",),
-        secret=True,
-    )
-    schema.add_option(
-        "credentials",
-        default={"password": _FAKE_NESTED_SECRET_DEFAULT},
-        type=dict,
-        secret=True,
-    )
-    schema.add_option("socket_secret", default=False, type=bool, secret=True)
-    schema.add_option(
-        "markers",
-        default={},
-        converter=lambda value, _layer: parse_markers(value),
-        type=dict,
+    schema.register(
+        Option("ordinary_option", default="visible-default"),
+        Option(
+            "api_token",
+            default=_FAKE_SECRET_DEFAULT,
+            type=str,
+            aliases=("token",),
+            secret=True,
+        ),
+        Option(
+            "credentials",
+            default={"password": _FAKE_NESTED_SECRET_DEFAULT},
+            type=dict,
+            secret=True,
+        ),
+        Option("socket_secret", default=False, secret=True),
+        Option(
+            "markers",
+            default={},
+            converter=lambda value, _layer: parse_markers(value),
+            type=dict,
+        ),
     )
     return schema
 
@@ -576,11 +581,13 @@ def test_invalid_secret_values_and_defaults_are_redacted_on_all_streams(
     assert "socket_secret" in validate.output
 
     bad_default_schema = ConfigSchema()
-    bad_default_schema.add_option(
-        "bad_secret",
-        default="FAKE-INVALID-DEFAULT-SECRET",
-        type=bool,
-        secret=True,
+    bad_default_schema.register(
+        Option(
+            "bad_secret",
+            default="FAKE-INVALID-DEFAULT-SECRET",
+            type=bool,
+            secret=True,
+        )
     )
     monkeypatch.setattr(config_command, "build_schema", lambda _pm: bad_default_schema)
     bad_default = runner.invoke(
@@ -595,23 +602,23 @@ def test_generated_cli_help_redacts_secret_defaults(runner):
     class SecretCliPlugin:
         @hookimpl
         def pytask_config_schema(self, schema):
-            schema.add_option(
-                "ordinary_option",
-                default="visible-default",
-                type=str,
-                help="Ordinary option.",
-                cli=CliOption(("--ordinary-option",), help="Ordinary option."),
-            )
-            schema.add_option(
-                "api_token",
-                default="FAKE-CLI-HELP-SECRET",
-                type=str,
-                help="API token.",
-                secret=True,
-                cli=CliOption(
-                    ("--api-token",),
+            schema.register(
+                Option(
+                    "ordinary_option",
+                    default="visible-default",
+                    help="Ordinary option.",
+                    cli=CliOption(("--ordinary-option",), help="Ordinary option."),
+                ),
+                Option(
+                    "api_token",
+                    default="FAKE-CLI-HELP-SECRET",
                     help="API token.",
-                    click_kwargs={"show_default": True},
+                    secret=True,
+                    cli=CliOption(
+                        ("--api-token",),
+                        help="API token.",
+                        click_kwargs={"show_default": True},
+                    ),
                 ),
             )
 

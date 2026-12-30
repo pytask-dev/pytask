@@ -8,15 +8,13 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 from typing import Any
 
-from _pytask.config.resolver import _expand_nested_values
+from _pytask.config.compat import overlay_raw_config
+from _pytask.config.compat import unknown_messages
 from _pytask.config.resolver import resolve_config
 from _pytask.config.runtime import Config
-from _pytask.config.runtime import ConfigInvocation
 from _pytask.config.runtime import create_legacy_config
 from _pytask.config.runtime import get_active_invocation
 from _pytask.config.runtime import prepare_programmatic_invocation
-from _pytask.config.schema import ConfigSchema
-from _pytask.config.schema import is_unset
 from _pytask.config.setup import build_schema
 from _pytask.config.utils import is_experimental_execution
 from _pytask.config.validation import validate_config
@@ -26,6 +24,9 @@ from _pytask.exclusive import parse_group_limits
 from _pytask.executors import ExecutorRegistry
 from _pytask.executors import SequentialExecutor
 from _pytask.pluginmanager import hookimpl
+from _pytask.run_state import EXECUTOR_FACTORIES
+from _pytask.run_state import EXECUTOR_REGISTRY
+from _pytask.run_state import GROUP_LIMITS
 from _pytask.shared import parse_markers
 from _pytask.shared import to_list
 from _pytask.warnings_utils import PytaskWarning
@@ -81,41 +82,6 @@ def is_file_system_case_sensitive() -> bool:
 IS_FILE_SYSTEM_CASE_SENSITIVE = is_file_system_case_sensitive()
 
 
-def _overlay_raw_config(
-    config: Config,
-    schema: ConfigSchema,
-    raw_config: dict[str, Any],
-    invocation: ConfigInvocation,
-) -> None:
-    """Preserve modifications made to raw_config by legacy plugin wrappers."""
-    file_keys = set(invocation.file_values or {})
-    if invocation.file_values:
-        file_keys.update(_expand_nested_values(schema, invocation.file_values))
-    for key, value in raw_config.items():
-        if key in {"config", "command"} or is_unset(value):
-            continue
-        if (
-            key in invocation.cli_values
-            or key in invocation.api_values
-            or key in file_keys
-        ):
-            continue
-        origin = config.settings.get_origin(key)
-        if origin is not None and origin.layer == "override":
-            continue
-        spec = schema.get(key)
-        if spec is None:
-            continue
-        try:
-            if value == spec.default:
-                continue
-        except Exception:  # noqa: BLE001, S112
-            continue
-        if key in config and config.get(key) == value:
-            continue
-        config[key] = value
-
-
 @hookimpl
 def pytask_configure(pm: PluginManager, raw_config: dict[str, Any]) -> Config:
     """Configure pytask."""
@@ -131,7 +97,7 @@ def pytask_configure(pm: PluginManager, raw_config: dict[str, Any]) -> Config:
     resolved = resolve_config(schema, invocation)
     config = create_legacy_config(resolved, pm=pm)
 
-    _overlay_raw_config(config, schema, raw_config, invocation)
+    overlay_raw_config(config, schema, raw_config, invocation)
     config._touched.clear()
 
     with catch_configured_warnings(config, record=False):
@@ -149,9 +115,10 @@ def pytask_configure(pm: PluginManager, raw_config: dict[str, Any]) -> Config:
         config["markers"]["exclusive_group"] = (
             "Run only members of this group together on the same executor."
         )
-        config["_named_executors"] = config.pop("executors", {})
-        config["executors"] = ExecutorRegistry()
-        config["executors"].register("sequential", SequentialExecutor)
+        registry = ExecutorRegistry()
+        registry.instances = config.settings.get_value("executors", {})
+        registry.register("sequential", SequentialExecutor)
+        config.stash[EXECUTOR_REGISTRY] = registry
 
     with catch_configured_warnings(config, record=False):
         pm.hook.pytask_parse_config(config=config)
@@ -160,9 +127,9 @@ def pytask_configure(pm: PluginManager, raw_config: dict[str, Any]) -> Config:
         pm.hook.pytask_post_parse(config=config)
 
     if is_experimental_execution(config):
-        config["_executor_factories"] = config["executors"].bind(config)
-        config["_group_limits"] = parse_group_limits(
-            config.get("exclusive_groups", {}), config["_executor_factories"]
+        config.stash[EXECUTOR_FACTORIES] = config.stash[EXECUTOR_REGISTRY].bind(config)
+        config.stash[GROUP_LIMITS] = parse_group_limits(
+            config.get("exclusive_groups", {}), config.stash[EXECUTOR_FACTORIES]
         )
 
     _warn_unknown_keys(resolved, config, strict=resolved.strict)
@@ -173,16 +140,7 @@ def pytask_configure(pm: PluginManager, raw_config: dict[str, Any]) -> Config:
 def _warn_unknown_keys(
     resolved: ResolvedConfig, config: Config, *, strict: bool
 ) -> None:
-    messages = []
-    touched = config._touched
-    for key, entry in resolved.unknown.items():
-        if key in touched or key.split(".")[-1] in touched:
-            continue
-        suggestion = resolved.schema.nearest(key) if resolved.schema else None
-        hint = f" Did you mean {suggestion!r}?" if suggestion else ""
-        messages.append(
-            f"Unknown configuration option {key!r} in {entry.origin}.{hint}"
-        )
+    messages = unknown_messages(resolved, config._touched)
     if not messages:
         return
     if strict:

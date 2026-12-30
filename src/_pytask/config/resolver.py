@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 from typing import Any
 
+from _pytask.config.compat import warn_alias
 from _pytask.config.schema import REDACTED
 from _pytask.config.schema import UNSET
 from _pytask.config.schema import ConfigSchema
@@ -294,8 +295,7 @@ def _parse_overrides(  # noqa: C901, PLR0912
         if not key:
             msg = "Invalid override. Missing key before '='."
             raise ConfigurationError(msg)
-        canonical, _is_alias, _deprecation = schema.resolve_alias(key)
-        spec = schema.get(canonical)
+        spec = schema.get(key)
         nested: tuple[str, ...] | None = None
         if spec is None:
             # Support dotted paths into mapping-valued options such as
@@ -346,7 +346,7 @@ def _parse_overrides(  # noqa: C901, PLR0912
     return entries
 
 
-def _apply_entry(  # noqa: C901, PLR0912, PLR0915
+def _apply_entry(
     schema: ConfigSchema,
     resolved: ResolvedConfig,
     entry: RawEntry,
@@ -357,15 +357,9 @@ def _apply_entry(  # noqa: C901, PLR0912, PLR0915
         if entry.origin.layer == "cli"
         else original_key
     )
-    canonical, is_alias, deprecation = schema.resolve_alias(lookup_key)
-    spec = schema.get(canonical)
-    if spec is None and entry.origin.layer == "override":
-        # Dotted overrides preserve their original spelling (which may use a
-        # mapping option's alias), so resolve the registered prefix separately.
-        prefix = _match_nested_prefix(schema, original_key)
-        if prefix is not None:
-            canonical, is_alias, deprecation = schema.resolve_alias(prefix)
-            spec = schema.get(canonical)
+    if entry.path:
+        lookup_key = original_key.rsplit(".", len(entry.path))[0]
+    spec = schema.get(lookup_key)
     if spec is None:
         # Legacy/unknown key; keep raw and warn after legacy hooks if untouched.
         resolved.unknown[original_key] = entry
@@ -373,28 +367,16 @@ def _apply_entry(  # noqa: C901, PLR0912, PLR0915
 
     origin = entry.origin
 
-    cli_spelling = entry.origin.layer == "cli" and (
-        spec.cli_option == original_key
-        or original_key in spec.cli_names
-        or lookup_key == spec.cli_option
-        or lookup_key in spec.cli_names
-    )
-    if is_alias and spec.alias_deprecation and not cli_spelling:
-        message = deprecation or (
-            f"Configuration option {original_key!r} is deprecated and will be "
-            f"removed in pytask 0.9; use {canonical!r}."
-        )
-        resolved.deprecated.append(f"{message} (from {origin})")
+    canonical = spec.key
+    if lookup_key != canonical:
+        warn_alias(resolved, spec, entry)
 
     if spec.deprecated:
         resolved.deprecated.append(f"{spec.deprecated} ({origin})")
 
-    # Values for options not relevant to the active command are still validated
-    # but only kept in the resolved map for config show/validate; they are not
-    # copied into the active command's runtime config.
+    # File settings are shared across commands. Explicit inputs are command-specific.
     if (
-        spec.commands is not None
-        and "*" not in spec.commands
+        "*" not in spec.commands
         and resolved.command not in spec.commands
         and entry.origin.layer in {"cli", "override"}
     ):
@@ -405,102 +387,95 @@ def _apply_entry(  # noqa: C901, PLR0912, PLR0915
         )
         raise ConfigurationError(msg)
 
-    value = entry.value
-    merge = "append" if entry.append and not entry.path else spec.merge
-    base_dir = entry.base_dir
-    if entry.path:
-        parts, nested_value = entry.path, entry.value
-        nested_key = ".".join((canonical, *parts))
-        existing_parent = resolved.values.get(canonical)
-        if existing_parent is not None:
-            if not isinstance(existing_parent.value, Mapping):
-                msg = (
-                    f"Cannot override nested key {nested_key!r}: "
-                    f"{spec.key!r} is not a mapping."
-                )
-                raise ConfigurationError(msg)
-            current = dict(existing_parent.value)
-        else:
-            current = {}
-        target = current
-        for index, part in enumerate(parts[:-1]):
-            child_path = ".".join((canonical, *parts[: index + 1]))
-            if part in target:
-                child = target[part]
-                if not isinstance(child, Mapping):
-                    msg = (
-                        f"Cannot override nested key {nested_key!r}: "
-                        f"{child_path!r} is a scalar value, not a mapping."
-                    )
-                    raise ConfigurationError(msg)
-                target[part] = dict(child)
-            else:
-                target[part] = {}
-            target = target[part]
-        leaf = parts[-1]
-        if entry.append:
-            existing_leaf = target.get(leaf)
-            if isinstance(existing_leaf, list):
-                value_append = list(existing_leaf)
-                for item in to_list(nested_value):
-                    if item not in value_append:
-                        value_append.append(item)
-                target[leaf] = value_append
-            elif existing_leaf is not None:
-                msg = f"Option {spec.key!r} does not support '+=' overrides."
-                raise ConfigurationError(msg)
-            else:
-                target[leaf] = nested_value
-        else:
-            target[leaf] = nested_value
-        value = current
-    elif spec.key == "paths":
-        value = _convert_paths(value, entry.origin.layer, base_dir)
-    else:
-        if base_dir is not None and entry.origin.layer == "file":
-            value = _resolve_relative_path_value(spec, value, base_dir)
-        value = _convert_spec(spec, value, layer=entry.origin.layer, base_dir=base_dir)
-
     existing = resolved.values.get(canonical)
-    if existing is not None:
-        if merge == "append":
-            current = existing.value
-            if isinstance(current, list):
-                new_list = list(current)
-                for item in to_list(value):
-                    if item not in new_list:
-                        new_list.append(item)
-                value = new_list
-            elif isinstance(current, tuple):
-                value = (*current, *_as_tuple(value))
-            elif isinstance(current, dict) and isinstance(value, Mapping):
-                value = {**current, **value}
-            else:
-                msg = f"Option {spec.key!r} does not support '+=' overrides."
-                raise ConfigurationError(msg)
-        elif (
-            merge == "merge"
-            and isinstance(existing.value, dict)
-            and isinstance(value, Mapping)
-        ):
-            value = {**existing.value, **value}
-        shadowed = [*existing.shadowed, existing.origin]
-    elif merge == "append":
-        # Merge default list when explicitly appending? For '-O key+=v' we
-        # append to the currently resolved/default value handled above.
-        shadowed = []
-    else:
-        shadowed = []
-
-    if entry.path:
-        value = _convert_spec(spec, value, layer=entry.origin.layer, base_dir=base_dir)
-
+    value = _entry_value(spec, entry, existing)
     resolved.values[canonical] = ConfigValue(
         key=canonical,
         value=value,
         origin=origin,
-        shadowed=shadowed,
+        shadowed=[*existing.shadowed, existing.origin] if existing else [],
     )
+
+
+def _entry_value(
+    spec: OptionSpec, entry: RawEntry, existing: ConfigValue[Any] | None
+) -> Any:
+    layer = entry.origin.layer
+    if entry.path:
+        # A converter for a mapping must see the whole updated table exactly once.
+        mapping = _update_mapping(spec.key, entry, existing)
+        return _convert_spec(spec, mapping, layer=layer, base_dir=entry.base_dir)
+
+    value = entry.value
+    if spec.key == "paths":
+        value = _convert_paths(value, layer, entry.base_dir)
+    else:
+        if entry.base_dir is not None and layer == "file":
+            value = _resolve_relative_path_value(spec, value, entry.base_dir)
+        value = _convert_spec(spec, value, layer=layer, base_dir=entry.base_dir)
+    if existing is None:
+        return value
+
+    current = existing.value
+    append = entry.append or spec.merge == "append"
+    if append:
+        if isinstance(current, list):
+            return _append_unique(current, value)
+        if isinstance(current, tuple):
+            return (*current, *_as_tuple(value))
+    if (
+        (append or spec.merge == "merge")
+        and isinstance(current, dict)
+        and isinstance(value, Mapping)
+    ):
+        return {**current, **value}
+    if append:
+        msg = f"Option {spec.key!r} does not support '+=' overrides."
+        raise ConfigurationError(msg)
+    return value
+
+
+def _append_unique(current: list[Any], value: Any) -> list[Any]:
+    result = current.copy()
+    for item in to_list(value):
+        if item not in result:
+            result.append(item)
+    return result
+
+
+def _update_mapping(
+    key: str, entry: RawEntry, existing: ConfigValue[Any] | None
+) -> dict[str, Any]:
+    """Copy only the path being updated, leaving the previous layer untouched."""
+    original = existing.value if existing else {}
+    nested_key = ".".join((key, *entry.path))
+    if not isinstance(original, Mapping):
+        msg = f"Cannot override nested key {nested_key!r}: {key!r} is not a mapping."
+        raise ConfigurationError(msg)
+    result = dict(original)
+    target = result
+    for index, part in enumerate(entry.path[:-1]):
+        child = target.get(part, {})
+        if not isinstance(child, Mapping):
+            child_path = ".".join((key, *entry.path[: index + 1]))
+            msg = (
+                f"Cannot override nested key {nested_key!r}: "
+                f"{child_path!r} is a scalar value, not a mapping."
+            )
+            raise ConfigurationError(msg)
+        target[part] = dict(child)
+        target = target[part]
+
+    leaf = entry.path[-1]
+    current = target.get(leaf)
+    if entry.append and current is not None:
+        if not isinstance(current, list):
+            msg = f"Option {key!r} does not support '+=' overrides."
+            raise ConfigurationError(msg)
+        target[leaf] = _append_unique(current, entry.value)
+    else:
+        target[leaf] = entry.value
+    return result
 
 
 def _as_tuple(value: Any) -> tuple[Any, ...]:

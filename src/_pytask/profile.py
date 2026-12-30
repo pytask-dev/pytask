@@ -17,6 +17,7 @@ from rich.table import Table
 
 from _pytask.click import ColoredCommand
 from _pytask.click import EnumChoice
+from _pytask.config.schema import Option
 from _pytask.console import console
 from _pytask.console import format_task_name
 from _pytask.dag import create_dag
@@ -129,13 +130,15 @@ def pytask_config_schema(schema: ConfigSchema) -> None:
     from _pytask.config.schema import CliOption  # noqa: PLC0415
 
     """Register profile configuration options."""
-    schema.add_option(
-        "export",
-        default=_ExportFormats.NO,
-        type=EnumChoice(_ExportFormats),
-        help="Export the profile in the specified format.",
-        commands=("profile",),
-        cli=CliOption(("--export",), type=EnumChoice(_ExportFormats)),
+    schema.register(
+        Option(
+            "export",
+            default=_ExportFormats.NO,
+            type=EnumChoice(_ExportFormats),
+            help="Export the profile in the specified format.",
+            commands=("profile",),
+            cli=CliOption(("--export",), type=EnumChoice(_ExportFormats)),
+        )
     )
 
 

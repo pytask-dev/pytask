@@ -16,6 +16,10 @@ from _pytask.debugging import trace_task
 from _pytask.mark_utils import get_marks
 from _pytask.resource_requests import normalize
 from _pytask.resource_requests import resolve_resources
+from _pytask.run_state import EXECUTOR_FACTORIES
+from _pytask.run_state import PROGRESS_ROUTES
+from _pytask.run_state import RESOURCE_SETTINGS
+from _pytask.run_state import SHARED_CAPTURE
 from _pytask.task_worker import TaskWorker
 from _pytask.typing import is_task_generator
 
@@ -133,7 +137,7 @@ class SequentialExecutor:
         self.session = session
         config = session.config
         worker = _make_worker(
-            config, shared=True, exclusive=not config.get("_shared_capture", False)
+            config, shared=True, exclusive=not config.stash.get(SHARED_CAPTURE, False)
         )
         self.run = partial(
             worker.run,
@@ -229,6 +233,7 @@ class ExecutorRegistry:
     """Factories registered during configuration of one build."""
 
     def __init__(self) -> None:
+        self.instances: dict[str, Any] = {}
         self._factories: dict[str, Callable[..., Executor]] = {}
         self._progress: set[str] = set()
         self._environments: dict[str, tuple[bool, bool]] = {}
@@ -280,7 +285,7 @@ class ExecutorRegistry:
     def bind(self, config: Config) -> dict[str, Callable[..., Executor]]:
         """Bind instance-specific options without starting workers."""
         definitions, default = prepare_executor_definitions(
-            config["_named_executors"],
+            self.instances,
             executor=config.get("executor"),
             default_executor=config.get("default_executor"),
             default_async_executor=config.get("default_async_executor"),
@@ -296,19 +301,19 @@ class ExecutorRegistry:
         factories = {}
         for name, definition in definitions.items():
             options = dict(definition.options)
-            config.setdefault("_resource_settings", {})[name] = (
+            config.stash.setdefault(RESOURCE_SETTINGS, {})[name] = (
                 normalize(options.pop("resources", {})),
                 normalize(options.pop("default_resources", {})),
             )
             if definition.kind in self._progress:
-                config.setdefault("_progress_routes", set()).add(name)
+                config.stash.setdefault(PROGRESS_ROUTES, set()).add(name)
             if definition.kind in self._environments:
                 shared, exclusive = self._environments[definition.kind]
                 options["worker"] = _make_worker(
                     config, shared=shared, exclusive=exclusive
                 )
                 if shared and not exclusive:
-                    config["_shared_capture"] = True
+                    config.stash[SHARED_CAPTURE] = True
             factories[name] = partial(self.resolve(definition.kind), **options)
         return factories
 
@@ -342,7 +347,7 @@ def resolve_route(task: PTask, config: Config) -> None:
         name = config.get("default_async_executor")
     if name is None:
         name = config["default_executor"]
-    if not isinstance(name, str) or name not in config["_executor_factories"]:
+    if not isinstance(name, str) or name not in config.stash[EXECUTOR_FACTORIES]:
         msg = f"Unknown executor {name!r} for task {task.name!r}."
         raise ValueError(msg)
     task.attributes["_executor"] = name

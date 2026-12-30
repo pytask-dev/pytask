@@ -14,6 +14,7 @@ import click
 
 from _pytask.click import ColoredCommand
 from _pytask.click import EnumChoice
+from _pytask.config.schema import Option
 from _pytask.console import console
 from _pytask.exceptions import CollectionError
 from _pytask.git import get_all_files
@@ -89,38 +90,38 @@ def pytask_config_schema(schema: ConfigSchema) -> None:
             raise TypeError(msg)
         return [str(item) for item in value]
 
-    schema.add_option(
-        "directories",
-        default=False,
-        type=bool,
-        help="Remove whole directories.",
-        commands=("clean",),
-        cli=CliOption(("-d", "--directories"), is_flag=True),
-    )
-    schema.add_option(
-        "exclude",
-        default=(),
-        type=list,
-        converter=_parse_exclude,
-        help="A filename pattern to exclude files from the cleaning process.",
-        commands=("clean",),
-        cli=CliOption(("-e", "--exclude"), metavar="PATTERN", multiple=True),
-    )
-    schema.add_option(
-        "mode",
-        default=_CleanMode.DRY_RUN,
-        type=EnumChoice(_CleanMode),
-        help=_HELP_TEXT_MODE,
-        commands=("clean",),
-        cli=CliOption(("--mode",), type=EnumChoice(_CleanMode)),
-    )
-    schema.add_option(
-        "quiet",
-        default=False,
-        type=bool,
-        help="Do not print the names of the removed paths.",
-        commands=("clean",),
-        cli=CliOption(("-q", "--quiet"), is_flag=True),
+    schema.register(
+        Option(
+            "directories",
+            default=False,
+            help="Remove whole directories.",
+            commands=("clean",),
+            cli=CliOption(("-d", "--directories"), is_flag=True),
+        ),
+        Option(
+            "exclude",
+            default=(),
+            type=list,
+            converter=_parse_exclude,
+            help="A filename pattern to exclude files from the cleaning process.",
+            commands=("clean",),
+            cli=CliOption(("-e", "--exclude"), metavar="PATTERN", multiple=True),
+        ),
+        Option(
+            "mode",
+            default=_CleanMode.DRY_RUN,
+            type=EnumChoice(_CleanMode),
+            help=_HELP_TEXT_MODE,
+            commands=("clean",),
+            cli=CliOption(("--mode",), type=EnumChoice(_CleanMode)),
+        ),
+        Option(
+            "quiet",
+            default=False,
+            help="Do not print the names of the removed paths.",
+            commands=("clean",),
+            cli=CliOption(("-q", "--quiet"), is_flag=True),
+        ),
     )
 
 

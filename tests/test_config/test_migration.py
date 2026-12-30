@@ -5,28 +5,29 @@ import tomllib
 
 from _pytask.config import commands as config_command
 from _pytask.config.schema import ConfigSchema
+from _pytask.config.schema import Option
 from tests.test_config.cli_helpers import config_cli
+from tests.test_config.cli_helpers import write_config
 
 
 def _r_plugin_schema() -> ConfigSchema:
     schema = ConfigSchema()
-    schema.add_option(
-        "plugins.r.serializer",
-        default="json",
-        type=str,
-        aliases=("r_serializer",),
-    )
-    schema.add_option(
-        "plugins.r.serializer_fallback",
-        default="pickle",
-        type=str,
-        aliases=("r_serializer_fallback",),
-    )
-    schema.add_option(
-        "plugins.r.cache_dir",
-        default=".cache",
-        type=str,
-        aliases=("r_cache_dir",),
+    schema.register(
+        Option(
+            "plugins.r.serializer",
+            default="json",
+            aliases=("r_serializer",),
+        ),
+        Option(
+            "plugins.r.serializer_fallback",
+            default="pickle",
+            aliases=("r_serializer_fallback",),
+        ),
+        Option(
+            "plugins.r.cache_dir",
+            default=".cache",
+            aliases=("r_cache_dir",),
+        ),
     )
     return schema
 
@@ -36,10 +37,9 @@ def test_migrate_maps_plugin_alias_to_canonical_plugin_table(
 ):
     schema = _r_plugin_schema()
     monkeypatch.setattr(config_command, "build_schema", lambda _pm: schema)
-    path = tmp_path / "pyproject.toml"
-    path.write_text(
-        textwrap.dedent(
-            """\
+    path = write_config(
+        tmp_path,
+        """\
             # project config
             [project]
             name = "demo"
@@ -49,9 +49,7 @@ def test_migrate_maps_plugin_alias_to_canonical_plugin_table(
             r_serializer = "csv"  # inline serializer comment
             r_serializer_fallback = "json"
             unknown_option = true
-            """
-        ),
-        encoding="utf-8",
+            """,
     )
 
     result = runner.invoke(config_cli, ["config", "migrate", "-c", str(path)])
@@ -83,19 +81,16 @@ def test_migrate_preserves_existing_plugin_table_and_reports_conflicts(
 ):
     schema = _r_plugin_schema()
     monkeypatch.setattr(config_command, "build_schema", lambda _pm: schema)
-    path = tmp_path / "pyproject.toml"
-    path.write_text(
-        textwrap.dedent(
-            """\
+    path = write_config(
+        tmp_path,
+        """\
             [tool.pytask]
             r_serializer = "csv"  # moved inline
             r_cache_dir = "build/cache"
 
             [tool.pytask.plugins.r]
             serializer_fallback = "json"  # existing inline
-            """
-        ),
-        encoding="utf-8",
+            """,
     )
 
     result = runner.invoke(config_cli, ["config", "migrate", "-c", str(path)])

@@ -50,6 +50,7 @@ from _pytask.path import normalize_local_upath
 from _pytask.path import shorten_path
 from _pytask.pluginmanager import hookimpl
 from _pytask.reports import CollectionReport
+from _pytask.run_state import GROUP_LIMITS
 from _pytask.shared import find_duplicates
 from _pytask.shared import to_list
 from _pytask.shared import unwrap_task_function
@@ -622,7 +623,7 @@ def _not_ignored_paths(
 @hookimpl(trylast=True)
 def pytask_collect_modify_tasks(session: Session, tasks: list[PTask]) -> None:
     """Given all tasks, assign a short uniquely identifiable name to each task."""
-    resolve_groups(tasks, session.config.get("_group_limits"))
+    resolve_groups(tasks, session.config.stash.get(GROUP_LIMITS, None))
     id_to_short_id = _find_shortest_uniquely_identifiable_name_for_tasks(tasks)
     for task in tasks:
         if task.name in id_to_short_id and isinstance(task, Task):

@@ -1,42 +1,29 @@
 from __future__ import annotations
 
-import importlib
 import textwrap
 
 import pytest
 
+from _pytask.config.schema import Option
 from _pytask.pluginmanager import hookimpl
 from pytask import ExitCode
 from pytask import StashKey
 from pytask import build
+from tests.test_config.cli_helpers import register_plugin_for_build
 
 DEMO_STATE = StashKey[dict[str, int]]()
-
-
-def _register_plugin_for_build(monkeypatch: pytest.MonkeyPatch, plugin: object) -> None:
-    """Add a plugin to the fresh plugin manager created by ``build``."""
-    build_module = importlib.import_module("_pytask.build")
-    get_plugin_manager = build_module.get_plugin_manager
-
-    def get_plugin_manager_with_plugin():
-        plugin_manager = get_plugin_manager()
-        plugin_manager.register(plugin)
-        return plugin_manager
-
-    monkeypatch.setattr(
-        build_module, "get_plugin_manager", get_plugin_manager_with_plugin
-    )
 
 
 class DemoPlugin:
     @hookimpl
     def pytask_config_schema(self, schema):
-        schema.for_plugin("demo").add_option(
-            "level",
-            type=int,
-            default=1,
-            help="Demo level.",
-            aliases=("level",),
+        schema.register(
+            Option(
+                "plugins.demo.level",
+                default=1,
+                help="Demo level.",
+                aliases=("level",),
+            )
         )
 
     @hookimpl
@@ -45,7 +32,7 @@ class DemoPlugin:
 
 
 def test_config_accessors_and_plugin_state(tmp_path, monkeypatch, pytestconfig):
-    _register_plugin_for_build(monkeypatch, DemoPlugin())
+    register_plugin_for_build(monkeypatch, DemoPlugin())
     tmp_path.joinpath("pyproject.toml").write_text(
         textwrap.dedent(
             """
@@ -77,15 +64,16 @@ def test_config_accessors_and_plugin_state(tmp_path, monkeypatch, pytestconfig):
     assert config_value.origin.layer == "file"
 
     assert config.stash[DEMO_STATE] == {"level": 2}
+    assert not hasattr(session, "settings")
     assert not hasattr(session, "stash")
     assert not hasattr(session, "runtime")
-    assert session.settings.get_value("level") == 2
-    assert session.settings.get_value("plugins.demo.level") == 2
-    assert "plugins.demo.level" in session.settings
+    assert session.config.settings.get_value("level") == 2
+    assert session.config.settings.get_value("plugins.demo.level") == 2
+    assert "plugins.demo.level" in session.config.settings
 
     # Defaults for config-only and omitted keys remain accessible.
     assert config.has_value("experimental")
-    assert session.settings["experimental"] == {}
+    assert session.config.settings["experimental"] == {}
     enabled = pytestconfig.getoption("--experimental-execution")
     assert config.get_value("experimental") == (
         {"execution-engine": True} if enabled else {}
@@ -104,7 +92,7 @@ def test_config_accessors_and_plugin_state(tmp_path, monkeypatch, pytestconfig):
 
 
 def test_legacy_alias_available_for_defaults(tmp_path, monkeypatch):
-    _register_plugin_for_build(monkeypatch, DemoPlugin())
+    register_plugin_for_build(monkeypatch, DemoPlugin())
     session = build(paths=tmp_path)
     assert session.exit_code == ExitCode.OK
     assert session.config["plugins.demo.level"] == 1

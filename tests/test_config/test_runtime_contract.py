@@ -4,9 +4,9 @@ from enum import Enum
 from typing import Any
 from typing import cast
 
-import click
 import pytest
 
+from _pytask.config import _warn_unknown_keys
 from _pytask.config.resolver import resolve_config
 from _pytask.config.runtime import Config
 from _pytask.config.runtime import ConfigInvocation
@@ -15,7 +15,7 @@ from _pytask.config.runtime import create_legacy_config
 from _pytask.config.schema import ConfigSchema
 from _pytask.config.schema import Option
 from _pytask.config.schema import Origin
-from _pytask.config.schema import PluginSchema
+from _pytask.exceptions import ConfigurationError
 from _pytask.session import Session
 from _pytask.stash import Stash
 from _pytask.stash import StashKey
@@ -23,21 +23,27 @@ from _pytask.stash import StashKey
 
 def _make_schema():
     schema = ConfigSchema()
-    schema.add_option("paths", default=[], type=list)
-    schema.add_option("force", default=False, type=bool)
-    schema.add_option("experimental", default={}, type=dict)
-    key = schema.for_plugin("demo").add_option(
-        "level",
-        type=int,
-        default=1,
-        aliases=("level",),
-        help="Demo level.",
+    schema.register(
+        Option("paths", default=[], type=list),
+        Option("force", default=False),
+        Option("experimental", default={}, type=dict),
     )
-    other_key = schema.for_plugin("other").add_option(
-        "path",
-        type=str,
-        default="default",
-        aliases=("other_path",),
+    key = "plugins.demo.level"
+    schema.register(
+        Option(
+            "plugins.demo.level",
+            default=1,
+            aliases=("level",),
+            help="Demo level.",
+        )
+    )
+    other_key = "plugins.other.path"
+    schema.register(
+        Option(
+            "plugins.other.path",
+            default="default",
+            aliases=("other_path",),
+        )
     )
     return schema, key, other_key
 
@@ -59,70 +65,6 @@ def _config_with_level(schema, tmp_path, level=4):
         file_table="tool.pytask",
     )
     return create_legacy_config(resolved), resolved
-
-
-def test_plugin_schema_relative_keys_defaults_and_ownership():
-    schema = ConfigSchema()
-    view = schema.for_plugin("demo")
-    assert isinstance(view, PluginSchema)
-    assert view is schema.for_plugin("plugins.demo")
-    assert view is schema.for_plugin("demo")
-
-    handle = view.add_option(
-        "level",
-        type=int,
-        default=1,
-        aliases=("level",),
-    )
-
-    assert handle == "plugins.demo.level"
-    assert hash(handle) == hash("plugins.demo.level")
-
-    spec = schema.get(handle)
-    assert spec is not None
-    assert spec is schema.get("plugins.demo.level")
-    assert spec is view.get("level")
-    assert spec is view.get(handle)
-    assert spec.key == "plugins.demo.level"
-    assert spec.plugin == "demo"
-    assert spec.source == "plugin"
-    assert spec.commands == ("*",)
-    assert spec.aliases == ("level",)
-    assert schema.resolve_alias("level") == ("plugins.demo.level", True, None)
-    assert schema.resolve_alias("plugins.demo.level") == (
-        "plugins.demo.level",
-        False,
-        None,
-    )
-    assert view.key("level") == handle
-    assert view.key("plugins.demo.level") == handle
-    assert schema.relevant_for_command(handle, "build")
-    assert schema.relevant_for_command(handle, "collect")
-
-    absolute = view.add_option("plugins.demo.extra", type=int, default=0)
-    assert absolute == "plugins.demo.extra"
-    absolute_spec = schema.get(absolute)
-    assert absolute_spec is not None
-    assert absolute_spec.plugin == "demo"
-
-    with pytest.raises(ValueError, match="does not belong to plugin namespace"):
-        view.add_option("plugins.other.level", type=int)
-    with pytest.raises(ValueError, match="must not be empty"):
-        schema.for_plugin("")
-
-    inferred = schema.add_option("plugins.other.timeout", type=int, default=5)
-    inferred_spec = schema.get(inferred)
-    assert inferred_spec is not None
-    assert inferred_spec.plugin == "other"
-    assert inferred_spec.source == "plugin"
-    assert inferred_spec.commands == ("*",)
-
-    core = schema.add_option("core_enabled", type=bool, default=False)
-    core_spec = schema.get(core)
-    assert core_spec is not None
-    assert core_spec.plugin is None
-    assert core_spec.source == "core"
-    assert core_spec.commands == ("*",)
 
 
 def test_typed_lookup_through_config_and_settings(tmp_path):
@@ -163,34 +105,6 @@ def test_typed_lookup_through_config_and_settings(tmp_path):
     assert config.get_value(missing, "fallback") == "fallback"
     with pytest.raises(KeyError):
         config.get_value(missing)
-
-
-def test_schema_freeze_rejects_post_registration_mutations():
-    schema = ConfigSchema()
-    view = schema.for_plugin("demo")
-    view.add_option("level", type=int, default=1)
-    schema.add_option("force", type=bool, default=False)
-
-    schema.freeze()
-    assert schema.frozen
-    schema.freeze()
-    assert schema.frozen
-
-    with pytest.raises(RuntimeError, match="frozen"):
-        schema.add_option("late", type=int, default=0)
-    with pytest.raises(RuntimeError, match="frozen"):
-        view.add_option("late", type=int, default=0)
-    with pytest.raises(RuntimeError, match="frozen"):
-        schema.for_plugin("new_plugin").add_option("late", type=int, default=0)
-    with pytest.raises(RuntimeError, match="frozen"):
-        schema.add_click_option(click.Option(["--late"], type=int), "build")
-
-    plugin_spec = schema.get("plugins.demo.level")
-    assert plugin_spec is not None
-    assert plugin_spec.default == 1
-    force_spec = schema.get("force")
-    assert force_spec is not None
-    assert force_spec.default is False
 
 
 def test_runtime_adapter_updates_canonical_values_and_aliases(tmp_path):
@@ -386,7 +300,7 @@ def test_runtime_adapter_mapping_operations_agree(tmp_path):
 
 def test_runtime_adapter_isolates_nested_mutable_settings(tmp_path):
     schema = ConfigSchema()
-    schema.add_option("nested", default={"lists": [{"items": ["a"]}]}, type=dict)
+    schema.register(Option("nested", default={"lists": [{"items": ["a"]}]}, type=dict))
     resolved = _resolve(
         schema,
         tmp_path,
@@ -429,20 +343,20 @@ def test_session_settings_and_config_stash_for_early_and_manual_sessions(tmp_pat
     session.config.stash[state_key] = "derived"
     assert session.config.stash[state_key] == "derived"
     assert not hasattr(session, "stash")
-    assert session.settings.get_value("level") == 3
-    assert session.settings.get_config_value("level").origin.layer == "file"
-    assert session.settings["plugins.demo.level"] == 3
+    assert session.config.settings.get_value("level") == 3
+    assert session.config.settings.get_config_value("level").origin.layer == "file"
+    assert session.config.settings["plugins.demo.level"] == 3
 
     early = Session()
     assert isinstance(early.config.stash, Stash)
-    assert early.settings.get_value("missing", "fallback") == "fallback"
-    assert dict(early.settings) == {}
+    assert early.config.settings.get_value("missing", "fallback") == "fallback"
+    assert dict(early.config.settings) == {}
 
     manual = Session(config={"force": True})
     assert isinstance(manual.config, Config)
     assert isinstance(manual.config.stash, Stash)
-    assert manual.settings.get_value("force") is True
-    assert manual.settings.get_origin("force") == Origin("legacy", "config")
+    assert manual.config.settings.get_value("force") is True
+    assert manual.config.settings.get_origin("force") == Origin("legacy", "config")
 
 
 def test_api_values_are_never_override_instructions(tmp_path):
@@ -450,11 +364,24 @@ def test_api_values_are_never_override_instructions(tmp_path):
         UNSET = "user-value"
 
     schema = ConfigSchema()
-    schema.add_option("choice", default=None)
-    schema.add_option("items", type=list, default=[])
+    schema.register(
+        Option("choice", default=None, type=Choice),
+        Option("items", type=list, default=[]),
+    )
     for items in [("__append__", "jobs*.py"), ("__nested__", "a", "b", "c")]:
         result = _resolve(
             schema, tmp_path, api_values={"items": items, "choice": Choice.UNSET}
         )
         assert result.values["items"].value == list(items)
         assert result.values["choice"].value is Choice.UNSET
+
+
+def test_strict_unknown_keys_are_scoped_to_the_plugin(tmp_path):
+    schema = ConfigSchema()
+    level = Option("plugins.a.level", default=1)
+    schema.register(level, Option("plugins.b.mode", default="x"))
+    resolved = _resolve(schema, tmp_path, file_values={"plugins": {"b": {"level": 3}}})
+    config = create_legacy_config(resolved)
+    assert config[level] == 1
+    with pytest.raises(ConfigurationError, match=r"plugins\.b\.level"):
+        _warn_unknown_keys(resolved, config, strict=True)

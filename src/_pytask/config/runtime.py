@@ -16,6 +16,7 @@ from typing import Any
 from typing import TypeVar
 from typing import overload
 
+from _pytask.config.compat import read_config_file
 from _pytask.config.schema import ConfigSchema
 from _pytask.config.schema import ConfigValue
 from _pytask.config.schema import Option
@@ -23,7 +24,6 @@ from _pytask.config.schema import Origin
 from _pytask.config.schema import T
 from _pytask.config.schema import _clone_config_value
 from _pytask.config.schema import is_unset
-from _pytask.config.schema import read_config_file
 from _pytask.stash import Stash
 
 if TYPE_CHECKING:
@@ -180,7 +180,6 @@ class Config(_SchemaLookup, MutableMapping[str, Any]):
     def _canonical(self, key: str | Option[Any]) -> str:
         key = str(key)
         self._touched.add(key)
-        self._touched.add(key.rsplit(".", maxsplit=1)[-1])
         return super()._canonical(key)
 
     @property

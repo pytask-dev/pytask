@@ -4,6 +4,7 @@ from unittest.mock import Mock
 
 import pytest
 
+from _pytask.run_state import EXECUTOR_REGISTRY
 from pytask import Capacity
 from pytask import ExecutorRegistry
 from pytask import ExitCode
@@ -17,7 +18,9 @@ def test_experimental_registry_is_per_build(tmp_path):
     config.write_text("[tool.pytask.ini_options.experimental]\nexecution-engine = true")
     one = build(paths=tmp_path)
     two = build(paths=tmp_path)
-    registry = one.config["executors"]
+    registry = one.config.stash[EXECUTOR_REGISTRY]
+    assert one.config.settings["executors"] == {}
+    assert "executors" not in one.config or isinstance(one.config["executors"], dict)
     assert isinstance(registry, ExecutorRegistry)
     factory = Mock()
     registry.register("external", factory)
@@ -26,7 +29,7 @@ def test_experimental_registry_is_per_build(tmp_path):
     with pytest.raises(ValueError, match="already registered"):
         registry.register("external", factory)
     with pytest.raises(ValueError, match="Unknown executor"):
-        two.config["executors"].resolve("external")
+        two.config.stash[EXECUTOR_REGISTRY].resolve("external")
 
 
 @pytest.mark.parametrize("value", [None, "false", 1])

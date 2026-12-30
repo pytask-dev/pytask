@@ -210,7 +210,7 @@ def test_legacy_plugin_config_key_is_not_warned_when_consumed(tmp_path, runner):
     (tmp_path / "plugin.py").write_text(
         textwrap.dedent(
             """
-            from pytask import hookimpl
+            from pytask import Option, hookimpl
 
             @hookimpl
             def pytask_parse_config(config):
@@ -241,19 +241,18 @@ def test_hook_module_schema_and_cli_options(tmp_path, runner):
         textwrap.dedent(
             """
             import click
-            from pytask import hookimpl
+            from pytask import Option, hookimpl
 
             @hookimpl
             def pytask_config_schema(schema):
-                schema.add_option(
+                schema.register(Option(
                     "plugins.demo.level",
                     type=int,
                     default=1,
                     help="Demo level.",
-                    plugin="demo",
                     aliases=("level",),
                     commands=("build",),
-                )
+                ))
 
             @hookimpl
             def pytask_extend_command_line_interface(cli):
@@ -287,18 +286,17 @@ def test_canonical_plugin_table_is_resolved_and_overridable(tmp_path, runner):
     (tmp_path / "plugin.py").write_text(
         textwrap.dedent(
             """
-            from pytask import hookimpl
+            from pytask import Option, hookimpl
 
             @hookimpl
             def pytask_config_schema(schema):
-                schema.add_option(
+                schema.register(Option(
                     "plugins.demo.level",
                     type=int,
                     default=1,
                     help="Demo level.",
-                    plugin="demo",
                     commands=("build",),
-                )
+                ))
             """
         )
     )
@@ -342,7 +340,7 @@ def test_auto_discovered_hook_module_cli_option(tmp_path, runner):
         textwrap.dedent(
             """
             import click
-            from pytask import hookimpl
+            from pytask import Option, hookimpl
 
             @hookimpl
             def pytask_extend_command_line_interface(cli):
@@ -365,7 +363,7 @@ def test_no_config_skips_hook_module_preload(tmp_path, runner):
         textwrap.dedent(
             f"""
             from pathlib import Path
-            from pytask import hookimpl
+            from pytask import Option, hookimpl
 
             @hookimpl
             def pytask_extend_command_line_interface(cli):
@@ -445,21 +443,20 @@ def test_hook_module_schema_cli_metadata_generates_option(tmp_path, runner):
             from pathlib import Path
 
             import click
-            from pytask import CliOption, hookimpl
+            from pytask import CliOption, Option, hookimpl
 
 
             @hookimpl
             def pytask_config_schema(schema):
-                schema.add_option(
+                schema.register(Option(
                     "plugins.demo.level",
                     default=1,
                     type=click.IntRange(1, 5),
                     help="Demo level.",
-                    plugin="demo",
                     aliases=("level",),
                     commands=("build",),
                     cli=CliOption(("--demo-level",), type=click.IntRange(1, 5)),
-                )
+                ))
 
 
             @hookimpl
@@ -511,32 +508,32 @@ def test_schema_cli_metadata_supports_flags_multiple_and_count(tmp_path, runner)
             from pathlib import Path
 
             import click
-            from pytask import CliOption, hookimpl
+            from pytask import CliOption, Option, hookimpl
 
 
             @hookimpl
             def pytask_config_schema(schema):
-                schema.add_option(
+                schema.register(Option(
                     "plugins.demo.flag",
                     default=False,
                     type=bool,
                     commands=("collect",),
                     cli=CliOption(("--flag",), is_flag=True),
-                )
-                schema.add_option(
+                ),
+                Option(
                     "plugins.demo.tags",
                     default=[],
                     type=list,
                     commands=("collect",),
                     cli=CliOption(("--tag",), type=str, multiple=True),
-                )
-                schema.add_option(
+                ),
+                Option(
                     "plugins.demo.verbosity",
                     default=0,
                     type=click.IntRange(0, 2),
                     commands=("collect",),
                     cli=CliOption(("-q", "--verbosity"), count=True),
-                )
+                ))
 
 
             @hookimpl

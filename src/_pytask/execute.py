@@ -46,6 +46,8 @@ from _pytask.pluginmanager import hookimpl
 from _pytask.provisional import resolve_provisional_dependencies
 from _pytask.provisional_utils import collect_provisional_products
 from _pytask.reports import ExecutionReport
+from _pytask.run_state import LOCKFILE_STATE
+from _pytask.run_state import RESOURCE_SETTINGS
 from _pytask.scheduler import SimpleScheduler
 from _pytask.skipping import check_skipping
 from _pytask.traceback import remove_traceback_from_exc_info
@@ -83,7 +85,7 @@ def pytask_execute(session: Session) -> None:
     session.hook.pytask_execute_log_start(session=session)
     limits = {
         name: settings[0]
-        for name, settings in session.config.get("_resource_settings", {}).items()
+        for name, settings in session.config.stash.get(RESOURCE_SETTINGS, {}).items()
     }
     session.scheduler = SimpleScheduler.from_dag(session.dag, resource_limits=limits)
     if is_experimental_execution(session.config):
@@ -263,7 +265,9 @@ def check_freshness(session: Session, task: PTask) -> None:  # noqa: C901, PLR09
                     )
                 raise NodeNotFoundError(msg)
 
-            previous = session.config["lockfile_state"].get_recorded_state(task, node)
+            previous = session.config.stash[LOCKFILE_STATE].get_recorded_state(
+                task, node
+            )
             if node_state is not None and node_state == previous:
                 continue
 
@@ -292,7 +296,7 @@ def check_freshness(session: Session, task: PTask) -> None:  # noqa: C901, PLR09
         if session._dag_integrity:
             session._dag_integrity.snapshot(task, "product", known)
         if not session.config["dry_run"] and not session.config["explain"]:
-            session.config["lockfile_state"].update_task(session, task)
+            session.config.stash[LOCKFILE_STATE].update_task(session, task)
         # The skip traceback retains this frame on the execution report.
         known.clear()
         raise SkippedUnchanged
@@ -388,7 +392,7 @@ def pytask_execute_task_process_report(
     task = report.task
 
     if report.outcome == TaskOutcome.SUCCESS:
-        session.config["lockfile_state"].update_task(session, task)
+        session.config.stash[LOCKFILE_STATE].update_task(session, task)
     elif report.exc_info and isinstance(report.exc_info[1], WouldBeExecuted):
         report.outcome = TaskOutcome.WOULD_BE_EXECUTED
 

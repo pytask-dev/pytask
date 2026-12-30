@@ -20,6 +20,7 @@ from _pytask.node_protocols import PTask
 from _pytask.node_protocols import PTaskWithPath
 from _pytask.nodes import PythonNode
 from _pytask.pluginmanager import hookimpl
+from _pytask.run_state import LOCKFILE_STATE
 from _pytask.tree_util import tree_leaves
 
 if TYPE_CHECKING:
@@ -425,7 +426,7 @@ def pytask_post_parse(config: Config) -> None:
         return
     path = config["root"] / "pytask.lock"
     config["lockfile_path"] = path
-    config["lockfile_state"] = LockfileState.from_path(path, config["root"])
+    config.stash[LOCKFILE_STATE] = LockfileState.from_path(path, config["root"])
 
 
 @hookimpl
@@ -437,6 +438,6 @@ def pytask_unconfigure(session: Session) -> None:
         return
     if session.config.get("explain"):
         return
-    state = session.config.get("lockfile_state")
+    state = session.config.stash.get(LOCKFILE_STATE, None)
     if state is not None:
         state.flush()
