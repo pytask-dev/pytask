@@ -46,8 +46,11 @@ def read_config_file(
 
     tool = data.get("tool", {})
     pytask_table = tool.get("pytask") if isinstance(tool, dict) else None
-    if not isinstance(pytask_table, dict):
+    if pytask_table is None:
         return {}, {"table": None, "legacy": False}
+    if not isinstance(pytask_table, dict):
+        msg = f"{path}: [tool.pytask] is not a table."
+        raise ConfigurationError(msg)
     if "ini_options" not in pytask_table:
         return pytask_table, {"table": "tool.pytask", "legacy": False}
     if len(pytask_table) > 1:
@@ -58,9 +61,10 @@ def read_config_file(
         raise ConfigurationError(msg)
 
     legacy = pytask_table["ini_options"]
-    if isinstance(legacy, dict):
-        return legacy, {"table": "tool.pytask.ini_options", "legacy": True}
-    return {}, {"table": "tool.pytask", "legacy": False}
+    if not isinstance(legacy, dict):
+        msg = f"{path}: [tool.pytask.ini_options] is not a table."
+        raise ConfigurationError(msg)
+    return legacy, {"table": "tool.pytask.ini_options", "legacy": True}
 
 
 def bind_legacy_parameter(

@@ -30,6 +30,11 @@ def _write_hook_plugin(tmp_path, record_path):
             from pytask import CliOption, Option, hookimpl
 
 
+            def report_level(ctx, param, value):
+                click.echo(f"Click level: {{value}}")
+                return value
+
+
             @hookimpl
             def pytask_config_schema(schema):
                 schema.register(Option(
@@ -38,7 +43,7 @@ def _write_hook_plugin(tmp_path, record_path):
                     default=2,
                     help="Contract level.",
                     aliases=("contract_level",),
-                    cli=CliOption(("--contract-level",), help="Contract level."),
+                    cli=CliOption("--contract-level", callback=report_level),
                 ))
 
 
@@ -133,7 +138,10 @@ def test_precedence_defaults_file_override_cli_and_python(
             ],
         )
         assert result.exit_code == ExitCode.OK, result.output
-        return int(record_path.read_text())
+        level = int(record_path.read_text())
+        if not extra_args:
+            assert f"Click level: {level}" in result.output
+        return level
 
     assert run_cli("[tool.pytask]\n") == 2
     assert run_cli("[tool.pytask.plugins.contract]\nlevel = 3\n") == 3

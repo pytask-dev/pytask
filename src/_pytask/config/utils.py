@@ -25,7 +25,7 @@ __all__ = [
 ]
 
 
-def set_defaults_from_config(  # noqa: C901
+def set_defaults_from_config(
     context: click.Context,
     param: click.Parameter,  # noqa: ARG001
     value: Any,
@@ -45,50 +45,32 @@ def set_defaults_from_config(  # noqa: C901
     context.params["root"] = root
 
     if config_path is not None:
+        from _pytask.config.resolver import _expand_nested_values  # noqa: PLC0415
         from _pytask.config.setup import build_schema  # noqa: PLC0415
         from _pytask.pluginmanager import storage  # noqa: PLC0415
 
-        pm = storage.get()
-        schema = build_schema(pm)
-        declared_names = {
-            param.name for param in context.command.params if param.name is not None
-        }
-        file_values = state.file_values
-        # Backward compatibility: legacy option callbacks may inspect non-Click
-        # configuration values through ``ctx.params``.
-        expanded = file_values
-        if expanded:
-            from _pytask.config.resolver import _expand_nested_values  # noqa: PLC0415
-
-            expanded = _expand_nested_values(schema, expanded)
-        for key, value_ in expanded.items():
-            if key not in declared_names and key not in {
-                "config",
-                "root",
-                "command",
-                "pm",
-            }:
-                context.params[key] = value_
+        schema = build_schema(storage.get())
+        params = {param.name: param for param in context.command.params}
         if context.default_map is None:
             context.default_map = {}
-        for key, value_ in file_values.items():
-            default_key = key
-            try:
-                canonical, _, _ = schema.resolve_alias(key)
-                spec = schema.get(canonical)
-                if spec is not None and spec.cli_option:
-                    default_key = spec.cli_option
-            except Exception:  # noqa: BLE001  # pragma: no cover
-                default_key = key
-            default_value = value_
-            for command_param in context.command.params:
-                if command_param.name == default_key and getattr(
-                    command_param, "multiple", False
-                ):
-                    if not isinstance(default_value, (list, tuple)):
-                        default_value = [default_value]
-                    break
-            context.default_map[default_key] = default_value
+        for key, raw in _expand_nested_values(schema, state.file_values).items():
+            # Legacy callbacks also inspect non-Click values through ctx.params.
+            if key not in params and key not in {"config", "root", "command", "pm"}:
+                context.params[key] = raw
+
+            spec = schema.get(key)
+            if spec is not None and spec.secret:
+                # Click's conversion errors would print the raw file value.
+                continue
+            name = spec.cli_option if spec and spec.cli_option else key
+            parameter = params.get(name)
+            if parameter is None:
+                continue
+            context.default_map[name] = (
+                [raw]
+                if parameter.multiple and not isinstance(raw, (list, tuple))
+                else raw
+            )
     return config_path
 
 

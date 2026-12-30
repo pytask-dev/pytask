@@ -4,6 +4,8 @@ import json
 import textwrap
 import tomllib
 
+import pytest
+
 from _pytask.config import commands as config_command
 from _pytask.config.schema import ConfigSchema
 from _pytask.config.schema import Option
@@ -241,6 +243,16 @@ def test_validate_success(runner, tmp_path, monkeypatch):
     assert result.exit_code == 0, result.output
     assert "OK:" in result.output
     assert "pyproject.toml" in result.output
+
+
+@pytest.mark.parametrize("key", ["tool.pytask", "tool.pytask.ini_options"])
+def test_validate_rejects_non_table_config(key, runner, tmp_path, monkeypatch):
+    write_config(tmp_path, f"{key} = false\n")
+    monkeypatch.chdir(tmp_path)
+
+    result = runner.invoke(config_cli, ["config", "validate"])
+    assert result.exit_code == 2
+    assert f"[{key}] is not a table" in result.output
 
 
 def test_validate_invalid_value_fails(runner, tmp_path, monkeypatch):
