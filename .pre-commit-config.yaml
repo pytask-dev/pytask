@@ -7,6 +7,7 @@ repos:
     hooks:
     -   id: check-added-large-files
         args: ['--maxkb=25']
+        exclude: ^uv\.lock$
     -   id: check-case-conflict
     -   id: check-merge-conflict
     -   id: check-vcs-permalinks
@@ -20,6 +21,16 @@ repos:
         args: [--branch, main]
     -   id: trailing-whitespace
         exclude: (__snapshots__)
+-   repo: https://github.com/pre-commit/pygrep-hooks
+    rev: 3a6eb0fadf60b3cccfd80bad9dbb6fae7e47b316  # frozen: v1.10.0
+    hooks:
+    -   id: python-check-blanket-noqa
+    -   id: python-check-mock-methods
+    -   id: python-no-eval
+        exclude: ^(src/_pytask/_inspect\.py|src/_pytask/mark/expression\.py)$
+    -   id: python-no-log-warn
+    -   id: python-use-type-annotations
+    -   id: text-unicode-replacement-char
 -   repo: https://github.com/astral-sh/ruff-pre-commit
     rev: 9026c9127e153371d7a78dfcb0c45ae2046a3d10  # frozen: v0.17.6
     hooks:
@@ -31,6 +42,10 @@ repos:
     rev: a4082238db3c89d91d857df2399780762c2cdf73  # frozen: 0.13.13
     hooks:
       - id: uv-lock
+-   repo: https://github.com/tox-dev/pyproject-fmt
+    rev: 6047d757bd7d8cf96bb6abdad75b15edd93f489b  # frozen: v2.31.4
+    hooks:
+    -   id: pyproject-fmt
 -   repo: local
     hooks:
     -   id: check-termynal-line-lengths
