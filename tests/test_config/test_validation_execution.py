@@ -43,7 +43,7 @@ class _RegisterBackends:
 
     @hookimpl
     def pytask_post_parse(self, config) -> None:
-        if "executors" not in config:
+        if EXECUTOR_REGISTRY not in config.stash:
             return
         for name in ("custom", "threads"):
             config.stash[EXECUTOR_REGISTRY].register(name, _Backend)

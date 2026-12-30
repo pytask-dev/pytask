@@ -20,7 +20,7 @@ def test_experimental_registry_is_per_build(tmp_path):
     two = build(paths=tmp_path)
     registry = one.config.stash[EXECUTOR_REGISTRY]
     assert one.config.settings["executors"] == {}
-    assert "executors" not in one.config or isinstance(one.config["executors"], dict)
+    assert "executors" not in one.config
     assert isinstance(registry, ExecutorRegistry)
     factory = Mock()
     registry.register("external", factory)
@@ -40,9 +40,9 @@ def test_invalid_flag(tmp_path, value):
 
 def test_execution_engine_default(tmp_path, pytestconfig):
     enabled = pytestconfig.getoption("--experimental-execution")
-    assert ("executors" in build(paths=tmp_path).config) is enabled
+    assert (EXECUTOR_REGISTRY in build(paths=tmp_path).config.stash) is enabled
     session = build(paths=tmp_path, experimental={"execution-engine": False})
-    assert "executors" not in session.config
+    assert EXECUTOR_REGISTRY not in session.config.stash
 
 
 @pytest.mark.parametrize(
