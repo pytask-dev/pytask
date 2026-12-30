@@ -2,6 +2,8 @@
 
 from __future__ import annotations  # noqa: I001
 
+from typing import TYPE_CHECKING
+
 from _pytask import __version__
 from _pytask._hashlib import hash_value
 from _pytask.build import build
@@ -102,10 +104,19 @@ from _pytask.warnings_utils import PytaskWarning
 from _pytask.warnings_utils import parse_warning_filter
 from _pytask.warnings_utils import warning_record_to_str
 
-# _pytask.cli needs to be imported last because it triggers extending the cli and
-# therefore loading plugins which will attempt to import modules that might only be
-# partially initialized. Maybe not here, but definitely for plugins.
-from _pytask.cli import cli
+if TYPE_CHECKING:
+    from _pytask.cli import cli
+else:
+
+    def __getattr__(name: str) -> ColoredGroup:
+        # Importing Option from a plugin must not rediscover that same plugin
+        # while Python is still executing its module body.
+        if name == "cli":
+            from _pytask.cli import cli  # noqa: PLC0415
+
+            return cli
+        raise AttributeError(name)
+
 
 __all__ = [
     "EXECUTOR_REGISTRY",

@@ -27,10 +27,10 @@ def _extend_command_line_interface(cli: click.Group) -> click.Group:
     from _pytask.config.setup import build_schema  # noqa: PLC0415
     from _pytask.config.setup import set_cli  # noqa: PLC0415
 
-    pm = storage.create()
-    pm.hook.pytask_extend_command_line_interface.call_historic(kwargs={"cli": cli})
-    set_cli(cli)
-    build_schema(pm, cli=cli)
+    with storage.scoped() as pm:
+        pm.hook.pytask_extend_command_line_interface.call_historic(kwargs={"cli": cli})
+        set_cli(cli)
+        build_schema(pm, cli=cli)
     _sort_options_for_each_command_alphabetically(cli)
     return cli
 
@@ -53,10 +53,7 @@ def _sort_options_for_each_command_alphabetically(cli: click.Group) -> None:
 @click.pass_context
 def cli(ctx: click.Context) -> None:
     """Manage your tasks with pytask."""
-    # The manager used to build the shared CLI must not retain project plugins.
-    previous = storage.get()
-    storage.create()
-    ctx.call_on_close(lambda: storage.store(previous))
+    ctx.with_resource(storage.scoped())
 
 
 _extend_command_line_interface(cli)

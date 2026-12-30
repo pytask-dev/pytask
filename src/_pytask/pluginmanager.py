@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib
 import sys
+from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -13,6 +14,7 @@ from pluggy import PluginManager
 from _pytask import hookspecs
 
 if TYPE_CHECKING:
+    from collections.abc import Generator
     from collections.abc import Iterable
 
 __all__ = [
@@ -87,13 +89,8 @@ class _PluginManagerStorage:
     This storage is needed to harmonize the two different ways to call pytask, via the
     CLI or the API.
 
-    When pytask is called from the CLI, the plugin manager is created in
-    `_pytask.cli` outside the click command to extend the command line interface.
-    Afterwards, it needs to be accessed in the different commands.
-
-    When pytask is called from the API, the plugin manager needs to be created inside
-    the function, for example, [`pytask.build`][] to ensure each call can start from
-    a blank slate and is able to register any plugins.
+    CLI construction and each CLI invocation use separate managers. Loading the
+    CLI during a programmatic build must preserve the build's active manager.
 
     """
 
@@ -106,8 +103,18 @@ class _PluginManagerStorage:
 
     def get(self) -> PluginManager:
         """Get the plugin manager."""
-        assert self._plugin_manager
+        if self._plugin_manager is None:
+            return self.create()
         return self._plugin_manager
+
+    @contextmanager
+    def scoped(self) -> Generator[PluginManager, None, None]:
+        """Use a fresh plugin manager until the current operation finishes."""
+        previous = self._plugin_manager
+        try:
+            yield self.create()
+        finally:
+            self._plugin_manager = previous
 
     def store(self, pm: PluginManager) -> None:
         """Store the plugin manager."""

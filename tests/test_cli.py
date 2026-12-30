@@ -1,11 +1,27 @@
 from __future__ import annotations
 
+import sys
+
 import pytest
 
 from pytask import ExitCode
 from pytask import __version__
 from pytask import cli
 from tests.conftest import run_in_subprocess
+
+
+def test_importing_options_does_not_load_the_cli():
+    code = """
+import sys
+from pytask import Option, storage
+assert "_pytask.cli" not in sys.modules
+manager = storage.create()
+from pytask import cli
+assert "build" in cli.commands
+assert storage.get() is manager
+"""
+    result = run_in_subprocess((sys.executable, "-c", code))
+    assert result.exit_code == 0, result.stderr
 
 
 def test_version_option():
