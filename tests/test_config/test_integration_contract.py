@@ -36,7 +36,7 @@ def _write_hook_plugin(tmp_path, record_path):
 
             @hookimpl
             def pytask_config_schema(schema):
-                schema.register(Option(
+                schema.register(Option[int](
                     "plugins.contract.level",
                     converter=click.IntRange(1, 10),
                     default=2,
@@ -66,7 +66,7 @@ class ContractPlugin:
     @hookimpl
     def pytask_config_schema(self, schema):
         schema.register(
-            Option(
+            Option[int](
                 "plugins.contract.level",
                 converter=click.IntRange(1, 10),
                 default=2,
@@ -92,7 +92,7 @@ class ValidationPlugin:
     @hookimpl
     def pytask_config_schema(self, schema):
         schema.register(
-            Option(
+            Option[int](
                 "plugins.check.limit",
                 default=1,
                 aliases=("check_limit",),

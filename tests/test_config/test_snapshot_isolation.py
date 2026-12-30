@@ -3,7 +3,6 @@ from __future__ import annotations
 import importlib
 import textwrap
 
-from _pytask.config.converters import parse_mapping
 from _pytask.config.schema import Option
 from pytask import ExitCode
 from pytask import build
@@ -85,13 +84,12 @@ class NestedLegacyPlugin:
     @hookimpl
     def pytask_config_schema(self, schema):
         schema.register(
-            Option(
+            Option[dict[str, object]](
                 "plugins.nested.payload",
-                converter=parse_mapping,
                 default={"outer": {"inner": []}},
                 aliases=("payload",),
             ),
-            Option(
+            Option[str](
                 "plugins.nested.removable",
                 default="default",
                 aliases=("removable_alias",),

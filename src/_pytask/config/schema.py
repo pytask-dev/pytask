@@ -8,22 +8,18 @@ from dataclasses import field
 from dataclasses import replace
 from difflib import get_close_matches
 from pathlib import Path
+from types import GenericAlias
 from typing import TYPE_CHECKING
+from typing import Annotated
 from typing import Any
 from typing import Generic
 from typing import TypeVar
+from typing import get_args
+from typing import get_origin
 
 import click
+import msgspec
 
-from _pytask.config.converters import parse_bool
-from _pytask.config.converters import parse_float
-from _pytask.config.converters import parse_int
-from _pytask.config.converters import parse_list
-from _pytask.config.converters import parse_mapping
-from _pytask.config.converters import parse_optional_path
-from _pytask.config.converters import parse_optional_str
-from _pytask.config.converters import parse_path
-from _pytask.config.converters import parse_str
 from _pytask.exceptions import ConfigurationError
 
 if TYPE_CHECKING:
@@ -81,9 +77,17 @@ class ConfigValue(Generic[T]):
         return {"value": value, "origin": str(self.origin)}
 
 
+class _OptionAlias(GenericAlias):
+    """Pass T to the frozen dataclass before construction, including on Python 3.11."""
+
+    def __call__(self, *args: Any, **kwargs: Any) -> Any:
+        (expected,) = self.__args__
+        return Option(*args, **kwargs, _value_type=expected)
+
+
 @dataclass(frozen=True, kw_only=True)
 class Option(Generic[T]):
-    """Declare one typed setting using its canonical name."""
+    """Declare a setting whose resolved values must conform to T."""
 
     key: str = field(kw_only=False)
     default: T
@@ -97,6 +101,20 @@ class Option(Generic[T]):
     merge: str = "replace"
     deprecated: str | None = None
     alias_deprecation: bool = True
+
+    # Store T as an init field so dataclasses.replace preserves it. A frozen
+    # instance cannot receive __orig_class__ after construction.
+    _value_type: Any = field(default=UNSET, repr=False)
+
+    if not TYPE_CHECKING:
+
+        def __class_getitem__(cls, item: Any) -> _OptionAlias:
+            return _OptionAlias(cls, item)
+
+    def __post_init__(self) -> None:
+        if self._value_type is UNSET:
+            msg = f"Use Option[T] for {self.key}"
+            raise TypeError(msg)
 
     def __str__(self) -> str:
         return self.key
@@ -126,6 +144,7 @@ class OptionSpec:
 
     key: str
     _default: Any
+    expected: Any = Any
     converter: Callable[[Any], Any] | None = None
     _legacy_converter: Callable[[Any, str], Any] | None = None
     help: str = ""
@@ -155,96 +174,44 @@ class OptionSpec:
         base_dir: Path | None = None,  # noqa: ARG002
     ) -> Any:
         try:
-            if self._legacy_converter is not None:
+            if layer == "default" and value is None:
+                result = value
+            elif self._legacy_converter is not None:
                 result = self._legacy_converter(value, layer)
             elif self.converter is not None:
                 result = self.converter(value)
             else:
                 result = value
+            if self.expected is not Any:
+                result = msgspec.convert(result, type=self.expected, strict=True)
         except ConfigurationError:
             raise
+        except msgspec.ValidationError as e:
+            msg = str(e)
+            if isinstance(self.expected, type) and issubclass(self.expected, enum.Enum):
+                choices = ", ".join(repr(item.value) for item in self.expected)
+                msg = f"{msg}. Choose one of {choices}."
+            raise ConfigurationError(msg) from None
         except click.ClickException as e:
-            msg = f"{e.format_message()} (configuration key: {self.key})"
+            msg = e.format_message()
             raise ConfigurationError(msg) from None
         except Exception as e:  # noqa: BLE001
-            msg = f"{e} (configuration key: {self.key})"
+            msg = str(e)
             raise ConfigurationError(msg) from None
         return result
 
 
-_CONVERTER_TYPE_NAMES: tuple[tuple[Callable[[Any], Any], str], ...] = (
-    (parse_bool, "bool"),
-    (parse_float, "float"),
-    (parse_int, "int"),
-    (parse_list, "list"),
-    (parse_mapping, "dict"),
-    (parse_optional_path, "Path"),
-    (parse_optional_str, "str"),
-    (parse_path, "Path"),
-    (parse_str, "str"),
-)
-
-_BUILTIN_CONVERTERS: tuple[tuple[Any, Callable[[Any], Any], str], ...] = (
-    (bool, parse_bool, "bool"),
-    (int, parse_int, "int"),
-    (float, parse_float, "float"),
-    (str, parse_str, "str"),
-    (list, parse_list, "list"),
-    (dict, parse_mapping, "dict"),
-    (Path, parse_path, "Path"),
-)
-
-
-def _wrap_click_converter(converter: click.ParamType) -> Callable[[Any], Any]:
-    """Wrap a callable Click type so None is not silently accepted."""
-
-    def convert(value: Any) -> Any:
-        if value is None:
-            msg = f"Expected {converter.name}, got None."
-            raise ValueError(msg)
-        return converter(value)
-
-    return convert
-
-
-def _describe_option_type(option: Option[Any], converter: Callable[[Any], Any]) -> str:
-    hint = getattr(option.converter, "__pytask_type_name__", None)
-    if hint is not None:
-        return str(hint)
-    for prepared, type_name in _CONVERTER_TYPE_NAMES:
-        if converter is prepared:
-            return type_name
-    if option.default is not None:
-        return type(option.default).__name__
-    name = getattr(option.converter, "__name__", None)
-    if name is not None:
-        return str(name)
-    return type(converter).__name__
-
-
-def _prepare_converter(
-    option: Option[Any],
-) -> tuple[Callable[[Any], Any], str]:
-    converter = option.converter
-    if converter is None:
-        default_type = type(option.default)
-        inferred = {
-            bool: (parse_bool, "bool"),
-            int: (parse_int, "int"),
-            float: (parse_float, "float"),
-            str: (parse_str, "str"),
-        }.get(default_type)
-        if inferred is not None:
-            return inferred
-        msg = f"Specify a converter for {option.key}."
-        raise ValueError(msg)
-    if isinstance(converter, click.ParamType):
-        type_name = getattr(converter, "name", type(converter).__name__)
-        return _wrap_click_converter(converter), type_name
-    for original, prepared, type_name in _BUILTIN_CONVERTERS:
-        if converter is original:
-            return prepared, type_name
-    return converter, _describe_option_type(option, converter)
+def _label(t: Any) -> str:
+    if get_origin(t) is Annotated:
+        t = get_args(t)[0]
+    if t is Any:
+        return "object"
+    if type(None) in get_args(t):
+        t = get_args(t)[0]
+    t = get_origin(t) or t
+    if isinstance(t, type) and issubclass(t, enum.Enum):
+        return "choice"
+    return getattr(t, "__name__", str(t))
 
 
 def _validate_cli_option(option: Option[Any]) -> str | None:
@@ -313,7 +280,7 @@ class ConfigSchema:
             msg = f"Configuration option {key!r} is already registered {detail}."
             raise ValueError(msg)
 
-        converter, type_name = _prepare_converter(option)
+        expected = option._value_type
         for alias in option.aliases:
             if alias in self._specs_by_key or alias in self._aliases:
                 msg = (
@@ -336,9 +303,10 @@ class ConfigSchema:
         spec = OptionSpec(
             key=key,
             _default=_clone_config_value(option.default),
-            converter=converter,
+            converter=option.converter,
+            expected=expected,
             help=option.help,
-            type_name=type_name,
+            type_name=_label(expected),
             commands=option.commands,
             cli_option=cli_name,
             cli=option.cli,

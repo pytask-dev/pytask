@@ -18,7 +18,7 @@ class DemoPlugin:
     @hookimpl
     def pytask_config_schema(self, schema):
         schema.register(
-            Option(
+            Option[int](
                 "plugins.demo.level",
                 default=1,
                 help="Demo level.",

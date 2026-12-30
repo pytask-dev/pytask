@@ -5,10 +5,12 @@ from __future__ import annotations
 import importlib.util
 from pathlib import Path
 from typing import TYPE_CHECKING
+from typing import Annotated
 from typing import Any
 
 import click
 from click import Context
+from msgspec import Meta
 
 from _pytask.click import get_command
 from _pytask.config.utils import set_defaults_from_config
@@ -252,7 +254,7 @@ def pytask_config_schema(schema: ConfigSchema) -> None:
 
     common_commands = ("build", "clean", "collect", "lock", "profile")
     schema.register(
-        Option(
+        Option[list[str]](
             "ignore",
             default=[],
             converter=_parse_ignore,
@@ -264,7 +266,7 @@ def pytask_config_schema(schema: ConfigSchema) -> None:
             commands=common_commands,
             cli=click.Option(["--ignore"], multiple=True),
         ),
-        Option(
+        Option[str](
             "editor_url_scheme",
             default="file",
             help=(
@@ -275,13 +277,12 @@ def pytask_config_schema(schema: ConfigSchema) -> None:
             commands=common_commands,
             cli=click.Option(["--editor-url-scheme"]),
         ),
-        Option(
+        Option[Annotated[int, Meta(ge=0, le=2)]](
             "verbose",
             default=1,
-            converter=click.IntRange(0, 2),
             help="Set pytask verbosity: 0 = quiet, 1 = default, 2 = verbose.",
             commands=("build",),
-            cli=click.Option(["-v", "--verbose"]),
+            cli=click.Option(["-v", "--verbose"], type=int),
         ),
     )
 

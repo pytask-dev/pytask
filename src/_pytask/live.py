@@ -6,10 +6,12 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from dataclasses import field
 from typing import TYPE_CHECKING
+from typing import Annotated
 from typing import Any
 from typing import NamedTuple
 
 import click
+from msgspec import Meta
 from rich.box import ROUNDED
 from rich.errors import LiveError
 from rich.live import Live
@@ -48,18 +50,17 @@ def pytask_config_schema(schema: ConfigSchema) -> None:
     from _pytask.config.schema import Option  # noqa: PLC0415
 
     schema.register(
-        Option(
+        Option[Annotated[int, Meta(ge=0)]](
             "n_entries_in_table",
             default=15,
-            converter=click.IntRange(min=0),
             help=(
                 "How many entries to display in the table during the execution. "
                 "Tasks which are running are always displayed."
             ),
             commands=("build",),
-            cli=click.Option(["--n-entries-in-table"]),
+            cli=click.Option(["--n-entries-in-table"], type=int),
         ),
-        Option(
+        Option[bool](
             "sort_table",
             default=True,
             help="Sort the table of tasks at the end of the execution.",

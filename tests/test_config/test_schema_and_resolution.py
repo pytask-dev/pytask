@@ -245,7 +245,7 @@ def test_hook_module_schema_and_cli_options(tmp_path, runner):
 
             @hookimpl
             def pytask_config_schema(schema):
-                schema.register(Option(
+                schema.register(Option[int](
                     "plugins.demo.level",
                     default=1,
                     help="Demo level.",
@@ -289,7 +289,7 @@ def test_canonical_plugin_table_is_resolved_and_overridable(tmp_path, runner):
 
             @hookimpl
             def pytask_config_schema(schema):
-                schema.register(Option(
+                schema.register(Option[int](
                     "plugins.demo.level",
                     default=1,
                     help="Demo level.",
@@ -446,7 +446,7 @@ def test_hook_module_schema_cli_metadata_generates_option(tmp_path, runner):
 
             @hookimpl
             def pytask_config_schema(schema):
-                schema.register(Option(
+                schema.register(Option[int](
                     "plugins.demo.level",
                     default=1,
                     converter=click.IntRange(1, 5),
@@ -516,20 +516,20 @@ def test_schema_cli_metadata_supports_flags_multiple_and_count(tmp_path, runner)
 
             @hookimpl
             def pytask_config_schema(schema):
-                schema.register(Option(
+                schema.register(Option[bool](
                     "plugins.demo.flag",
                     default=False,
                     commands=("collect",),
                     cli=click.Option(["--flag"], is_flag=True),
                 ),
-                Option(
+                Option[list[str]](
                     "plugins.demo.tags",
                     default=[],
                     converter=list,
                     commands=("collect",),
                     cli=click.Option(["--tag"], type=str, multiple=True),
                 ),
-                Option(
+                Option[int](
                     "plugins.demo.verbosity",
                     default=0,
                     converter=click.IntRange(0, 2),
@@ -565,3 +565,32 @@ def test_schema_cli_metadata_supports_flags_multiple_and_count(tmp_path, runner)
     )
     assert result.exit_code == ExitCode.OK, result.output
     assert (tmp_path / "values.txt").read_text() == "True|['a', 'b']|2"
+
+
+@pytest.mark.parametrize("command", ["build", "config"])
+def test_invalid_sources_reported_together(tmp_path, runner, command):
+    _write_pyproject(
+        tmp_path,
+        """
+        [tool.pytask]
+        dry_run = "false"
+        task_files = ["task_*.py", 42]
+        """,
+    )
+    args = (
+        ["config", "validate"] if command == "config" else ["build", "--verbose", "3"]
+    )
+    result = runner.invoke(
+        cli, [*args, "-c", str(tmp_path / "pyproject.toml"), "-O", "max_failures=0"]
+    )
+    assert result.exit_code == ExitCode.CONFIGURATION_FAILED
+    assert "pyproject.toml" in result.output
+    assert "dry_run" in result.output
+    assert "task_files" in result.output
+    assert "-O max_failures" in result.output
+    assert "Start pytask session" not in result.output
+    if command == "build":
+        assert "4 configuration errors" in result.output
+        assert "--verbose" in result.output
+    else:
+        assert "3 configuration errors" in result.output

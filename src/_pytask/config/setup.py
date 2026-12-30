@@ -13,10 +13,6 @@ from typing import Any
 import click
 
 from _pytask.config.compat import bind_legacy_parameter
-from _pytask.config.converters import parse_list
-from _pytask.config.converters import parse_mapping
-from _pytask.config.converters import parse_optional_path
-from _pytask.config.converters import parse_optional_str
 from _pytask.config.schema import ConfigSchema
 from _pytask.config.schema import Option
 from _pytask.config.schema import OptionSpec
@@ -275,106 +271,79 @@ def _parse_markers(value: Any) -> dict[str, str]:
     return parse_markers(value)
 
 
-def _identity_converter(value: Any) -> Any:
-    return value
-
-
-setattr(_identity_converter, "__pytask_type_name__", "object")  # noqa: B010
-
-
-def _parse_task_files(value: Any) -> list[str]:
-    if not isinstance(value, (list, tuple)):
-        msg = "'task_files' must be a list of patterns."
-        raise TypeError(msg)
-    values = list(value)
-    if not all(isinstance(p, str) for p in values):
-        msg = "'task_files' must be a list of patterns."
-        raise TypeError(msg)
-    return values
-
-
 def _register_core_specs(schema: ConfigSchema) -> None:
     schema.register(
-        Option(
+        Option[dict[str, str]](
             "markers",
             default={},
             converter=_parse_markers,
             help="Markers and their descriptions.",
         ),
-        Option(
+        Option[list[str]](
             "task_files",
             default=["task_*.py"],
-            converter=_parse_task_files,
             help="Patterns for task files.",
         ),
-        Option(
+        Option[list[Any]](
             "filterwarnings",
             default=[],
             converter=_parse_filters,
             help="Warning filters.",
         ),
-        Option(
+        Option[bool](
             "check_casing_of_paths",
             default=True,
             help="Check file names for differing casings.",
         ),
-        Option(
+        Option[dict[str, Any]](
             "experimental",
             default={},
-            converter=parse_mapping,
             help="Experimental features.",
         ),
-        Option(
+        Option[dict[str, Any]](
             "executors",
             default={},
-            converter=parse_mapping,
             help="Named executor definitions for the experimental execution engine.",
         ),
-        Option(
+        Option[str | None](
             "default_executor",
             default=None,
-            converter=parse_optional_str,
             help="Default executor name.",
         ),
-        Option(
+        Option[str | None](
             "default_async_executor",
             default=None,
-            converter=parse_optional_str,
             help="Default async executor name.",
         ),
-        Option(
+        Option[dict[str, Any]](
             "exclusive_groups",
             default={},
-            converter=parse_mapping,
             help="Exclusive group limits for the experimental execution engine.",
         ),
-        Option(
+        Option[str | None](
             "executor",
             default=None,
-            converter=parse_optional_str,
             help="Executor to use.",
         ),
-        Option(
+        Option[Any](
             "tasks",
             default=(),
-            converter=_identity_converter,
             help="Tasks passed programmatically.",
             commands=("build",),
         ),
-        Option(
+        Option[Path | None](
             "lockfile_path",
             default=None,
-            converter=parse_optional_path,
+            converter=lambda v: None if v is None else Path(v),
             path_base=True,
             help="Path to lockfile.",
         ),
     )
 
     schema.register(
-        Option(
+        Option[list[Path]](
             "paths",
-            default=(),
-            converter=parse_list,
+            default=[],
             help="Paths to collect tasks from.",
             path_base=True,
         )
@@ -383,12 +352,10 @@ def _register_core_specs(schema: ConfigSchema) -> None:
     def _parse_hook_modules(value: Any) -> list[str]:
         return [str(item) for item in to_list(value)]
 
-    setattr(_parse_hook_modules, "__pytask_type_name__", "list")  # noqa: B010
-
     schema.register(
-        Option(
+        Option[list[str]](
             "hook_module",
-            default=(),
+            default=[],
             converter=_parse_hook_modules,
             help="Hook module paths or names.",
         )

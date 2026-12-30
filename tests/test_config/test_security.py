@@ -11,7 +11,6 @@ from _pytask.click import ColoredCommand
 from _pytask.click import ColoredGroup
 from _pytask.config import commands as config_command
 from _pytask.config.converters import parse_bool
-from _pytask.config.converters import parse_mapping
 from _pytask.config.resolver import resolve_config
 from _pytask.config.runtime import ConfigInvocation
 from _pytask.config.runtime import create_legacy_config
@@ -27,14 +26,14 @@ from tests.test_config.cli_helpers import write_config
 def _secret_schema() -> ConfigSchema:
     schema = ConfigSchema()
     schema.register(
-        Option(
+        Option[str](
             "api_token",
             default="default-token",
             aliases=("token",),
             secret=True,
         ),
-        Option("socket_secret", default=False, secret=True),
-        Option(
+        Option[bool]("socket_secret", default=False, secret=True),
+        Option[dict[str, str]](
             "markers",
             default={},
             converter=parse_markers,
@@ -46,7 +45,7 @@ def _secret_schema() -> ConfigSchema:
 def test_migration_keeps_secret_values_out_of_diffs(tmp_path, runner, monkeypatch):
     schema = ConfigSchema()
     schema.register(
-        Option("plugins.demo.token", default="", aliases=("token",), secret=True)
+        Option[str]("plugins.demo.token", default="", aliases=("token",), secret=True)
     )
     monkeypatch.setattr(config_command, "build_schema", lambda _pm: schema)
     path = write_config(
@@ -66,8 +65,8 @@ def test_migration_keeps_secret_values_out_of_diffs(tmp_path, runner, monkeypatc
 def test_flat_dict_is_derived_from_canonical_values(tmp_path):
     schema = ConfigSchema()
     schema.register(
-        Option("plugins.demo.level", default=1, aliases=("level",)),
-        Option(
+        Option[int]("plugins.demo.level", default=1, aliases=("level",)),
+        Option[str](
             "plugins.demo.token",
             default="default-token",
             aliases=("token",),
@@ -347,22 +346,21 @@ def _assert_secret_absent(result, *secrets: str) -> None:
 def _synthetic_security_schema() -> ConfigSchema:
     schema = ConfigSchema()
     schema.register(
-        Option("ordinary_option", default="visible-default"),
-        Option(
+        Option[str]("ordinary_option", default="visible-default"),
+        Option[str](
             "api_token",
             default=_FAKE_SECRET_DEFAULT,
             aliases=("token",),
             secret=True,
         ),
-        Option(
+        Option[dict[str, object]](
             "credentials",
             default={"password": _FAKE_NESTED_SECRET_DEFAULT},
-            converter=parse_mapping,
             aliases=("auth",),
             secret=True,
         ),
-        Option("socket_secret", default=False, secret=True),
-        Option(
+        Option[bool]("socket_secret", default=False, secret=True),
+        Option[dict[str, str]](
             "markers",
             default={},
             converter=parse_markers,
@@ -606,7 +604,7 @@ def test_invalid_secret_values_and_defaults_are_redacted_on_all_streams(
 
     bad_default_schema = ConfigSchema()
     bad_default_schema.register(
-        Option(
+        Option[str](
             "bad_secret",
             default="FAKE-INVALID-DEFAULT-SECRET",
             converter=parse_bool,
@@ -627,13 +625,13 @@ def test_generated_cli_help_redacts_secret_defaults(runner):
         @hookimpl
         def pytask_config_schema(self, schema):
             schema.register(
-                Option(
+                Option[str](
                     "ordinary_option",
                     default="visible-default",
                     help="Ordinary option.",
                     cli=click.Option(["--ordinary-option"], help="Ordinary option."),
                 ),
-                Option(
+                Option[str](
                     "api_token",
                     default="FAKE-CLI-HELP-SECRET",
                     help="API token.",

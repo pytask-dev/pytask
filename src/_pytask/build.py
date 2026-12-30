@@ -6,10 +6,12 @@ import json
 import sys
 from contextlib import suppress
 from typing import TYPE_CHECKING
+from typing import Annotated
 from typing import Any
 from typing import Literal
 
 import click
+from msgspec import Meta
 
 from _pytask.click import ColoredCommand
 from _pytask.config.runtime import prepare_programmatic_invocation
@@ -317,57 +319,56 @@ def pytask_config_schema(schema: ConfigSchema) -> None:
     from _pytask.config.schema import Option  # noqa: PLC0415
 
     schema.register(
-        Option(
+        Option[bool](
             "debug_pytask",
             default=False,
             help="Trace all function calls in the plugin framework.",
             commands=("build",),
             cli=click.Option(["--debug-pytask"], is_flag=True),
         ),
-        Option(
+        Option[bool](
             "stop_after_first_failure",
             default=False,
             help="Stop after the first failure.",
             commands=("build",),
             cli=click.Option(["-x", "--stop-after-first-failure"], is_flag=True),
         ),
-        Option(
+        Option[Annotated[float, Meta(ge=1)]](
             "max_failures",
             default=float("inf"),
-            converter=click.FloatRange(min=1),
             help="Stop after some failures.",
             commands=("build",),
-            cli=click.Option(["--max-failures"]),
+            cli=click.Option(["--max-failures"], type=float),
         ),
-        Option(
+        Option[bool](
             "show_errors_immediately",
             default=False,
             help="Show errors with tracebacks as soon as the task fails.",
             commands=("build",),
             cli=click.Option(["--show-errors-immediately"], is_flag=True),
         ),
-        Option(
+        Option[bool](
             "show_traceback",
             default=True,
             help="Choose whether tracebacks should be displayed or not.",
             commands=("build",),
             cli=click.Option(["--show-traceback/--show-no-traceback"], is_flag=True),
         ),
-        Option(
+        Option[bool](
             "dry_run",
             default=False,
             help="Show what would be done without making changes.",
             commands=("build", "lock"),
             cli=click.Option(["--dry-run"], is_flag=True),
         ),
-        Option(
+        Option[bool](
             "force",
             default=False,
             help="Execute a task even if it succeeded successfully before.",
             commands=("build",),
             cli=click.Option(["-f", "--force"], is_flag=True),
         ),
-        Option(
+        Option[bool](
             "explain",
             default=False,
             help="Explain why tasks need to be executed by showing what changed.",

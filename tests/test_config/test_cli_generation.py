@@ -78,7 +78,7 @@ def _command(cli, name):
 def test_default_cli_option_is_generated_on_all_commands():
     def configure(schema):
         schema.register(
-            Option(
+            Option[int](
                 "plugins.demo.level",
                 default=1,
                 help="Demo level.",
@@ -109,13 +109,13 @@ def test_default_cli_option_is_generated_on_all_commands():
 def test_explicit_schema_and_cli_command_scopes():
     def configure(schema):
         schema.register(
-            Option(
+            Option[int](
                 "plugins.demo.scoped",
                 default=0,
                 commands=("clean",),
                 cli=click.Option(["--scoped"]),
             ),
-            Option(
+            Option[int](
                 "plugins.demo.remapped",
                 default=0,
                 commands=("clean", "lock"),
@@ -165,7 +165,7 @@ def test_is_eager_metadata_and_click_processing_order():
 
     def configure(schema):
         schema.register(
-            Option(
+            Option[bool](
                 "plugins.demo.early",
                 default=False,
                 commands=("build",),
@@ -197,7 +197,7 @@ def test_configuration_default_is_not_passed_through_click_conversion():
 
     def configure(schema):
         schema.register(
-            Option(
+            Option[str](
                 "plugins.demo.value",
                 default="auto",
                 cli=click.Option(["--value"], type=int),
@@ -218,7 +218,7 @@ def test_click_option_template_is_copied_per_command():
 
     def configure(schema):
         schema.register(
-            Option(
+            Option[bool](
                 "plugins.demo.shared",
                 default=False,
                 help="Shared help.",
@@ -245,7 +245,7 @@ def test_click_option_template_is_copied_per_command():
 def test_click_option_overrides_configuration_metadata():
     def configure(schema):
         schema.register(
-            Option(
+            Option[str](
                 "plugins.demo.level",
                 default="1",
                 help="Configuration help.",
@@ -257,7 +257,7 @@ def test_click_option_overrides_configuration_metadata():
                     envvar="DEMO_LEVEL",
                 ),
             ),
-            Option(
+            Option[str](
                 "plugins.demo.token",
                 default="configured-token",
                 help="API token.",
@@ -299,7 +299,7 @@ def test_primary_secondary_flag_collisions_raise(existing_decl, new_decl):
 
     def configure(schema):
         schema.register(
-            Option(
+            Option[bool](
                 "plugins.demo.switch",
                 default=False,
                 commands=("build",),
@@ -314,13 +314,13 @@ def test_primary_secondary_flag_collisions_raise(existing_decl, new_decl):
 def test_schema_cli_metadata_conflicts_raise_clearly():
     def configure(schema):
         schema.register(
-            Option(
+            Option[bool](
                 "plugins.demo.first",
                 default=False,
                 commands=("build",),
                 cli=click.Option(["--switch/--no-switch"], is_flag=True),
             ),
-            Option(
+            Option[bool](
                 "plugins.demo.second",
                 default=False,
                 commands=("build",),
@@ -339,7 +339,7 @@ def test_build_schema_freezes_after_legacy_binding_and_cli_generation():
 
     def configure(schema):
         schema.register(
-            Option(
+            Option[int](
                 "plugins.demo.modern",
                 default=1,
                 cli=click.Option(["--modern"]),
@@ -355,9 +355,9 @@ def test_build_schema_freezes_after_legacy_binding_and_cli_generation():
     assert legacy.source == "click"
 
     with pytest.raises(RuntimeError, match="frozen"):
-        schema.register(Option("late", default=1))
+        schema.register(Option[int]("late", default=1))
     with pytest.raises(RuntimeError, match="frozen"):
-        schema.register(Option("plugins.demo.late", default=1))
+        schema.register(Option[int]("plugins.demo.late", default=1))
 
 
 def test_invalidate_schema_reuses_generated_options_and_adds_new_ones():
@@ -369,7 +369,7 @@ def test_invalidate_schema_reuses_generated_options_and_adds_new_ones():
         @hookimpl
         def pytask_config_schema(self, schema):
             schema.register(
-                Option(
+                Option[int](
                     "plugins.demo.first",
                     default=1,
                     cli=click.Option(["--first"], is_eager=True),
@@ -377,7 +377,7 @@ def test_invalidate_schema_reuses_generated_options_and_adds_new_ones():
             )
             if state["second"]:
                 schema.register(
-                    Option(
+                    Option[int](
                         "plugins.demo.second",
                         default=2,
                         cli=click.Option(["--second"]),
@@ -412,7 +412,7 @@ def test_changed_generated_option_metadata_is_not_silently_reused():
         @hookimpl
         def pytask_config_schema(self, schema):
             schema.register(
-                Option(
+                Option[bool](
                     "plugins.demo.switch",
                     default=False,
                     cli=click.Option(
@@ -446,11 +446,11 @@ def test_schema_generated_cli_option_integrates_with_config_precedence(
 
             @hookimpl
             def pytask_config_schema(schema):
-                schema.register(Option(
+                schema.register(Option[int](
                     "plugins.demo.level",
                     default=1,
                     help="Demo level.",
-                    cli=click.Option(["--schema-demo-level"]),
+                    cli=click.Option(["--schema-demo-level"], type=int),
                 ))
 
 

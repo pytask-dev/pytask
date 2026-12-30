@@ -70,52 +70,47 @@ class _TimeUnit(NamedTuple):
 @hookimpl
 def pytask_config_schema(schema: ConfigSchema) -> None:
     """Register logging configuration options."""
-    from _pytask.config.converters import parse_optional_str  # noqa: PLC0415
     from _pytask.config.schema import Option  # noqa: PLC0415
 
     schema.register(
-        Option(
+        Option[bool](
             "log_cli",
             default=False,
             help="Enable live log display during task execution.",
             commands=("build",),
             cli=click.Option(["--log-cli/--no-log-cli"], is_flag=True),
         ),
-        Option(
+        Option[int | str | None](
             "log_cli_level",
             default=None,
-            converter=parse_optional_str,
             help="CLI logging level.",
             commands=("build",),
             cli=click.Option(["--log-cli-level"], metavar="LEVEL"),
         ),
-        Option(
+        Option[str | None](
             "log_cli_format",
             default=None,
-            converter=parse_optional_str,
             help="Log format used by the logging module for live logs.",
             commands=("build",),
             cli=click.Option(["--log-cli-format"]),
         ),
-        Option(
+        Option[str | None](
             "log_cli_date_format",
             default=None,
-            converter=parse_optional_str,
             help="Log date format used by the logging module for live logs.",
             commands=("build",),
             cli=click.Option(["--log-cli-date-format"]),
         ),
-        Option(
+        Option[bool](
             "show_locals",
             default=False,
             help="Show local variables in tracebacks.",
             commands=("build",),
             cli=click.Option(["--show-locals"], is_flag=True),
         ),
-        Option(
+        Option[int | str | None](
             "log_level",
             default=None,
-            converter=parse_optional_str,
             help=(
                 "Level of messages to catch/display. Not set by default, so it "
                 "depends on the logger configuration."
@@ -123,29 +118,29 @@ def pytask_config_schema(schema: ConfigSchema) -> None:
             commands=("build",),
             cli=click.Option(["--log-level"], metavar="LEVEL"),
         ),
-        Option(
+        Option[str](
             "log_format",
             default=DEFAULT_LOG_FORMAT,
             help="Log format used by the logging module.",
             commands=("build",),
             cli=click.Option(["--log-format"]),
         ),
-        Option(
+        Option[str](
             "log_date_format",
             default=DEFAULT_LOG_DATE_FORMAT,
             help="Log date format used by the logging module.",
             commands=("build",),
             cli=click.Option(["--log-date-format"]),
         ),
-        Option(
+        Option[Path | None](
             "log_file",
             default=None,
-            converter=parse_optional_str,
+            converter=lambda value: None if value is None else Path(value),
             help="Path to a file where logging will be written.",
             commands=("build",),
             cli=click.Option(["--log-file"]),
         ),
-        Option(
+        Option[str](
             "log_file_mode",
             default="w",
             converter=click.Choice(["w", "a"]),
@@ -153,26 +148,23 @@ def pytask_config_schema(schema: ConfigSchema) -> None:
             commands=("build",),
             cli=click.Option(["--log-file-mode"]),
         ),
-        Option(
+        Option[int | str | None](
             "log_file_level",
             default=None,
-            converter=parse_optional_str,
             help="Log file logging level.",
             commands=("build",),
             cli=click.Option(["--log-file-level"], metavar="LEVEL"),
         ),
-        Option(
+        Option[str | None](
             "log_file_format",
             default=None,
-            converter=parse_optional_str,
             help="Log format used by the logging module for the log file.",
             commands=("build",),
             cli=click.Option(["--log-file-format"]),
         ),
-        Option(
+        Option[str | None](
             "log_file_date_format",
             default=None,
-            converter=parse_optional_str,
             help="Log date format used by the logging module for the log file.",
             commands=("build",),
             cli=click.Option(["--log-file-date-format"]),

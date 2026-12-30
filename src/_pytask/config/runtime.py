@@ -53,6 +53,7 @@ class ConfigInvocation:
 
     command: str
     cli_values: dict[str, Any] = field(default_factory=dict)
+    cli_sources: dict[str, str] = field(default_factory=dict)
     click_defaults: dict[str, Any] = field(default_factory=dict)
     api_values: dict[str, Any] = field(default_factory=dict)
     file_values: dict[str, Any] = field(default_factory=dict)
@@ -424,21 +425,31 @@ def make_invocation_from_click(
 
     command = _determine_command_key(ctx)
     explicit: dict[str, Any] = {}
+    cli_sources: dict[str, str] = {}
+    params = {p.name: p for p in ctx.command.params}
     click_defaults: dict[str, Any] = {}
     for name, value in list(ctx.params.items()):
         if name in {"override", "strict_config", "no_config", "config"}:
             continue
         # Click 8.1 reports an omitted variadic argument as command-line input.
         if name == "paths" and not value:
+            click_defaults[name] = value
             continue
         source = ctx.get_parameter_source(name)
         if source in {ParameterSource.COMMANDLINE, ParameterSource.ENVIRONMENT}:
             explicit[name] = value
+            param = params.get(name)
+            if source == ParameterSource.ENVIRONMENT:
+                envvar = param.envvar if param and param.envvar else name
+                cli_sources[name] = f"environment variable {envvar}"
+            elif param is not None:
+                cli_sources[name] = param.get_error_hint(ctx)
         elif source in {ParameterSource.DEFAULT, ParameterSource.DEFAULT_MAP}:
             click_defaults[name] = value
 
     if explicit.pop("very_verbose", False):
         explicit["verbose"] = 2
+        cli_sources["verbose"] = "-vv"
 
     overrides = ctx.params.pop("override", ()) or ()
     strict = bool(ctx.params.pop("strict_config", False)) or bool(state.strict)
@@ -449,6 +460,7 @@ def make_invocation_from_click(
         state,
         command=command,
         cli_values=explicit,
+        cli_sources=cli_sources,
         click_defaults=click_defaults,
         overrides=[str(o) for o in overrides],
         strict=strict,

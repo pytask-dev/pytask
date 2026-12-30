@@ -86,21 +86,19 @@ def pytask_extend_command_line_interface(cli: click.Group) -> None:
 @hookimpl
 def pytask_config_schema(schema: ConfigSchema) -> None:
     """Register marker and expression configuration options."""
-    from _pytask.config.converters import parse_optional_str  # noqa: PLC0415
     from _pytask.config.schema import Option  # noqa: PLC0415
 
     schema.register(
-        Option(
+        Option[bool](
             "strict_markers",
             default=False,
             help="Raise errors for unknown markers.",
             commands=("build", "clean", "collect", "lock"),
             cli=click.Option(["--strict-markers"], is_flag=True),
         ),
-        Option(
+        Option[str | None](
             "marker_expression",
             default=None,
-            converter=parse_optional_str,
             help="Select tasks via marker expressions.",
             commands=("build", "clean", "collect", "lock"),
             cli=click.Option(
@@ -108,10 +106,9 @@ def pytask_config_schema(schema: ConfigSchema) -> None:
                 metavar="MARKER_EXPRESSION",
             ),
         ),
-        Option(
+        Option[str | None](
             "expression",
             default=None,
-            converter=parse_optional_str,
             help="Select tasks via expressions on task ids.",
             commands=("build", "clean", "collect", "lock"),
             cli=click.Option(

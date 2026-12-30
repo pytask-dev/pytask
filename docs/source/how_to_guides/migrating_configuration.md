@@ -70,17 +70,19 @@ New plugins should register typed configuration options through the
 `pytask_config_schema` hook:
 
 ```python
+from typing import Annotated
+
 import click
+from msgspec import Meta
 from pytask import ConfigSchema, Option, hookimpl
 
-TIMEOUT = Option[int](
+TIMEOUT = Option[Annotated[int, Meta(ge=1, le=300)]](
     "plugins.example.timeout",
-    converter=click.IntRange(1, 300),
     default=30,
     help="Timeout in seconds.",
     aliases=("timeout",),
     commands=("build",),
-    cli=click.Option(["--timeout"], metavar="SECONDS"),
+    cli=click.Option(["--timeout"], type=int, metavar="SECONDS"),
 )
 
 
@@ -92,10 +94,11 @@ def pytask_config_schema(schema: ConfigSchema) -> None:
 Register CLI flags through `cli=click.Option(...)` so pytask derives the configuration
 binding from the Click declaration. The configuration `Option` owns the default and
 single-argument converter, and supplies inherited help and command scope; the
-`click.Option` owns CLI parsing and presentation. Scalar `str`, `int`, `float` and
-`bool` defaults infer their conversion (with strict boolean parsing); other defaults
-require an explicit converter. Existing `pytask_extend_command_line_interface` options
-are still ingested for backward compatibility during the transition.
+`click.Option` owns CLI parsing and presentation. Specify the resolved type in
+`Option[T]`. Pytask validates each input against that type after applying any explicit
+converter. For example, write `false` instead of `"false"` in TOML for a boolean
+setting. Existing `pytask_extend_command_line_interface` options are still ingested for
+backward compatibility during the transition.
 
 Existing `pytask_extend_command_line_interface`, `pytask_parse_config` and
 `pytask_post_parse` hooks continue to work for backward compatibility. They receive a

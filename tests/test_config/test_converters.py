@@ -5,8 +5,6 @@ from typing import Any
 import click
 import pytest
 
-from _pytask.config.converters import parse_list
-from _pytask.config.converters import parse_mapping
 from _pytask.config.resolver import resolve_config
 from _pytask.config.runtime import ConfigInvocation
 from _pytask.config.schema import ConfigSchema
@@ -27,60 +25,67 @@ def _schema_with(option: Option[Any]) -> ConfigSchema:
     return schema
 
 
-@pytest.mark.parametrize(
-    ("default", "raw", "expected"),
-    [
-        ("fallback", "value", "value"),
-        (1, "2", 2),
-        (1.0, "2.5", 2.5),
-    ],
-)
-def test_scalar_defaults_infer_converters(tmp_path, default, raw, expected):
-    schema = _schema_with(Option("value", default=default))
-    resolved = _resolve(
-        schema,
-        tmp_path,
-        api_values={"value": raw},
+@pytest.mark.parametrize("invalid", ["false", "true", 1, None])
+def test_strict_boolean(tmp_path, invalid):
+    schema = _schema_with(Option[bool]("flag", default=False))
+    with pytest.raises(ConfigurationError, match="Expected `bool`"):
+        _resolve(schema, tmp_path, api_values={"flag": invalid})
+
+
+def test_converter_runs_before_validation(tmp_path):
+    schema = _schema_with(Option[int]("count", default=1, converter=int))
+    assert (
+        _resolve(schema, tmp_path, api_values={"count": "2"}).values["count"].value == 2
     )
-    assert resolved.values["value"].value == expected
+
+    def broken(value: Any) -> Any:
+        return "wrong" if value == 2 else value
+
+    schema = _schema_with(Option[int]("count", default=1, converter=broken))
+    with pytest.raises(ConfigurationError, match="Expected `int`"):
+        _resolve(schema, tmp_path, api_values={"count": 2})
 
 
-def test_invalid_inferred_scalar_includes_key(tmp_path):
-    schema = _schema_with(Option("count", default=1))
-    with pytest.raises(ConfigurationError, match=r"configuration key: count"):
-        _resolve(schema, tmp_path, api_values={"count": "not-an-int"})
-
-
-def test_boolean_default_inference_is_strict(tmp_path):
-    schema = _schema_with(Option("flag", default=False))
-    for raw, expected in [
-        (True, True),
-        (False, False),
-        ("true", True),
-        ("false", False),
-        ("1", True),
-        ("0", False),
-        ("yes", True),
-        ("off", False),
-    ]:
-        resolved = _resolve(schema, tmp_path, api_values={"flag": raw})
-        assert resolved.values["flag"].value is expected
-    with pytest.raises(ConfigurationError, match="Expected a boolean"):
-        _resolve(schema, tmp_path, api_values={"flag": "maybe"})
-
-
-def test_explicit_boolean_converter_is_strict(tmp_path):
-    schema = _schema_with(Option("flag", default=False, converter=bool))
-    resolved = _resolve(schema, tmp_path, api_values={"flag": "false"})
-    assert resolved.values["flag"].value is False
+def test_aggregates_sources_before_returning_settings(tmp_path):
+    schema = ConfigSchema()
+    schema.register(
+        Option[int]("count", default=1),
+        Option[bool]("flag", default=False),
+        Option[list[str]]("items", default=[]),
+        Option[int]("token", default=1, secret=True),
+    )
+    with pytest.raises(ConfigurationError) as exc:
+        _resolve(
+            schema,
+            tmp_path,
+            file_path=tmp_path / "pyproject.toml",
+            file_values={"flag": "false", "items": [1]},
+            overrides=["unknown=1", "count=false"],
+            cli_values={"count": "oops"},
+            cli_sources={"count": "--count"},
+            api_values={"token": "sensitive"},
+        )
+    message = str(exc.value)
+    for expected in (
+        "6 configuration errors",
+        "pyproject.toml [tool.pytask]",
+        "items",
+        "$[0]",
+        "--override #1",
+        "-O count",
+        "--count",
+        "token (Python API)",
+    ):
+        assert expected in message
+    assert "sensitive" not in message
 
 
 def test_direct_converters_are_called_as_single_argument_callables(tmp_path):
     schema = ConfigSchema()
     schema.register(
-        Option("text", default="x", converter=str),
-        Option("bounded", default=2, converter=click.IntRange(min=1)),
-        Option("fixed", default="a", converter=lambda value: str(value).upper()),
+        Option[str]("text", default="x", converter=str),
+        Option[int]("bounded", default=2, converter=click.IntRange(min=1)),
+        Option[str]("fixed", default="a", converter=lambda value: str(value).upper()),
     )
     resolved = _resolve(
         schema,
@@ -93,36 +98,25 @@ def test_direct_converters_are_called_as_single_argument_callables(tmp_path):
 
 
 def test_click_converter_validation_and_none_rejection(tmp_path):
-    schema = _schema_with(Option("count", default=10, converter=click.IntRange(min=1)))
+    schema = _schema_with(
+        Option[int]("count", default=10, converter=click.IntRange(min=1))
+    )
     with pytest.raises(ConfigurationError, match="not in the range"):
         _resolve(schema, tmp_path, overrides=["count=0"])
 
     with pytest.raises(ConfigurationError, match="count") as exc_info:
         _resolve(schema, tmp_path, api_values={"count": None})
-    assert "None" in str(exc_info.value)
+    assert "null" in str(exc_info.value)
 
 
-def test_scalar_converters_do_not_stringify_none(tmp_path):
-    schema = ConfigSchema()
-    schema.register(
-        Option("inferred", default="value"),
-        Option("converted", default="value", converter=str),
+def test_nullable_option_without_converter(tmp_path):
+    schema = _schema_with(Option[str | None]("text", default=None))
+    assert (
+        _resolve(schema, tmp_path, api_values={"text": None}).values["text"].value
+        is None
     )
-    for key in ("inferred", "converted"):
-        with pytest.raises(ConfigurationError, match=key) as exc_info:
-            _resolve(schema, tmp_path, api_values={key: None})
-        assert "None" in str(exc_info.value)
-
-
-def test_none_default_bypasses_conversion_but_explicit_none_is_converted(tmp_path):
-    schema = _schema_with(
-        Option("count", default=None, converter=click.IntRange(min=1))
-    )
-    resolved = _resolve(schema, tmp_path)
-    assert resolved.values["count"].value is None
-
-    with pytest.raises(ConfigurationError, match="count"):
-        _resolve(schema, tmp_path, api_values={"count": None})
+    with pytest.raises(ConfigurationError, match="text"):
+        _resolve(schema, tmp_path, api_values={"text": 1})
 
 
 def test_custom_converter_preserves_intentional_none(tmp_path):
@@ -132,19 +126,19 @@ def test_custom_converter_preserves_intentional_none(tmp_path):
         seen.append(value)
         return None if value is None else int(value)
 
-    schema = _schema_with(Option("value", default=None, converter=convert))
+    schema = _schema_with(Option[int | None]("value", default=None, converter=convert))
     resolved = _resolve(schema, tmp_path, api_values={"value": None})
     assert resolved.values["value"].value is None
     assert seen == [None]
 
 
 def test_collection_converters_do_not_split_strings(tmp_path):
-    schema = _schema_with(Option("items", default=[], converter=parse_list))
-    with pytest.raises(ConfigurationError, match="Expected a list"):
+    schema = _schema_with(Option[list[str]]("items", default=[]))
+    with pytest.raises(ConfigurationError, match="Expected `array`"):
         _resolve(schema, tmp_path, file_values={"items": "abc"})
 
-    mapping_schema = _schema_with(Option("table", default={}, converter=parse_mapping))
-    with pytest.raises(ConfigurationError, match="Expected a table"):
+    mapping_schema = _schema_with(Option[dict[str, object]]("table", default={}))
+    with pytest.raises(ConfigurationError, match="Expected `object`"):
         _resolve(mapping_schema, tmp_path, file_values={"table": ["a", "b"]})
 
 
@@ -155,7 +149,7 @@ def test_converter_runs_once_per_resolution_layer(tmp_path):
         calls.append(("call", value))
         return int(value)
 
-    schema = _schema_with(Option("count", default=1, converter=convert))
+    schema = _schema_with(Option[int]("count", default=1, converter=convert))
     resolved = _resolve(
         schema,
         tmp_path,
@@ -176,9 +170,9 @@ def test_converter_runs_once_per_resolution_layer(tmp_path):
 
 def test_two_argument_converter_is_not_introspected(tmp_path):
     schema = _schema_with(
-        Option("count", default=1, converter=lambda value, layer: (value, layer))
+        Option[int]("count", default=1, converter=lambda value, layer: (value, layer))
     )
-    with pytest.raises(ConfigurationError, match="configuration key"):
+    with pytest.raises(ConfigurationError, match="count"):
         _resolve(schema, tmp_path)
 
 
@@ -192,6 +186,6 @@ def test_unhashable_callable_converter_is_supported(tmp_path):
         def __call__(self, value: Any) -> int:
             return int(value) + 1
 
-    schema = _schema_with(Option("count", default=1, converter=Converter()))
+    schema = _schema_with(Option[int]("count", default=1, converter=Converter()))
     resolved = _resolve(schema, tmp_path, api_values={"count": "2"})
     assert resolved.values["count"].value == 3

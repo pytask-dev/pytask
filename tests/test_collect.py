@@ -205,7 +205,9 @@ def test_error_with_invalid_file_name_pattern(runner, tmp_path):
 
     result = runner.invoke(cli, [tmp_path.as_posix()])
     assert result.exit_code == ExitCode.CONFIGURATION_FAILED
-    assert "'task_files' must be a list of patterns." in result.output
+    assert "task_files" in result.output
+    assert "Expected" in result.output
+    assert "array" in result.output
 
 
 def test_error_with_invalid_file_name_pattern_(tmp_path):

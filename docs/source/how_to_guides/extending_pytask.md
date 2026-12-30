@@ -80,17 +80,19 @@ participate in validation, `-O/--override`, `pytask config show/describe` and
 `pytask config migrate`.
 
 ```py title="my_plugin.py"
+from typing import Annotated
+
 import click
+from msgspec import Meta
 from pytask import ConfigSchema, Option, hookimpl
 
-TIMEOUT = Option[int](
+TIMEOUT = Option[Annotated[int, Meta(ge=1, le=300)]](
     "plugins.my_plugin.timeout",
-    converter=click.IntRange(1, 300),
     default=30,
     help="Timeout in seconds.",
     aliases=("timeout",),
     commands=("build",),
-    cli=click.Option(["--timeout"], metavar="SECONDS"),
+    cli=click.Option(["--timeout"], type=int, metavar="SECONDS"),
 )
 
 
@@ -105,15 +107,20 @@ The declaration carries the type through registration, reads, and writes
 projects can still use `timeout` during the 0.8 migration period. New projects should
 use the canonical name.
 
-`Option.converter` is a single-argument callable that returns `T`. For `str`, `int`,
-`float` and `bool` defaults, omitting `converter` infers the scalar conversion; booleans
-use strict parsing (`"false"` is `False`, not a truthy string). Other defaults,
-including collections, enums, paths and nullable defaults, need an explicit converter
-such as `str`, `click.IntRange(1, 300)`, `click.Choice([...])`, or an ordinary function.
-A `None` default bypasses conversion in the default layer, while explicitly supplied
-`None` values are passed to the converter. Built-in scalar and Click converters reject
-`None`; a custom converter can preserve `None` intentionally. Values are converted once
-per resolution step, with the configuration key attached to conversion errors.
+Declare the resolved type explicitly with `Option[T]`. Pytask validates defaults and
+input values against `T` using strict `msgspec` validation. Use types that `msgspec`
+supports, such as `bool`, `list[str]` and `str | None`. Use `Annotated` with
+`msgspec.Meta` for constraints. In the example above, Click parses the argument as an
+integer and pytask enforces the range for every source.
+
+Supply `converter=` only when inputs need a transformation. Pytask calls it with one
+argument and validates the result. A default of `None` skips the converter but still
+requires a nullable type. An explicit `None` from Python goes through the converter. A
+converter must also accept the declared non-null default.
+
+Pytask reports independent option errors together with their sources before execution. A
+malformed TOML document or a Click parsing error can stop processing before validation
+begins. Within one option, validation stops at the first error.
 
 `cli=` is optional. Without it, the option is config-only. With `cli=`, provide a normal
 `click.Option`; pytask copies it onto the commands selected by `Option.commands`. Click
@@ -133,9 +140,8 @@ still store the resulting integer or list:
 
 ```python
 schema.register(
-    Option(
+    Option[Annotated[int, Meta(ge=0, le=2)]](
         "verbose",
-        converter=click.IntRange(0, 2),
         default=0,
         commands=("build",),
         cli=click.Option(["-v", "--verbose"], count=True),

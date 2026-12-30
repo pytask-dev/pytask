@@ -165,6 +165,22 @@ def _expand_nested_values(
     return result
 
 
+def _error_source(entry: RawEntry, invocation: ConfigInvocation) -> str:
+    """Identify the input without including raw CLI arguments or secret values."""
+    if entry.origin.layer == "cli":
+        return invocation.cli_sources.get(entry.key, entry.origin.ref)
+    if entry.origin.layer == "programmatic":
+        return "Python API"
+    if entry.origin.layer == "override":
+        return entry.origin.ref.removesuffix("=")
+    path = invocation.file_path
+    if path is None:
+        return "configuration file"
+    if path.is_relative_to(Path.cwd()):
+        path = path.relative_to(Path.cwd())
+    return f"{path} [{invocation.file_table or 'tool.pytask'}]"
+
+
 def resolve_config(  # noqa: C901
     schema: ConfigSchema, invocation: ConfigInvocation
 ) -> ResolvedConfig:
@@ -175,26 +191,21 @@ def resolve_config(  # noqa: C901
     strict = invocation.strict
     resolved = ResolvedConfig(schema, invocation)
 
+    errors: list[tuple[str, str]] = []
     # Defaults layer.
     for spec in schema._specs():
         try:
             value = spec.default
-            if spec.key != "paths" and value is not None:
-                value = _convert_spec(spec, value, layer="default", base_dir=None)
+            value = _convert_spec(spec, value, layer="default", base_dir=None)
             resolved.values[spec.key] = ConfigValue(
                 key=spec.key,
                 value=value,
                 origin=Origin("default", "default"),
             )
-        except Exception as e:
-            if spec.secret:
-                msg = (
-                    f"Invalid default for secret configuration option "
-                    f"{spec.key!r}: {REDACTED}"
-                )
-                raise ConfigurationError(msg) from None
-            msg = f"Invalid default for {spec.key}: {e}"
-            raise ConfigurationError(msg) from e
+        except ConfigurationError as e:
+            errors.append(
+                (f"{spec.key} (default from {spec.plugin or 'pytask'})", str(e))
+            )
 
     if file_path is not None and file_table == "tool.pytask.ini_options":
         resolved.deprecated.append(
@@ -218,13 +229,38 @@ def resolve_config(  # noqa: C901
                 RawEntry(key=key, value=value, origin=origin, base_dir=base)
             )
 
-    override_entries = _parse_overrides(schema, invocation.overrides)
+    override_entries = []
+    for index, token in enumerate(invocation.overrides, 1):
+        try:
+            override_entries.append(_parse_override(schema, token))
+        except ConfigurationError as e:
+            errors.append((f"--override #{index}", str(e)))
     cli_entries = _field_entries(invocation.cli_values, "cli", "cli")
     api_entries = _field_entries(invocation.api_values, "programmatic", "api")
 
     for entries in (file_entries, override_entries, cli_entries, api_entries):
         for entry in entries:
-            _apply_entry(schema, resolved, entry)
+            try:
+                _apply_entry(schema, resolved, entry)
+            except ConfigurationError as e:
+                source = _error_source(entry, invocation)
+                errors.append((f"{entry.key} ({source})", str(e)))
+
+    if errors:
+        heading = (
+            "Invalid configuration"
+            if len(errors) == 1
+            else f"{len(errors)} configuration errors"
+        )
+        msg = (
+            heading
+            + ":\n"
+            + "\n".join(
+                f"  {source}\n    {resolved.redact_text(error)}"
+                for source, error in errors
+            )
+        )
+        raise ConfigurationError(msg)
 
     _finalize_paths(resolved, fallback_paths=invocation.fallback_paths)
 
@@ -252,44 +288,41 @@ def _field_entries(values: dict[str, Any], layer: str, prefix: str) -> list[RawE
     ]
 
 
-def _parse_overrides(schema: ConfigSchema, overrides: list[str]) -> list[RawEntry]:
-    entries: list[RawEntry] = []
-    for token in overrides:
-        if "=" not in token:
-            msg = "Invalid override. Expected KEY=VALUE."
+def _parse_override(schema: ConfigSchema, token: str) -> RawEntry:
+    if "=" not in token:
+        msg = "Invalid override. Expected KEY=VALUE."
+        raise ConfigurationError(msg)
+    key_part, raw_value = token.split("=", 1)
+    sign = "="
+    if key_part.endswith("+"):
+        key_part = key_part[:-1]
+        sign = "+="
+    key = key_part.strip()
+    if not key:
+        msg = "Invalid override. Missing key before '='."
+        raise ConfigurationError(msg)
+    spec, nested = schema._match_key(key)
+    if spec is None:
+        suggestion = schema._nearest(key)
+        hint = f" Did you mean {suggestion!r}?" if suggestion else ""
+        msg = f"Unknown configuration option {key!r}.{hint}"
+        raise ConfigurationError(msg)
+    if nested:
+        if not _is_mapping_option(spec):
+            msg = (
+                f"Option {spec.key!r} is not mapping-valued and does not "
+                f"support nested override {key!r}."
+            )
             raise ConfigurationError(msg)
-        key_part, raw_value = token.split("=", 1)
-        sign = "="
-        if key_part.endswith("+"):
-            key_part = key_part[:-1]
-            sign = "+="
-        key = key_part.strip()
-        if not key:
-            msg = "Invalid override. Missing key before '='."
+        if any(not part for part in nested):
+            msg = f"Invalid nested override key {key!r}."
             raise ConfigurationError(msg)
-        spec, nested = schema._match_key(key)
-        if spec is None:
-            suggestion = schema._nearest(key)
-            hint = f" Did you mean {suggestion!r}?" if suggestion else ""
-            msg = f"Unknown configuration option {key!r}.{hint}"
-            raise ConfigurationError(msg)
-        if nested:
-            if not _is_mapping_option(spec):
-                msg = (
-                    f"Option {spec.key!r} is not mapping-valued and does not "
-                    f"support nested override {key!r}."
-                )
-                raise ConfigurationError(msg)
-            if any(not part for part in nested):
-                msg = f"Invalid nested override key {key!r}."
-                raise ConfigurationError(msg)
-        value = _parse_override_value(spec, raw_value)
-        origin_ref = f"-O {key}{sign}"
-        origin = Origin("override", origin_ref)
-        # Keep the original spelling so deprecated aliases are diagnosed in
-        # _apply_entry instead of being silently canonicalized.
-        entries.append(RawEntry(key, value, origin, append=sign == "+=", path=nested))
-    return entries
+    value = _parse_override_value(spec, raw_value)
+    origin_ref = f"-O {key}{sign}"
+    origin = Origin("override", origin_ref)
+    # Keep the original spelling so deprecated aliases are diagnosed in
+    # _apply_entry instead of being silently canonicalized.
+    return RawEntry(key, value, origin, append=sign == "+=", path=nested)
 
 
 def _parse_override_value(spec: OptionSpec, raw: str) -> Any:

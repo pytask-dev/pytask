@@ -67,7 +67,7 @@ def pytask_config_schema(schema: ConfigSchema) -> None:
     from _pytask.config.schema import Option  # noqa: PLC0415
 
     schema.register(
-        Option(
+        Option[bool](
             "nodes",
             default=False,
             help="Show a task's dependencies and products.",

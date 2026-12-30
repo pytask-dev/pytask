@@ -7,9 +7,6 @@ from typing import cast
 import pytest
 
 from _pytask.config import _warn_unknown_keys
-from _pytask.config.converters import enum_converter
-from _pytask.config.converters import parse_list
-from _pytask.config.converters import parse_mapping
 from _pytask.config.resolver import resolve_config
 from _pytask.config.runtime import Config
 from _pytask.config.runtime import ConfigInvocation
@@ -27,13 +24,13 @@ from _pytask.stash import StashKey
 def _make_schema():
     schema = ConfigSchema()
     schema.register(
-        Option("paths", default=[], converter=parse_list),
-        Option("force", default=False),
-        Option("experimental", default={}, converter=parse_mapping),
+        Option[list[str]]("paths", default=[]),
+        Option[bool]("force", default=False),
+        Option[dict[str, object]]("experimental", default={}),
     )
     key = "plugins.demo.level"
     schema.register(
-        Option(
+        Option[int](
             "plugins.demo.level",
             default=1,
             aliases=("level",),
@@ -42,7 +39,7 @@ def _make_schema():
     )
     other_key = "plugins.other.path"
     schema.register(
-        Option(
+        Option[str](
             "plugins.other.path",
             default="default",
             aliases=("other_path",),
@@ -304,10 +301,9 @@ def test_runtime_adapter_mapping_operations_agree(tmp_path):
 def test_runtime_adapter_isolates_nested_mutable_settings(tmp_path):
     schema = ConfigSchema()
     schema.register(
-        Option(
+        Option[dict[str, object]](
             "nested",
             default={"lists": [{"items": ["a"]}]},
-            converter=parse_mapping,
         )
     )
     resolved = _resolve(
@@ -374,8 +370,8 @@ def test_api_values_are_never_override_instructions(tmp_path):
 
     schema = ConfigSchema()
     schema.register(
-        Option("choice", default=None, converter=enum_converter(Choice)),
-        Option("items", converter=parse_list, default=[]),
+        Option[Choice | None]("choice", default=None),
+        Option[list[str]]("items", default=[]),
     )
     for items in [("__append__", "jobs*.py"), ("__nested__", "a", "b", "c")]:
         result = _resolve(
@@ -387,8 +383,8 @@ def test_api_values_are_never_override_instructions(tmp_path):
 
 def test_strict_unknown_keys_are_scoped_to_the_plugin(tmp_path):
     schema = ConfigSchema()
-    level = Option("plugins.a.level", default=1)
-    schema.register(level, Option("plugins.b.mode", default="x"))
+    level = Option[int]("plugins.a.level", default=1)
+    schema.register(level, Option[str]("plugins.b.mode", default="x"))
     resolved = _resolve(schema, tmp_path, file_values={"plugins": {"b": {"level": 3}}})
     config = create_legacy_config(resolved)
     assert config[level] == 1

@@ -40,7 +40,7 @@ def pytask_config_schema(schema: ConfigSchema) -> None:
     from _pytask.config.schema import Option  # noqa: PLC0415
 
     schema.register(
-        Option(
+        Option[bool](
             "disable_warnings",
             default=False,
             help="Disables the summary for warnings.",

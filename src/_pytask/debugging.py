@@ -46,30 +46,27 @@ def _parse_pdbcls_config_value(value: Any) -> Any:
     return str(value)
 
 
-setattr(_parse_pdbcls_config_value, "__pytask_type_name__", "str")  # noqa: B010
-
-
 @hookimpl
 def pytask_config_schema(schema: ConfigSchema) -> None:
     """Register debugger configuration options."""
     from _pytask.config.schema import Option  # noqa: PLC0415
 
     schema.register(
-        Option(
+        Option[bool](
             "pdb",
             default=False,
             help="Start the interactive debugger on errors.",
             commands=("build",),
             cli=click.Option(["--pdb"], is_flag=True),
         ),
-        Option(
+        Option[bool](
             "trace",
             default=False,
             help="Enter debugger in the beginning of each task.",
             commands=("build",),
             cli=click.Option(["--trace"], is_flag=True),
         ),
-        Option(
+        Option[str | tuple[str, str] | None](
             "pdbcls",
             default=None,
             converter=_parse_pdbcls_config_value,

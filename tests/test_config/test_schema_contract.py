@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import FrozenInstanceError
+from dataclasses import replace
 from typing import TYPE_CHECKING
 from typing import Any
 from typing import cast
@@ -11,8 +12,6 @@ from pluggy import PluginManager
 
 from _pytask import hookspecs
 from _pytask.config.compat import bind_legacy_parameter
-from _pytask.config.converters import parse_list
-from _pytask.config.converters import parse_mapping
 from _pytask.config.resolver import resolve_config
 from _pytask.config.runtime import ConfigInvocation
 from _pytask.config.schema import ConfigSchema
@@ -64,14 +63,13 @@ def _make_pm(plugin: object) -> PluginManager:
 
 def test_frozen_schema_rejects_spec_and_default_mutations():
     schema = ConfigSchema()
-    schema.register(Option("plugins.demo.level", default=1))
+    schema.register(Option[int]("plugins.demo.level", default=1))
     caller_default = ["a"]
     schema.register(
-        Option("items", default=caller_default, converter=parse_list),
-        Option(
+        Option[list[str]]("items", default=caller_default),
+        Option[dict[str, object]](
             "plugins.demo.settings",
             default={"nested": ["v"]},
-            converter=parse_mapping,
         ),
     )
     caller_default.append("caller-mutation")
@@ -105,9 +103,9 @@ def test_frozen_schema_rejects_spec_and_default_mutations():
     assert schema._get("items") is items
 
     with pytest.raises(RuntimeError, match="frozen"):
-        schema.register(Option("late", default=1))
+        schema.register(Option[int]("late", default=1))
     with pytest.raises(RuntimeError, match="frozen"):
-        schema.register(Option("plugins.demo.late", default=1))
+        schema.register(Option[int]("plugins.demo.late", default=1))
     with pytest.raises(RuntimeError, match="frozen"):
         bind_legacy_parameter(schema, click.Option(["--late"], type=int), "build")
 
@@ -145,13 +143,13 @@ def test_freeze_preserves_legacy_click_binding_and_cli_generation():
         @hookimpl
         def pytask_config_schema(self, schema):
             schema.register(
-                Option(
+                Option[int](
                     "plugins.demo.level",
                     default=1,
                     aliases=("level",),
                     commands=("clean",),
                 ),
-                Option(
+                Option[int](
                     "plugins.demo.modern",
                     default=2,
                     cli=click.Option(
@@ -195,7 +193,7 @@ def test_freeze_preserves_legacy_click_binding_and_cli_generation():
     assert "--level" not in clean_params
 
     with pytest.raises(RuntimeError, match="frozen"):
-        schema.register(Option("late", default=0))
+        schema.register(Option[int]("late", default=0))
     with pytest.raises(RuntimeError, match="frozen"):
         bind_legacy_parameter(schema, click.Option(("--late",), type=int), "build")
 
@@ -212,22 +210,25 @@ def test_register_compiles_typed_declarations_under_canonical_keys():
     assert spec.aliases == ("timeout",)
     count_spec = schema._get("count")
     assert count_spec is not None
-    assert count_spec.convert("2") == 2
-    with pytest.raises(ValueError, match="converter"):
-        schema.register(Option[str | None]("optional", default=None))
+    assert count_spec.convert(2) == 2
+    with pytest.raises(ConfigurationError, match="Expected `int`"):
+        count_spec.convert("2")
+    schema.register(Option[str | None]("optional", default=None))
+    with pytest.raises(TypeError, match=r"Option\[T\]"):
+        schema.register(Option("untyped", default=1))
     with pytest.raises(ValueError, match="already registered"):
         schema.register(timeout)
 
 
 def test_option_metadata_contract_and_click_option_validation():
-    option = Option("plugins.demo.timeout", default=30, help="Timeout.")
+    option = Option[int]("plugins.demo.timeout", default=30, help="Timeout.")
     assert option.key == "plugins.demo.timeout"
     assert option.help == "Timeout."
 
     schema = ConfigSchema()
     template = click.Option(["--timeout", "seconds"], metavar="SECONDS")
     schema.register(
-        Option(
+        Option[int](
             "plugins.demo.timeout",
             default=30,
             help="Timeout.",
@@ -245,11 +246,13 @@ def test_option_metadata_contract_and_click_option_validation():
         cast("Any", Option)("plugins.demo.timeout", default=30, unknown=True)
     with pytest.raises(TypeError, match=r"click\.Option"):
         ConfigSchema().register(
-            Option("plugins.demo.timeout", default=30, cli=cast("Any", "--timeout"))
+            Option[int](
+                "plugins.demo.timeout", default=30, cli=cast("Any", "--timeout")
+            )
         )
     with pytest.raises(ValueError, match="expose_value"):
         ConfigSchema().register(
-            Option(
+            Option[bool](
                 "plugins.demo.timeout",
                 default=False,
                 cli=click.Option(["--timeout"], is_flag=True, expose_value=False),
@@ -257,7 +260,7 @@ def test_option_metadata_contract_and_click_option_validation():
         )
     with pytest.raises(ValueError, match="required"):
         ConfigSchema().register(
-            Option(
+            Option[int](
                 "plugins.demo.timeout",
                 default=30,
                 cli=click.Option(["--timeout"], type=int, required=True),
@@ -268,3 +271,13 @@ def test_option_metadata_contract_and_click_option_validation():
 def test_config_schema_public_surface_is_registration_only():
     public = {name for name in vars(ConfigSchema) if not name.startswith("_")}
     assert public == {"register"}
+
+
+def test_replacing_option_preserves_validation_type():
+    original = Option[list[str]]("items", default=[])
+    schema = ConfigSchema()
+    schema.register(replace(original, default=["item"]))
+    spec = schema._get("items")
+    assert spec is not None
+    with pytest.raises(ConfigurationError, match=r"Expected .str."):
+        spec.convert([1])

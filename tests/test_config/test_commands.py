@@ -117,8 +117,8 @@ def test_show_origin_flag_and_key_filter_by_alias_and_dotted_path(
 def test_show_toml_and_redacts_secret_values(runner, tmp_path, monkeypatch):
     schema = ConfigSchema()
     schema.register(
-        Option("check_casing_of_paths", default=True),
-        Option("api_token", default="default", secret=True),
+        Option[bool]("check_casing_of_paths", default=True),
+        Option[str]("api_token", default="default", secret=True),
     )
     monkeypatch.setattr(config_command, "build_schema", lambda _pm: schema)
 
@@ -355,8 +355,8 @@ def test_migrate_preserves_unknown_and_reports_it(runner, tmp_path):
 def test_migrate_alias_key_moves_into_plugins_table(runner, tmp_path, monkeypatch):
     schema = ConfigSchema()
     schema.register(
-        Option("check_casing_of_paths", default=True),
-        Option(
+        Option[bool]("check_casing_of_paths", default=True),
+        Option[int](
             "plugins.parallel.n_workers",
             default=1,
             aliases=("n_workers",),
@@ -635,8 +635,8 @@ def test_migrate_inserts_plugin_table_before_following_section(
 ):
     schema = ConfigSchema()
     schema.register(
-        Option("check_casing_of_paths", default=True),
-        Option(
+        Option[bool]("check_casing_of_paths", default=True),
+        Option[int](
             "plugins.parallel.n_workers",
             default=1,
             aliases=("n_workers",),
@@ -678,8 +678,8 @@ def test_migrate_inserts_new_plugin_table_after_existing_plugins(
 ):
     schema = ConfigSchema()
     schema.register(
-        Option("plugins.parallel.n_workers", default=1, aliases=("n_workers",)),
-        Option("plugins.existing.foo", default=""),
+        Option[int]("plugins.parallel.n_workers", default=1, aliases=("n_workers",)),
+        Option[str]("plugins.existing.foo", default=""),
     )
     monkeypatch.setattr(config_command, "build_schema", lambda _pm: schema)
 
@@ -718,7 +718,7 @@ def test_migrate_maps_plugin_aliases_to_canonical_namespaces_and_is_idempotent(
     runner, tmp_path, monkeypatch
 ):
     schema = ConfigSchema()
-    schema.register(Option("check_casing_of_paths", default=True))
+    schema.register(Option[bool]("check_casing_of_paths", default=True))
     for plugin, options in {
         "r": {"serializer": "rds", "suffix": ".rds"},
         "julia": {"serializer": "serialize", "project": "."},
@@ -729,7 +729,9 @@ def test_migrate_maps_plugin_aliases_to_canonical_namespaces_and_is_idempotent(
         for key, default in options.items():
             alias = key if key == "n_workers" else f"{plugin}_{key}"
             schema.register(
-                Option(f"plugins.{plugin}.{key}", default=default, aliases=(alias,))
+                Option[str | int | bool](
+                    f"plugins.{plugin}.{key}", default=default, aliases=(alias,)
+                )
             )
     monkeypatch.setattr(config_command, "build_schema", lambda _pm: schema)
 

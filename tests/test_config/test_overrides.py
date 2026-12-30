@@ -5,7 +5,6 @@ import json
 import pytest
 
 from _pytask.config import commands as config_command
-from _pytask.config.converters import parse_mapping
 from _pytask.config.resolver import resolve_config
 from _pytask.config.runtime import ConfigInvocation
 from _pytask.config.schema import ConfigSchema
@@ -176,7 +175,7 @@ def test_nested_override_validates_merged_mapping_with_converter(tmp_path, runne
 def test_override_alias_warns_and_strict_rejects_it(runner, monkeypatch):
     schema = ConfigSchema()
     schema.register(
-        Option(
+        Option[int](
             "plugins.contract.level",
             default=2,
             aliases=("contract_level",),
@@ -244,10 +243,9 @@ def test_override_alias_warns_and_strict_rejects_it(runner, monkeypatch):
 def test_nested_mapping_alias_override_merges_and_warns(tmp_path):
     schema = ConfigSchema()
     schema.register(
-        Option(
+        Option[dict[str, object]](
             "plugins.contract.settings",
             default={"a": 1},
-            converter=parse_mapping,
             aliases=("contract_settings",),
         )
     )
@@ -287,7 +285,7 @@ def test_nested_mapping_alias_override_merges_and_warns(tmp_path):
 
 def test_resolver_rejects_nested_override_on_scalar_schema_option(tmp_path):
     schema = ConfigSchema()
-    schema.register(Option("count", default=1))
+    schema.register(Option[int]("count", default=1))
     with pytest.raises(ConfigurationError, match="not mapping-valued"):
         resolve_config(
             schema,
@@ -297,7 +295,7 @@ def test_resolver_rejects_nested_override_on_scalar_schema_option(tmp_path):
 
 def test_resolver_parent_non_mapping_error_is_clear(tmp_path):
     schema = ConfigSchema()
-    schema.register(Option("settings", default={}, converter=parse_mapping))
+    schema.register(Option[dict[str, object]]("settings", default={}))
     with pytest.raises(ConfigurationError, match="not a mapping"):
         resolve_config(
             schema,

@@ -13,17 +13,17 @@ from tests.test_config.cli_helpers import write_config
 def _r_plugin_schema() -> ConfigSchema:
     schema = ConfigSchema()
     schema.register(
-        Option(
+        Option[str](
             "plugins.r.serializer",
             default="json",
             aliases=("r_serializer",),
         ),
-        Option(
+        Option[str](
             "plugins.r.serializer_fallback",
             default="pickle",
             aliases=("r_serializer_fallback",),
         ),
-        Option(
+        Option[str](
             "plugins.r.cache_dir",
             default=".cache",
             aliases=("r_cache_dir",),
