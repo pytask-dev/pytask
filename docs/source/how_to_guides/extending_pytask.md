@@ -88,22 +88,25 @@ run inside the worker process or thread:
 Each hook receives a
 [`WorkerSession`](../reference_guides/api/core_classes_and_exceptions.md) with
 worker-local `state` and managed `resources`. Register cleanup callbacks with
-`session.resources.callback(...)` or context managers with
-`session.resources.enter_context(...)`; cleanups run once in LIFO order, even when one
-fails. `enter_context` calls `__exit__(None, None, None)` and ignores suppression return
-values; `push` registers an `ExitStack`-style callback that receives
-`(None, None, None)`. Do not store worker-scoped values in module globals or plugin
-object attributes: worker discovery and hook implementations are cached process-wide, so
-plugin modules/objects may be shared by sessions in the same process. Use
-`session.state` and `session.resources` for session isolation.
+`session.resources.callback(...)`, `session.resources.push(...)`, or context managers
+with `session.resources.enter_context(...)`; cleanups run once in LIFO order, attempt
+every callback even when one fails, and raise or aggregate errors. `enter_context` calls
+`__exit__(None, None, None)` and ignores suppression return values; `push` registers an
+`ExitStack`-style callback that receives `(None, None, None)`. Use resources for cleanup
+rather than relying on teardown hook ordering. Do not store worker-scoped values in
+module globals or plugin object attributes: worker discovery and hook implementations
+are cached process-wide, so plugin modules/objects may be shared by sessions in the same
+process. Use `session.state` and `session.resources` for session isolation.
 
 Worker plugins are discovered from installed `pytask` entry points and from configured
 `hook_module` / `--hook-module` values. Hook modules are resolved to module names by the
 coordinator and imported inside the worker before `pytask_worker_setup`; they must be
 importable in the worker process (for remote workers, installed in or on the remote
 Python path). Config-time registrations that are not installed entry points or
-`hook_module` values are not serialized to workers. Hook wrappers (`wrapper=True` and
-`hookwrapper=True`) retain pluggy semantics on worker and task teardown hooks.
+`hook_module` values are not serialized to workers. Worker hooks use normal pluggy hook
+dispatch, so standard `wrapper=True` and `hookwrapper=True` behavior applies; if a
+worker or task teardown hook raises, pluggy stops dispatching later implementations,
+while all registered `session.resources` cleanups still run.
 
 ```py title="hooks.py"
 from pytask import hookimpl

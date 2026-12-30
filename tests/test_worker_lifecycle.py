@@ -19,13 +19,13 @@ from types import TracebackType
 
 import pytest
 from pluggy import HookspecMarker
+from pluggy import PluggyTeardownRaisedWarning
 from pluggy import PluginManager
 from rich.traceback import Trace
 
 import pytask
 from _pytask import hookspecs
 from _pytask import pluginmanager
-from _pytask import worker_session as worker_session_module
 from pytask import CaptureMethod
 from pytask import ExitCode
 from pytask import PythonNode
@@ -578,29 +578,34 @@ def test_task_teardown_failure_preserves_body_failure_as_note():
     assert events == [("teardown", "KeyError")]
 
 
-def test_all_task_teardown_implementations_are_attempted():
+def test_task_teardown_failure_uses_pluggy_dispatch_and_unwinds_resources():
     events = []
 
-    class FirstPlugin:
+    class EarlierPlugin:
         @hookimpl
         def pytask_worker_task_teardown(self, session, task, result):
-            events.append("first")
+            events.append("earlier")
+
+    class FailingPlugin:
+        @hookimpl
+        def pytask_worker_task_teardown(self, session, task, result):
+            events.append("failing")
             msg = "first boom"
             raise RuntimeError(msg)
 
-    class SecondPlugin:
+    class SetupPlugin:
         @hookimpl
-        def pytask_worker_task_teardown(self, session, task, result):
-            events.append("second")
+        def pytask_worker_setup(self, session):
+            session.resources.callback(events.append, "cleanup")
 
     result = TaskWorker().run(
         TaskWithoutPath(name="task", function=lambda: 1),
-        plugin_manager=_make_pm(FirstPlugin(), SecondPlugin()),
+        plugin_manager=_make_pm(EarlierPlugin(), FailingPlugin(), SetupPlugin()),
     )
     assert result.exc_info is not None
     assert isinstance(result.exc_info[1], RuntimeError)
-    assert set(events) == {"first", "second"}
-    assert len(events) == 2
+    assert result.carry_over_products is None
+    assert events == ["failing", "cleanup"]
 
 
 def test_resource_cleanup_is_lifo_all_attempted_and_surfaces_errors():
@@ -622,6 +627,7 @@ def test_resource_cleanup_is_lifo_all_attempted_and_surfaces_errors():
     )
     session.resources.callback(make_callback("third", error=ValueError("third boom")))
     session.resources.callback(make_callback("fourth"))
+    assert len(session.resources) == 4
 
     with pytest.raises(BaseExceptionGroup) as exc_info:
         session.close()
@@ -630,6 +636,7 @@ def test_resource_cleanup_is_lifo_all_attempted_and_surfaces_errors():
         ValueError,
         RuntimeError,
     ]
+    assert len(session.resources) == 0
     assert session.resources.closed
     session.close()
     assert events == ["fourth", "third", "second", "first"]
@@ -697,26 +704,23 @@ def test_persistent_worker_teardown_failure_raises_or_aggregates(failure_count):
     events = []
     errors = [ValueError("teardown one"), RuntimeError("teardown two")]
 
+    def fail_cleanup():
+        events.append("failing cleanup")
+        raise errors[1]
+
     class Plugin:
         @hookimpl
         def pytask_worker_setup(self, session):
             session.resources.callback(events.append, "cleanup")
+            if failure_count == 2:
+                session.resources.callback(fail_cleanup)
 
         @hookimpl
         def pytask_worker_teardown(self, session):
             events.append("teardown")
-            for error in errors[:failure_count]:
-                session.state.setdefault("errors", []).append(error)
             raise errors[0]
 
-    class SecondPlugin:
-        @hookimpl
-        def pytask_worker_teardown(self, session):
-            events.append("second")
-            if failure_count == 2:
-                raise errors[1]
-
-    session = TaskWorker().session(_make_pm(Plugin(), SecondPlugin()))
+    session = TaskWorker().session(_make_pm(Plugin()))
     session.start()
     if failure_count == 1:
         with pytest.raises(ValueError, match="teardown one") as exc_info:
@@ -729,11 +733,12 @@ def test_persistent_worker_teardown_failure_raises_or_aggregates(failure_count):
             ValueError,
             RuntimeError,
         }
-    assert set(events) == {"teardown", "second", "cleanup"}
-    assert events[-1] == "cleanup"
-    assert len(events) == 3
+    expected_events = ["teardown", "cleanup"]
+    if failure_count == 2:
+        expected_events.insert(1, "failing cleanup")
+    assert events == expected_events
     session.close()
-    assert len(events) == 3
+    assert events == expected_events
 
 
 def test_short_lived_worker_teardown_failure_marks_failed_and_clears_products():
@@ -1665,11 +1670,13 @@ def test_close_unwinds_resources_when_teardown_hook_lookup_fails(monkeypatch):
     session.start()
     session.resources.callback(events.append, "cleanup")
 
-    def fail_hook_lookup(*args, **kwargs):
-        msg = "hook lookup failed"
-        raise RuntimeError(msg)
+    class BrokenHook:
+        @property
+        def pytask_worker_teardown(self):
+            msg = "hook lookup failed"
+            raise RuntimeError(msg)
 
-    monkeypatch.setattr(worker_session_module, "_call_all_hookimpls", fail_hook_lookup)
+    monkeypatch.setattr(session, "hook", BrokenHook())
     with pytest.raises(RuntimeError, match="hook lookup failed"):
         session.close()
     assert events == ["cleanup"]
@@ -1718,7 +1725,7 @@ def test_worker_teardown_preserves_new_and_old_style_wrapper_semantics():
     assert session.closed
 
 
-def test_worker_teardown_wrappers_attempt_all_impls_on_failure():
+def test_worker_teardown_wrappers_preserve_pluggy_semantics_on_failure():
     events = []
 
     class FailingInner:
@@ -1756,14 +1763,17 @@ def test_worker_teardown_wrappers_attempt_all_impls_on_failure():
                 events.append("old post")
 
     session = TaskWorker().session(
-        _make_pm(FailingInner(), SecondInner(), NewStyleWrapper(), OldStyleWrapper())
+        _make_pm(SecondInner(), FailingInner(), NewStyleWrapper(), OldStyleWrapper())
     )
     session.start()
-    with pytest.raises(ValueError, match="inner boom"):
+    with (
+        pytest.raises(ValueError, match="inner boom"),
+        pytest.warns(PluggyTeardownRaisedWarning),
+    ):
         session.close()
 
     assert "failing" in events
-    assert "second" in events
+    assert "second" not in events
     assert events.count("new post") == 1
     assert events.count("old post") == 1
     assert ("old error", "inner boom") in events
@@ -1811,7 +1821,7 @@ def test_task_teardown_wrappers_preserve_pluggy_semantics():
     )
 
 
-def test_task_teardown_wrappers_attempt_all_impls_on_failure():
+def test_task_teardown_wrappers_preserve_pluggy_semantics_on_failure():
     events = []
 
     class FailingInner:
@@ -1851,14 +1861,14 @@ def test_task_teardown_wrappers_attempt_all_impls_on_failure():
     result = TaskWorker().run(
         TaskWithoutPath(name="task", function=lambda: 1),
         plugin_manager=_make_pm(
-            FailingInner(), SecondInner(), NewStyleWrapper(), OldStyleWrapper()
+            SecondInner(), FailingInner(), NewStyleWrapper(), OldStyleWrapper()
         ),
     )
     assert result.exc_info is not None
     assert isinstance(result.exc_info[1], ValueError)
     assert result.carry_over_products is None
     assert "failing" in events
-    assert "second" in events
+    assert "second" not in events
     assert events.count("new post") == 1
     assert events.count("old post") == 1
     assert ("old error", "inner boom") in events

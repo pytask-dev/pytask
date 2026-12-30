@@ -10,12 +10,13 @@ releases are available on [PyPI](https://pypi.org/project/pytask) and
 - Add `WorkerSession` and worker-local lifecycle hooks `pytask_worker_setup`,
   `pytask_worker_task_setup`, `pytask_worker_task_teardown` and
   `pytask_worker_teardown`. Worker sessions own isolated `state` and LIFO cleanup
-  `resources` (`WorkerResources`), build a fresh local plugin manager from cached
-  discovery and configured `hook_module` modules, support hook wrappers, and support
-  persistent (`worker.session()`) and short-lived (`TaskWorker.run`/`run_async`)
-  lifecycles. Existing task workers remain pickle-safe and backward compatible. Task
-  and worker failures preserve original exceptions, structured tracebacks and notes;
-  failed results never carry `carry_over_products` (shared-memory side effects may
+  `resources` (`WorkerResources`) that attempt every callback and aggregate errors,
+  build a fresh local plugin manager from cached discovery and configured
+  `hook_module` modules, use normal pluggy hook dispatch, and support persistent
+  (`worker.session()`) and short-lived (`TaskWorker.run`/`run_async`) lifecycles.
+  Existing task workers remain pickle-safe and backward compatible. Task and worker
+  failures preserve original exceptions, structured tracebacks and notes; failed
+  results never carry `carry_over_products` (shared-memory side effects may
   already be committed). Calls on one persistent session are serialized across sync
   and async callers; cancelled async waiters release their pending lock, and closing
   rejects new work and waits for an active task before running teardown once. Cached

@@ -80,26 +80,23 @@ def get_plugin_manager() -> PluginManager:
     return pm
 
 
+WORKER_HOOK_NAMES = (
+    "pytask_worker_setup",
+    "pytask_worker_teardown",
+    "pytask_worker_task_setup",
+    "pytask_worker_task_teardown",
+)
+
+
 @lru_cache(maxsize=1)
 def _worker_plugin_template() -> tuple[tuple[str, object], ...]:
-    """Discover worker plugins once; omit builtins without worker hook impls.
-
-    Third-party plugin objects discovered through entry points are kept so the
-    worker manager exposes them. Plugin modules and objects remain process-global
-    and are shared by sessions in the same process.
-
-    """
+    """Discover worker plugins once; omit builtins without worker hook impls."""
     pm = get_plugin_manager()
-    active = set()
-    for hook_name in (
-        "pytask_worker_setup",
-        "pytask_worker_teardown",
-        "pytask_worker_task_setup",
-        "pytask_worker_task_teardown",
-    ):
-        caller = getattr(pm.hook, hook_name, None)
-        if caller is not None:
-            active.update(impl.plugin_name for impl in caller.get_hookimpls())
+    active = {
+        impl.plugin_name
+        for name in WORKER_HOOK_NAMES
+        for impl in getattr(pm.hook, name).get_hookimpls()
+    }
     return tuple(
         (name, plugin)
         for name, plugin in pm.list_name_plugin()
@@ -108,15 +105,7 @@ def _worker_plugin_template() -> tuple[tuple[str, object], ...]:
 
 
 def get_worker_plugin_manager() -> PluginManager:
-    """Create an independent plugin manager for a worker session.
-
-    Discovery and entry-point loading are cached per process, and each call returns
-    a fresh manager with its own hook registrations. Plugin modules and plugin
-    objects themselves are process-global and shared between sessions in the same
-    process; per-session data belongs in ``WorkerSession.state`` and
-    ``WorkerSession.resources``. Injected plugin managers must use the ``pytask``
-    project and expose the worker hook specifications.
-    """
+    """Create an independent worker plugin manager from cached discovery."""
     pm = PluginManager("pytask")
     pm.add_hookspecs(hookspecs)
     for name, plugin in _worker_plugin_template():

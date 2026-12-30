@@ -99,22 +99,19 @@ class Executor(Protocol):
 
 def _resolve_hook_modules(config: dict[str, Any]) -> tuple[str, ...]:
     """Resolve configured hook modules or paths to importable module names."""
-    value = config.get("hook_module", ())
-    if value is None:
-        value = ()
-    elif isinstance(value, str) or not isinstance(value, (list, tuple)):
+    value = config.get("hook_module") or ()
+    if isinstance(value, str) or not isinstance(value, (list, tuple)):
         value = (value,)
-    modules = []
     root = Path(config.get("root", Path.cwd()))
     config_path = config.get("config")
+    modules = []
     for item in value:
         if not isinstance(item, str):
             continue
         if item.endswith(".py"):
             path = Path(item)
-            if not path.is_absolute():
-                base = Path(config_path).parent if config_path is not None else root
-                path = base / path
+            base = Path(config_path).parent if config_path is not None else root
+            path = path if path.is_absolute() else base / path
             modules.append(import_path(path.resolve(), root).__name__)
         else:
             modules.append(item)
