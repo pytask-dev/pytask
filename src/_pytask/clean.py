@@ -89,6 +89,8 @@ def pytask_config_schema(schema: ConfigSchema) -> None:
             raise TypeError(msg)
         return [str(item) for item in value]
 
+    setattr(_parse_exclude, "__pytask_type_name__", "list")  # noqa: B010
+
     schema.register(
         Option(
             "directories",

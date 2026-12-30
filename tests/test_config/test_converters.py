@@ -180,3 +180,18 @@ def test_two_argument_converter_is_not_introspected(tmp_path):
     )
     with pytest.raises(ConfigurationError, match="configuration key"):
         _resolve(schema, tmp_path)
+
+
+def test_unhashable_callable_converter_is_supported(tmp_path):
+    class Converter:
+        __hash__ = None
+
+        def __eq__(self, other: object) -> bool:
+            return self is other
+
+        def __call__(self, value: Any) -> int:
+            return int(value) + 1
+
+    schema = _schema_with(Option("count", default=1, converter=Converter()))
+    resolved = _resolve(schema, tmp_path, api_values={"count": "2"})
+    assert resolved.values["count"].value == 3

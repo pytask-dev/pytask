@@ -228,6 +228,24 @@ def test_describe_json_and_table(runner):
     assert json.loads(plugin_result.output)["options"] == []
 
 
+def test_describe_preserves_core_type_labels(runner):
+    result = runner.invoke(config_cli, ["config", "describe", "--format", "json"])
+    assert result.exit_code == 0, result.output
+    options = {option["key"]: option for option in json.loads(result.output)["options"]}
+    expected = {
+        "capture": "choice",
+        "exclude": "list",
+        "export": "choice",
+        "hook_module": "list",
+        "mode": "choice",
+        "pdbcls": "str",
+        "rank_direction": "choice",
+        "show_capture": "choice",
+        "tasks": "object",
+    }
+    assert {key: options[key]["type"] for key in expected} == expected
+
+
 def test_validate_success(runner, tmp_path, monkeypatch):
     write_config(
         tmp_path,

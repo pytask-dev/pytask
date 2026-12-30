@@ -15,7 +15,6 @@ from typing import TypeVar
 
 import click
 
-from _pytask.config.converters import enum_converter
 from _pytask.config.converters import parse_bool
 from _pytask.config.converters import parse_float
 from _pytask.config.converters import parse_int
@@ -173,18 +172,17 @@ class OptionSpec:
         return result
 
 
-_CONVERTER_TYPE_NAMES: dict[Callable[[Any], Any], str] = {
-    enum_converter: "enum",
-    parse_bool: "bool",
-    parse_float: "float",
-    parse_int: "int",
-    parse_list: "list",
-    parse_mapping: "dict",
-    parse_optional_path: "Path",
-    parse_optional_str: "str",
-    parse_path: "Path",
-    parse_str: "str",
-}
+_CONVERTER_TYPE_NAMES: tuple[tuple[Callable[[Any], Any], str], ...] = (
+    (parse_bool, "bool"),
+    (parse_float, "float"),
+    (parse_int, "int"),
+    (parse_list, "list"),
+    (parse_mapping, "dict"),
+    (parse_optional_path, "Path"),
+    (parse_optional_str, "str"),
+    (parse_path, "Path"),
+    (parse_str, "str"),
+)
 
 _BUILTIN_CONVERTERS: tuple[tuple[Any, Callable[[Any], Any], str], ...] = (
     (bool, parse_bool, "bool"),
@@ -210,10 +208,12 @@ def _wrap_click_converter(converter: click.ParamType) -> Callable[[Any], Any]:
 
 
 def _describe_option_type(option: Option[Any], converter: Callable[[Any], Any]) -> str:
-    if isinstance(option.converter, click.ParamType):
-        return getattr(option.converter, "name", type(option.converter).__name__)
-    if converter in _CONVERTER_TYPE_NAMES:
-        return _CONVERTER_TYPE_NAMES[converter]
+    hint = getattr(option.converter, "__pytask_type_name__", None)
+    if hint is not None:
+        return str(hint)
+    for prepared, type_name in _CONVERTER_TYPE_NAMES:
+        if converter is prepared:
+            return type_name
     if option.default is not None:
         return type(option.default).__name__
     name = getattr(option.converter, "__name__", None)

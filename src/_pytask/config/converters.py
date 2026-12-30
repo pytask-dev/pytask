@@ -118,4 +118,5 @@ def enum_converter(enum_type: type[E]) -> Callable[[Any], E]:
             raise ValueError(msg) from None
 
     convert.__name__ = enum_type.__name__
+    setattr(convert, "__pytask_type_name__", "choice")  # noqa: B010
     return convert

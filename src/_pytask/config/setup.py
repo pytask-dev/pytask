@@ -275,6 +275,13 @@ def _parse_markers(value: Any) -> dict[str, str]:
     return parse_markers(value)
 
 
+def _identity_converter(value: Any) -> Any:
+    return value
+
+
+setattr(_identity_converter, "__pytask_type_name__", "object")  # noqa: B010
+
+
 def _parse_task_files(value: Any) -> list[str]:
     if not isinstance(value, (list, tuple)):
         msg = "'task_files' must be a list of patterns."
@@ -350,7 +357,7 @@ def _register_core_specs(schema: ConfigSchema) -> None:
         Option(
             "tasks",
             default=(),
-            converter=lambda value: value,
+            converter=_identity_converter,
             help="Tasks passed programmatically.",
             commands=("build",),
         ),
@@ -375,6 +382,8 @@ def _register_core_specs(schema: ConfigSchema) -> None:
 
     def _parse_hook_modules(value: Any) -> list[str]:
         return [str(item) for item in to_list(value)]
+
+    setattr(_parse_hook_modules, "__pytask_type_name__", "list")  # noqa: B010
 
     schema.register(
         Option(

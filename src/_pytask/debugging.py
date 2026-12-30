@@ -46,6 +46,9 @@ def _parse_pdbcls_config_value(value: Any) -> Any:
     return str(value)
 
 
+setattr(_parse_pdbcls_config_value, "__pytask_type_name__", "str")  # noqa: B010
+
+
 @hookimpl
 def pytask_config_schema(schema: ConfigSchema) -> None:
     """Register debugger configuration options."""
