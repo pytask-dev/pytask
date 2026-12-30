@@ -322,6 +322,50 @@ def test_persistent_setup_failure_is_cached_and_cleaned_up():
     assert events == ["setup", "teardown", "cleanup"]
 
 
+def test_setup_failure_stays_cached_when_exc_info_conversion_fails(monkeypatch):
+    task_called = []
+
+    class Plugin:
+        @hookimpl
+        def pytask_worker_setup(self, session):
+            del session
+            msg = "setup boom"
+            raise ValueError(msg)
+
+    worker = TaskWorker()
+    session = worker.session(_make_pm(Plugin()))
+
+    def failing_make_exc_info(error):
+        msg = f"cannot render {error}"
+        raise RuntimeError(msg)
+
+    monkeypatch.setattr(TaskWorker, "_make_exc_info", failing_make_exc_info)
+    with pytest.raises(ValueError, match="setup boom"):
+        session.start()
+    assert session.setup_error is not None
+    result = session.run(
+        TaskWithoutPath(name="task", function=lambda: task_called.append(True))
+    )
+    assert not task_called
+    assert result.exc_info is not None
+    assert result.exc_info[0] is ValueError
+    assert result.exc_info[1] is session.setup_error
+    session.close()
+
+
+def test_reentrant_session_operation_raises_instead_of_deadlocking():
+    class Plugin:
+        @hookimpl
+        def pytask_worker_teardown(self, session):
+            session.close()
+
+    session = TaskWorker().session(_make_pm(Plugin()))
+    session.start()
+    with pytest.raises(RuntimeError, match="re-enter a WorkerSession operation"):
+        session.close()
+    assert session.closed
+
+
 @pytest.mark.parametrize("shared_memory", [False, True])
 def test_short_lived_setup_failure_captures_structured_failure_and_outputs(
     shared_memory,
@@ -1502,6 +1546,7 @@ def test_concurrent_start_and_close_run_lifecycle_once():
         close_one = pool.submit(session.close)
         assert teardown_entered.wait(timeout=5)
         close_two = pool.submit(session.close)
+        assert not close_two.done()
         release_teardown.set()
         close_one.result(timeout=10)
         close_two.result(timeout=10)

@@ -7,6 +7,7 @@ import importlib
 import threading
 from collections.abc import Callable
 from collections.abc import Generator
+from contextlib import contextmanager
 from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
@@ -519,9 +520,11 @@ class WorkerSession:
         self.resources = WorkerResources()
         self._gate = threading.Lock()
         self._state_lock = threading.Lock()
+        self._gate_owner: int | None = None
         self._close_requested = False
         self._started = False
         self._closed = False
+        self._setup_failed = False
         self._setup_error: BaseException | None = None
         self._setup_traceback: TracebackType | None = None
         self._setup_exc_info: Any = None
@@ -570,6 +573,32 @@ class WorkerSession:
         )
         raise TypeError(msg)
 
+    def _acquire_gate_sync(self) -> None:
+        ident = threading.get_ident()
+        with self._state_lock:
+            if self._gate_owner == ident:
+                msg = (
+                    "Cannot re-enter a WorkerSession operation from a hook or task "
+                    "running in the same session."
+                )
+                raise RuntimeError(msg)
+        self._gate.acquire()
+        with self._state_lock:
+            self._gate_owner = ident
+
+    def _release_gate(self) -> None:
+        with self._state_lock:
+            self._gate_owner = None
+        self._gate.release()
+
+    @contextmanager
+    def _operation(self) -> Generator[None, None, None]:
+        self._acquire_gate_sync()
+        try:
+            yield
+        finally:
+            self._release_gate()
+
     def start(self) -> Self:
         """Run worker setup hooks once; return the session.
 
@@ -578,7 +607,7 @@ class WorkerSession:
 
         """
         __tracebackhide__ = True
-        with self._gate:
+        with self._operation():
             self._start_locked()
         return self
 
@@ -596,9 +625,13 @@ class WorkerSession:
             self._load_hook_modules()
             self.hook.pytask_worker_setup(session=self)
         except BaseException as error:
+            self._setup_failed = True
             self._setup_error = error
             self._setup_traceback = error.__traceback__
-            self._setup_exc_info = self.worker._make_exc_info(error)
+            try:
+                self._setup_exc_info = self.worker._make_exc_info(error)
+            except BaseException:  # noqa: BLE001
+                self._setup_exc_info = (type(error), error, error.__traceback__)
             raise
         return self
 
@@ -631,10 +664,8 @@ class WorkerSession:
     def _close(self) -> list[BaseException]:
         """Close once and return every teardown or cleanup failure."""
         with self._state_lock:
-            if self._closed:
-                return []
             self._close_requested = True
-        with self._gate:
+        with self._operation():
             return self._close_locked()
 
     def _close_locked(self) -> list[BaseException]:
@@ -664,7 +695,7 @@ class WorkerSession:
 
     def __enter__(self) -> Self:
         __tracebackhide__ = True
-        with self._gate:
+        with self._operation():
             try:
                 self._start_locked()
             except BaseException as error:
@@ -709,7 +740,7 @@ class WorkerSession:
             except BaseException as error:
                 if self._setup_error is not error:
                     raise
-        return self._setup_exc_info is None
+        return not self._setup_failed
 
     def _setup_failure_result(self) -> TaskResult:
         assert self._setup_exc_info is not None
@@ -742,7 +773,7 @@ class WorkerSession:
         """Run one task on the calling thread inside this session."""
         __tracebackhide__ = True
         self._ensure_usable()
-        with self._gate:
+        with self._operation():
             self._ensure_usable()
             if not self._ensure_started_locked():
                 return self._setup_failure_result()
@@ -758,6 +789,8 @@ class WorkerSession:
         __tracebackhide__ = True
         self._ensure_usable()
         await _acquire_async(self._gate)
+        with self._state_lock:
+            self._gate_owner = threading.get_ident()
         try:
             self._ensure_usable()
             if not self._ensure_started_locked():
@@ -769,4 +802,4 @@ class WorkerSession:
                 await self.worker._execute_task_async(self, task, result)
             return result
         finally:
-            self._gate.release()
+            self._release_gate()
