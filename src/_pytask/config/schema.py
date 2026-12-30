@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import enum
 from collections.abc import Callable
+from collections.abc import Iterator
 from collections.abc import Mapping
 from dataclasses import dataclass
 from dataclasses import field
@@ -218,7 +219,7 @@ class ConfigSchema:
 
     def __init__(self) -> None:
         self._specs: dict[str, OptionSpec] = {}
-        self._aliases: dict[str, tuple[str, str | None]] = {}
+        self._aliases: dict[str, str] = {}
         self._cli_keys: dict[str, str] = {}
         self._frozen = False
 
@@ -250,7 +251,7 @@ class ConfigSchema:
                 owner = existing.plugin or "core"
                 detail = f"by {owner!r}"
             else:
-                detail = f"as alias of {self._aliases[key][0]!r}"
+                detail = f"as alias of {self._aliases[key]!r}"
             msg = f"Configuration option {key!r} is already registered {detail}."
             raise ValueError(msg)
 
@@ -300,7 +301,7 @@ class ConfigSchema:
         for cli_name in cli_names:
             self._cli_keys[cli_name] = key
         for alias in option.aliases:
-            self._aliases[alias] = (key, spec.deprecated)
+            self._aliases[alias] = key
 
     def bind_click(self, spec: OptionSpec, name: str, command: str) -> None:
         """Bind an existing CLI parameter to its canonical option."""
@@ -315,18 +316,22 @@ class ConfigSchema:
 
     def get(self, key: str) -> OptionSpec | None:
         """Get an option spec by canonical key or alias."""
-        if key in self._specs:
-            return self._specs[key]
-        if key in self._aliases:
-            return self._specs[self._aliases[key][0]]
-        return None
+        return self._specs.get(self.canonical_key(key))
 
-    def resolve_alias(self, key: str) -> tuple[str, bool, str | None]:
-        """Return canonical key, whether alias was used, and deprecation message."""
-        if key in self._aliases:
-            canonical, message = self._aliases[key]
-            return canonical, True, message
-        return key, False, None
+    def canonical_key(self, key: str) -> str:
+        """Resolve a declared alias, leaving unknown keys unchanged."""
+        return self._aliases.get(key, key)
+
+    def match_key(self, key: str) -> tuple[OptionSpec | None, tuple[str, ...]]:
+        """Find the longest registered key or alias and any remaining table path."""
+        prefix = key
+        while prefix:
+            spec = self.get(prefix)
+            if spec is not None:
+                path = () if prefix == key else tuple(key[len(prefix) + 1 :].split("."))
+                return spec, path
+            prefix = prefix.rpartition(".")[0]
+        return None, ()
 
     def resolve_cli_name(self, name: str) -> str:
         """Map a Click parameter name to its canonical configuration key."""
@@ -340,20 +345,9 @@ class ConfigSchema:
         """Return canonical keys."""
         return sorted(self._specs)
 
-    def __iter__(self) -> Any:
+    def __iter__(self) -> Iterator[str]:
         """Iterate over canonical keys."""
         return iter(self.keys())
-
-    def aliases(self) -> dict[str, str]:
-        """Return alias to canonical key mapping."""
-        return {alias: value[0] for alias, value in self._aliases.items()}
-
-    def relevant_for_command(self, key: str, command: str) -> bool:
-        """Whether a key applies to the active command."""
-        spec = self.get(key)
-        if spec is None:
-            return True
-        return spec.commands is None or "*" in spec.commands or command in spec.commands
 
     def nearest(self, key: str) -> str | None:
         """Return a near-match suggestion for an unknown key."""

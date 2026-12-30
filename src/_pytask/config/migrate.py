@@ -193,10 +193,10 @@ def _migrate_document(  # noqa: C901, PLR0912, PLR0915
     for key in list(pytask.keys()):
         if key in {"ini_options", "plugins"}:
             continue
-        canonical, is_alias, _ = schema.resolve_alias(key)
+        canonical = schema.canonical_key(key)
         if canonical.startswith("plugins."):
             to_move.append((key, canonical))
-        elif is_alias and canonical != key:
+        elif canonical != key:
             to_rename.append((key, canonical))
 
     plugins_table = existing_plugins

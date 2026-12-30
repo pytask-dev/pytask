@@ -111,7 +111,7 @@ class _SchemaLookup:
         self._entries = entries
 
     def _canonical(self, key: str | Option[Any]) -> str:
-        return self.schema.resolve_alias(str(key))[0] if self.schema else str(key)
+        return self.schema.canonical_key(str(key)) if self.schema else str(key)
 
     @overload
     def get_value(self, key: Option[T]) -> T: ...

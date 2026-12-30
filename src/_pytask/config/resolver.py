@@ -257,20 +257,7 @@ def _field_entries(values: dict[str, Any], layer: str, prefix: str) -> list[RawE
     ]
 
 
-def _match_nested_prefix(schema: ConfigSchema, key: str) -> str | None:
-    """Return the longest registered key or alias prefix of a dotted key."""
-    candidates = [existing for existing in schema if key.startswith(existing + ".")]
-    candidates.extend(
-        alias for alias in schema.aliases() if key.startswith(alias + ".")
-    )
-    if not candidates:
-        return None
-    return max(candidates, key=len)
-
-
-def _parse_overrides(  # noqa: C901
-    schema: ConfigSchema, overrides: list[str]
-) -> list[RawEntry]:
+def _parse_overrides(schema: ConfigSchema, overrides: list[str]) -> list[RawEntry]:
     entries: list[RawEntry] = []
     for token in overrides:
         if "=" not in token:
@@ -285,22 +272,13 @@ def _parse_overrides(  # noqa: C901
         if not key:
             msg = "Invalid override. Missing key before '='."
             raise ConfigurationError(msg)
-        spec = schema.get(key)
-        nested: tuple[str, ...] | None = None
-        if spec is None:
-            # Support dotted paths into mapping-valued options such as
-            # experimental.execution-engine or markers.slow.
-            prefix = _match_nested_prefix(schema, key)
-            if prefix is not None:
-                spec = schema.get(prefix)
-                assert spec is not None
-                nested = tuple(key[len(prefix) + 1 :].split("."))
+        spec, nested = schema.match_key(key)
         if spec is None:
             suggestion = schema.nearest(key)
             hint = f" Did you mean {suggestion!r}?" if suggestion else ""
             msg = f"Unknown configuration option {key!r}.{hint}"
             raise ConfigurationError(msg)
-        if nested is not None:
+        if nested:
             if not _is_mapping_option(spec):
                 msg = (
                     f"Option {spec.key!r} is not mapping-valued and does not "
@@ -315,9 +293,7 @@ def _parse_overrides(  # noqa: C901
         origin = Origin("override", origin_ref)
         # Keep the original spelling so deprecated aliases are diagnosed in
         # _apply_entry instead of being silently canonicalized.
-        entries.append(
-            RawEntry(key, value, origin, append=sign == "+=", path=nested or ())
-        )
+        entries.append(RawEntry(key, value, origin, append=sign == "+=", path=nested))
     return entries
 
 

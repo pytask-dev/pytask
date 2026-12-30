@@ -357,6 +357,7 @@ def _synthetic_security_schema() -> ConfigSchema:
             "credentials",
             default={"password": _FAKE_NESTED_SECRET_DEFAULT},
             type=dict,
+            aliases=("auth",),
             secret=True,
         ),
         Option("socket_secret", default=False, secret=True),
@@ -503,6 +504,7 @@ def test_show_redacts_nested_alias_and_repeated_secret_overrides(
         [
             "config",
             "show",
+            "auth.password",
             "credentials.password",
             "--no-config",
             "--format",
@@ -513,7 +515,7 @@ def test_show_redacts_nested_alias_and_repeated_secret_overrides(
     )
     assert nested.exit_code == 0, nested.output
     _assert_secret_absent(nested, _FAKE_NESTED_SECRET_DEFAULT, "NESTED-OVERRIDE-SECRET")
-    nested_entry = json.loads(nested.output)["values"][0]
+    (nested_entry,) = json.loads(nested.output)["values"]
     assert nested_entry["key"] == "credentials.password"
     assert nested_entry["value"] == "<redacted>"
 

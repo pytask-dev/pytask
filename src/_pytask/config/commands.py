@@ -23,7 +23,6 @@ from _pytask.config.resolver import resolve_config
 from _pytask.config.runtime import create_legacy_config
 from _pytask.config.runtime import discover_config
 from _pytask.config.schema import REDACTED
-from _pytask.config.schema import ConfigSchema
 from _pytask.config.schema import OptionSpec
 from _pytask.config.schema import _jsonable
 from _pytask.config.setup import build_schema
@@ -101,97 +100,46 @@ def _resolve_cli_config(
     return resolved
 
 
-def _redact_entry(entry: dict[str, Any], spec: OptionSpec | None) -> dict[str, Any]:
-    if spec is None or not spec.secret:
-        return entry
-    return {**entry, "value": REDACTED}
-
-
-def _selected_entries(  # noqa: C901, PLR0912, PLR0915
-    resolved: ResolvedConfig,
-    schema: ConfigSchema,
-    keys: tuple[str, ...],
+def _selected_entries(
+    resolved: ResolvedConfig, keys: tuple[str, ...]
 ) -> list[dict[str, Any]]:
-    """Return entries, optionally filtered by keys or nested dotted keys."""
-    all_entries = resolved.entries()
-    entries_by_key = {entry["key"]: entry for entry in all_entries}
-
+    """Select canonical entries in request order, including nested table values."""
+    entries = resolved.entries()
     if not keys:
-        return [_redact_entry(entry, schema.get(entry["key"])) for entry in all_entries]
+        return entries
 
-    selected: list[dict[str, Any]] = []
-    seen: set[str] = set()
-
+    by_key = {entry["key"]: entry for entry in entries}
+    selected: dict[str, dict[str, Any]] = {}
     for raw_key in keys:
         token = raw_key.strip()
         if not token:
             continue
-        canonical, _, _ = schema.resolve_alias(token)
-        spec = schema.get(canonical)
-
-        if canonical in resolved.values and canonical in entries_by_key:
-            entry = _redact_entry(entries_by_key[canonical], spec)
-            display_key = canonical
-            if display_key not in seen:
-                seen.add(display_key)
-                selected.append(entry)
+        spec, path = resolved.schema.match_key(token)
+        key = spec.key if spec else token
+        if key in by_key and not path:
+            selected[key] = by_key[key]
             continue
-
-        if token in resolved.unknown and token in entries_by_key:
-            entry = _redact_entry(entries_by_key[token], None)
-            if token not in seen:
-                seen.add(token)
-                selected.append(entry)
-            continue
-
-        if canonical in resolved.unknown and canonical in entries_by_key:
-            entry = _redact_entry(entries_by_key[canonical], None)
-            if canonical not in seen:
-                seen.add(canonical)
-                selected.append(entry)
-            continue
-
-        # Support filtering by a nested path inside a mapping-valued option,
-        # for example ``experimental.execution-engine`` or ``markers.slow``.
-        candidates = [
-            existing
-            for existing in resolved.values
-            if canonical.startswith(existing + ".")
-        ]
-        if candidates:
-            prefix = max(candidates, key=len)
-            parent = resolved.values[prefix]
-            nested_path = canonical[len(prefix) + 1 :].split(".")
-            value: Any = parent.value
-            found = True
-            for part in nested_path:
-                if isinstance(value, Mapping) and part in value:
-                    value = value[part]
-                else:
-                    found = False
+        if spec and path and key in resolved.values:
+            value = resolved.values[key].value
+            for part in path:
+                if not isinstance(value, Mapping) or part not in value:
                     break
-            if found:
-                parent_spec = schema.get(prefix)
-                entry = _redact_entry(
-                    {
-                        "key": canonical,
-                        "value": _jsonable(value),
-                        "origin": str(parent.origin),
-                        "shadowed": [str(origin) for origin in parent.shadowed],
-                    },
-                    parent_spec,
-                )
-                if canonical not in seen:
-                    seen.add(canonical)
-                    selected.append(entry)
+                value = value[part]
+            else:
+                nested = ".".join((key, *path))
+                selected[nested] = {
+                    **by_key[key],
+                    "key": nested,
+                    "value": REDACTED if spec.secret else _jsonable(value),
+                }
                 continue
 
-        suggestion = schema.nearest(token)
+        suggestion = resolved.schema.nearest(token)
         hint = f" Did you mean {suggestion!r}?" if suggestion else ""
         msg = f"Unknown configuration key {token!r}.{hint}"
         raise ConfigurationError(msg)
 
-    return selected
+    return list(selected.values())
 
 
 def _print_text_entries(
@@ -296,8 +244,7 @@ def show_command(  # noqa: PLR0913, PLR0917
             overrides=overrides,
             strict=strict_config,
         )
-        schema = build_schema(storage.get())
-        entries = _selected_entries(resolved, schema, keys)
+        entries = _selected_entries(resolved, keys)
     except Exception as exc:  # noqa: BLE001
         _fail_from_exception(exc)
         return
