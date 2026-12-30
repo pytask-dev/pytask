@@ -568,7 +568,8 @@ def test_schema_cli_metadata_supports_flags_multiple_and_count(tmp_path, runner)
 
 
 @pytest.mark.parametrize("command", ["build", "config"])
-def test_invalid_sources_reported_together(tmp_path, runner, command):
+def test_invalid_sources_reported_together(tmp_path, runner, command, monkeypatch):
+    monkeypatch.chdir(tmp_path)
     _write_pyproject(
         tmp_path,
         """
