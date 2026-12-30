@@ -7,9 +7,15 @@ updates:
       interval: "monthly"
     cooldown:
       default-days: 7
+    labels:
+      - "dependencies"
+      - "github_actions"
   - package-ecosystem: "uv"
     directory: "/"
     schedule:
       interval: "monthly"
     cooldown:
       default-days: 7
+    labels:
+      - "dependencies"
+      - "python:uv"
