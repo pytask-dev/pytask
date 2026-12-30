@@ -8,7 +8,6 @@ from click.testing import CliRunner
 from pluggy import PluginManager
 
 from _pytask import hookspecs
-from _pytask.config.schema import CliOption
 from _pytask.config.schema import Option
 from _pytask.config.setup import build_schema
 from _pytask.config.setup import invalidate_schema
@@ -83,7 +82,7 @@ def test_default_cli_option_is_generated_on_all_commands():
                 "plugins.demo.level",
                 default=1,
                 help="Demo level.",
-                cli=CliOption("--demo-level", metavar="N"),
+                cli=click.Option(["--demo-level"], metavar="N"),
             )
         )
 
@@ -100,7 +99,7 @@ def test_default_cli_option_is_generated_on_all_commands():
         command = _command(cli, name)
         option = _find_option(command, "--demo-level")
         assert option.name == "demo_level"
-        assert option.default == 1
+        assert option._pytask_config_default == 1
         assert option.metavar == "N"
         assert option.help == "Demo level."
         assert option.is_eager is False
@@ -114,16 +113,13 @@ def test_explicit_schema_and_cli_command_scopes():
                 "plugins.demo.scoped",
                 default=0,
                 commands=("clean",),
-                cli=CliOption("--scoped"),
+                cli=click.Option(["--scoped"]),
             ),
             Option(
                 "plugins.demo.remapped",
                 default=0,
-                commands=("build",),
-                cli=CliOption(
-                    "--remapped",
-                    commands=("clean", "lock accept"),
-                ),
+                commands=("clean", "lock"),
+                cli=click.Option(["--remapped"]),
             ),
         )
 
@@ -173,11 +169,8 @@ def test_is_eager_metadata_and_click_processing_order():
                 "plugins.demo.early",
                 default=False,
                 commands=("build",),
-                cli=CliOption(
-                    "--early",
-                    is_flag=True,
-                    is_eager=True,
-                    callback=eager_callback,
+                cli=click.Option(
+                    ["--early"], is_flag=True, is_eager=True, callback=eager_callback
                 ),
             )
         )
@@ -193,26 +186,63 @@ def test_is_eager_metadata_and_click_processing_order():
     assert events == ["eager", "normal", "command"]
 
 
-def test_generated_option_uses_configuration_default_and_rejects_cli_default():
+def test_configuration_default_is_not_passed_through_click_conversion():
+    @click.group()
+    def cli():
+        pass
+
+    @cli.command()
+    def build(value):
+        pass
+
     def configure(schema):
         schema.register(
             Option(
-                "plugins.demo.schema_default",
-                default=1,
-                cli=CliOption("--a"),
+                "plugins.demo.value",
+                default="auto",
+                cli=click.Option(["--value"], type=int),
+            )
+        )
+
+    build_schema(_make_pm(SchemaPlugin(configure)), cli=cli)
+    option = _find_option(cli.commands["build"], "--value")
+    assert option.default != "auto"
+    assert option._pytask_config_default == "auto"
+
+    result = CliRunner().invoke(cli, ["build"])
+    assert result.exit_code == 0, result.output
+
+
+def test_click_option_template_is_copied_per_command():
+    template = click.Option(["--shared"], is_flag=True)
+
+    def configure(schema):
+        schema.register(
+            Option(
+                "plugins.demo.shared",
+                default=False,
+                help="Shared help.",
+                cli=template,
             )
         )
 
     cli = _make_cli()
     build_schema(_make_pm(SchemaPlugin(configure)), cli=cli)
-    command = _command(cli, "build")
-    assert _find_option(command, "--a").default == 1
+    build_option = _find_option(_command(cli, "build"), "--shared")
+    clean_option = _find_option(_command(cli, "clean"), "--shared")
 
-    with pytest.raises(TypeError, match="default"):
-        CliOption("--b", default=5)
+    assert build_option is not clean_option
+    assert build_option.opts is not clean_option.opts
+    assert build_option.opts is not template.opts
+    assert template.help is None
+    assert build_option.help == "Shared help."
+    assert clean_option.help == "Shared help."
+
+    build_option.help = "Changed help."
+    assert clean_option.help == "Shared help."
 
 
-def test_cli_option_forwards_click_kwargs_and_overrides_configuration_metadata():
+def test_click_option_overrides_configuration_metadata():
     def configure(schema):
         schema.register(
             Option(
@@ -220,8 +250,8 @@ def test_cli_option_forwards_click_kwargs_and_overrides_configuration_metadata()
                 default="1",
                 type=str,
                 help="Configuration help.",
-                cli=CliOption(
-                    "--level",
+                cli=click.Option(
+                    ["--level"],
                     help="CLI help.",
                     type=click.INT,
                     show_default=True,
@@ -234,11 +264,8 @@ def test_cli_option_forwards_click_kwargs_and_overrides_configuration_metadata()
                 type=str,
                 help="API token.",
                 secret=True,
-                cli=CliOption(
-                    "--token",
-                    show_default=True,
-                    hide_input=True,
-                    prompt=True,
+                cli=click.Option(
+                    ["--token"], show_default=True, hide_input=True, prompt=True
                 ),
             ),
         )
@@ -278,7 +305,7 @@ def test_primary_secondary_flag_collisions_raise(existing_decl, new_decl):
                 "plugins.demo.switch",
                 default=False,
                 commands=("build",),
-                cli=CliOption(new_decl, is_flag=True),
+                cli=click.Option([new_decl], is_flag=True),
             )
         )
 
@@ -293,13 +320,13 @@ def test_schema_cli_metadata_conflicts_raise_clearly():
                 "plugins.demo.first",
                 default=False,
                 commands=("build",),
-                cli=CliOption("--switch/--no-switch", is_flag=True),
+                cli=click.Option(["--switch/--no-switch"], is_flag=True),
             ),
             Option(
                 "plugins.demo.second",
                 default=False,
                 commands=("build",),
-                cli=CliOption("--no-switch", is_flag=True),
+                cli=click.Option(["--no-switch"], is_flag=True),
             ),
         )
 
@@ -317,7 +344,7 @@ def test_build_schema_freezes_after_legacy_binding_and_cli_generation():
             Option(
                 "plugins.demo.modern",
                 default=1,
-                cli=CliOption("--modern"),
+                cli=click.Option(["--modern"]),
             )
         )
 
@@ -347,7 +374,7 @@ def test_invalidate_schema_reuses_generated_options_and_adds_new_ones():
                 Option(
                     "plugins.demo.first",
                     default=1,
-                    cli=CliOption("--first", is_eager=True),
+                    cli=click.Option(["--first"], is_eager=True),
                 )
             )
             if state["second"]:
@@ -355,7 +382,7 @@ def test_invalidate_schema_reuses_generated_options_and_adds_new_ones():
                     Option(
                         "plugins.demo.second",
                         default=2,
-                        cli=CliOption("--second"),
+                        cli=click.Option(["--second"]),
                     )
                 )
 
@@ -374,7 +401,7 @@ def test_invalidate_schema_reuses_generated_options_and_adds_new_ones():
     assert schema2._frozen
     assert _find_option(command, "--first") is first
     assert len([p for p in command.params if "--first" in getattr(p, "opts", ())]) == 1
-    assert _find_option(command, "--second").default == 2
+    assert _find_option(command, "--second")._pytask_config_default == 2
     assert _find_option(command, "--legacy").default == "old"
     assert schema2._get("legacy") is not None
 
@@ -390,7 +417,9 @@ def test_changed_generated_option_metadata_is_not_silently_reused():
                 Option(
                     "plugins.demo.switch",
                     default=False,
-                    cli=CliOption("--switch", is_flag=True, is_eager=state["eager"]),
+                    cli=click.Option(
+                        ["--switch"], is_flag=True, is_eager=state["eager"]
+                    ),
                 )
             )
 
@@ -413,7 +442,8 @@ def test_schema_generated_cli_option_integrates_with_config_precedence(
             f"""
             from pathlib import Path
 
-            from pytask import CliOption, Option, hookimpl
+            import click
+            from pytask import Option, hookimpl
 
 
             @hookimpl
@@ -423,7 +453,7 @@ def test_schema_generated_cli_option_integrates_with_config_precedence(
                     default=1,
                     type=int,
                     help="Demo level.",
-                    cli=CliOption("--schema-demo-level",),
+                    cli=click.Option(["--schema-demo-level"]),
                 ))
 
 

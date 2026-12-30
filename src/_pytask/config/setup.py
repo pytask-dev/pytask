@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import enum
 import weakref
 from collections.abc import Mapping
@@ -12,7 +13,6 @@ from typing import Any
 import click
 
 from _pytask.config.compat import bind_legacy_parameter
-from _pytask.config.schema import CliOption
 from _pytask.config.schema import ConfigSchema
 from _pytask.config.schema import Option
 from _pytask.config.schema import OptionSpec
@@ -110,14 +110,14 @@ def _stable_value(value: Any) -> Any:  # noqa: C901, PLR0911
     return ("repr", repr(value))
 
 
-def _option_signature(spec_key: str, option: click.Option) -> tuple[Any, ...]:
+def _option_signature(spec: OptionSpec, option: click.Option) -> tuple[Any, ...]:
     """Return a stable signature for a generated Click option."""
     attrs = tuple(
         (key, _stable_value(value))
         for key, value in sorted(vars(option).items())
         if not key.startswith("_pytask_")
     )
-    return (spec_key, attrs)
+    return (spec.key, _stable_value(spec.default), spec.secret, attrs)
 
 
 def _param_identifiers(param: click.Parameter) -> set[str]:
@@ -170,8 +170,7 @@ def scan_legacy_click_options(schema: ConfigSchema, cli: click.Group) -> None:
 def apply_schema_cli(schema: ConfigSchema, cli: click.Group) -> None:
     """Generate Click parameters from schema CLI metadata and bind legacy ones."""
     for spec in schema._specs():
-        for cli_option in spec.cli:
-            _apply_spec_cli_option(cli, spec, cli_option)
+        _apply_spec_cli_option(cli, spec)
     scan_legacy_click_options(schema, cli)
 
 
@@ -214,91 +213,28 @@ def _resolve_target_commands(  # noqa: C901
     return unique
 
 
-def _to_click_type(value: Any) -> Any:  # noqa: C901, PLR0911, PLR0912
-    if value is None:
-        return None
-    if isinstance(value, click.ParamType):
-        return value
-    if isinstance(value, bool):
-        return click.BOOL
-    if value is bool:
-        return click.BOOL
-    if value is int:
-        return click.INT
-    if value is float:
-        return click.FLOAT
-    if value is str:
-        return click.STRING
-    if value is Path or isinstance(value, Path):
-        return click.Path(path_type=Path)
-    if isinstance(value, type) and issubclass(value, enum.Enum):
-        from _pytask.click import EnumChoice  # noqa: PLC0415
-
-        return EnumChoice(value)
-    if isinstance(value, tuple) and not all(isinstance(item, type) for item in value):
-        return click.Choice([str(item) for item in value])
-    if isinstance(value, tuple):
-        if str in value:
-            return click.STRING
-        for item in value:
-            converted = _to_click_type(item)
-            if converted is not None:
-                return converted
-        return click.STRING
-    if callable(value) and hasattr(value, "convert"):
-        return value
-    return click.STRING
-
-
-def _build_click_option(spec: OptionSpec, cli_option: CliOption) -> click.Option:
-    kwargs = dict(cli_option.kwargs)
-    kwargs["default"] = spec.default
-    if kwargs.get("help") is None:
-        kwargs["help"] = spec.help or ""
-
-    raw_type = kwargs.get("type")
-    if raw_type is None:
-        raw_type = spec.value_type
-    if "type" in kwargs or raw_type is not None:
-        click_type = _to_click_type(raw_type)
-        if click_type is None:
-            kwargs.pop("type", None)
-        else:
-            kwargs["type"] = click_type
-
-    if kwargs.get("is_flag") is None:
-        is_bool = (
-            spec.value_type is bool
-            or raw_type is bool
-            or isinstance(raw_type, click.types.BoolParamType)
-        )
-        if is_bool:
-            kwargs["is_flag"] = True
-        else:
-            kwargs.pop("is_flag", None)
-
+def _build_click_option(spec: OptionSpec, template: click.Option) -> click.Option:
+    option = copy.copy(template)
+    option.opts = list(template.opts)
+    option.secondary_opts = list(template.secondary_opts)
+    if option.help is None:
+        option.help = spec.help
     if spec.secret:
-        kwargs["show_default"] = False
+        option.show_default = False
+    option._pytask_config_default = spec.default  # ty: ignore[missing-attribute]
+    return option
 
-    return click.Option(cli_option.param_decls, **kwargs)
 
-
-def _apply_spec_cli_option(
-    cli: click.Group,
-    spec: OptionSpec,
-    cli_option: CliOption,
-) -> None:
-    command_keys = cli_option.commands
-    if command_keys is None:
-        command_keys = spec.commands
-    if isinstance(command_keys, str):
-        command_keys = (command_keys,)
-    if command_keys is None or "*" in command_keys:
+def _apply_spec_cli_option(cli: click.Group, spec: OptionSpec) -> None:
+    if spec.cli is None:
+        return
+    command_keys = spec.commands
+    if "*" in command_keys:
         command_keys = ("*",)
     targets = _resolve_target_commands(cli, command_keys)
     for command in targets:
-        option = _build_click_option(spec, cli_option)
-        signature = _option_signature(spec.key, option)
+        option = _build_click_option(spec, spec.cli)
+        signature = _option_signature(spec, option)
         for existing in command.params:
             existing_signature = getattr(existing, "_pytask_cli_signature", None)
             if existing_signature == signature:

@@ -35,6 +35,18 @@ if TYPE_CHECKING:
 
 __all__ = ["ColoredCommand", "ColoredGroup", "EnumChoice", "get_command"]
 
+_MISSING = object()
+
+
+def _is_unset_click_default(value: Any) -> bool:
+    """Return whether a value is Click 8.5's unset default sentinel."""
+    return (
+        isinstance(value, Enum)
+        and getattr(value, "name", None) == "UNSET"
+        and value.__class__.__name__ == "Sentinel"
+        and value.__class__.__module__ == "click._utils"
+    )
+
 
 if importlib.metadata.version("click") < "8.2":
     from click.parser import split_opt as _split_opt
@@ -353,6 +365,16 @@ def _format_help_text(  # noqa: C901, PLR0912, PLR0915
     finally:
         ctx.resilient_parsing = resilient
 
+    config_default = getattr(param, "_pytask_config_default", _MISSING)
+    default_map = ctx.default_map
+    has_default_map_value = (
+        default_map is not None and param.name is not None and param.name in default_map
+    )
+    if config_default is not _MISSING and not has_default_map_value:
+        default_value = config_default
+    if _is_unset_click_default(default_value):
+        default_value = None
+
     show_default = False
     show_default_is_str = False
 
@@ -375,7 +397,7 @@ def _format_help_text(  # noqa: C901, PLR0912, PLR0915
             # For boolean flags that have distinct True/False opts,
             # use the opt without prefix instead of the value.
             default_string = split_opt(
-                (param.opts if param.default else param.secondary_opts)[0]
+                (param.opts if default_value else param.secondary_opts)[0]
             )[1]
         elif (
             param.is_bool_flag  # type: ignore[attr-defined]

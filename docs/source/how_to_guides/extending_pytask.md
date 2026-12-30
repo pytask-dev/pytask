@@ -81,7 +81,7 @@ participate in validation, `-O/--override`, `pytask config show/describe` and
 
 ```py title="my_plugin.py"
 import click
-from pytask import CliOption, ConfigSchema, Option, hookimpl
+from pytask import ConfigSchema, Option, hookimpl
 
 TIMEOUT = Option[int](
     "plugins.my_plugin.timeout",
@@ -89,7 +89,8 @@ TIMEOUT = Option[int](
     default=30,
     help="Timeout in seconds.",
     aliases=("timeout",),
-    cli=CliOption("--timeout", metavar="SECONDS"),
+    commands=("build",),
+    cli=click.Option(["--timeout"], metavar="SECONDS"),
 )
 
 
@@ -103,18 +104,18 @@ is the canonical string `plugins.my_plugin.timeout`. The schema infers the plugi
 from this key. Existing projects can still use `timeout` during the 0.8 migration
 period. New projects should use the canonical name.
 
-`cli=` is optional. Without it, the option is config-only. With `cli=`, pytask generates
-the Click option for the listed commands from the same declaration, so validation,
-defaults, and types cannot drift between the CLI and configuration file. `CliOption`
-takes one or more Click option declarations as positional arguments and forwards all
-remaining keyword arguments to `click.Option` when the CLI is built. `commands` is a
-pytask-specific extension that overrides the command scope from `Option`. Configuration
-metadata such as `help` and `type` is inherited unless the `CliOption` overrides it.
-`default` is rejected because `Option` is the single source of the default, and
-`show_default` is always disabled for secret options. `expose_value=False` is rejected
-as well; use `pytask_extend_command_line_interface` for a CLI-only action. `cli` may
-also be a tuple of `CliOption` objects when a flag has different help text or command
-scopes per command.
+`cli=` is optional. Without it, the option is config-only. With `cli=`, provide a normal
+`click.Option`; pytask copies it onto the commands selected by `Option.commands`. Click
+owns CLI parsing, flags, repeatability, callbacks, environment variables, prompting, and
+other CLI presentation, while `Option` owns configuration defaults, conversion,
+validation, aliases, and secrets. A `click.Option` help string overrides the shared
+`Option.help`; otherwise the configuration help is used. Configuration defaults are
+never passed through Click conversion and are displayed in help from the configuration
+declaration. Secret options always hide their defaults. `expose_value=False` and
+`required=True` are rejected because configuration values must be able to supply the
+option; use `pytask_extend_command_line_interface` for CLI-only actions. Each command
+receives its own copy of the `click.Option`, while custom callbacks and `ParamType`
+instances are shared.
 
 For example, a repeatable flag uses the normal Click metadata while configuration files
 still store the resulting integer or list:
@@ -126,7 +127,7 @@ schema.register(
         type=click.IntRange(0, 2),
         default=0,
         commands=("build",),
-        cli=CliOption("-v", "--verbose", count=True),
+        cli=click.Option(["-v", "--verbose"], count=True),
     )
 )
 ```

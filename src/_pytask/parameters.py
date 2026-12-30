@@ -248,7 +248,6 @@ def _parse_ignore(value: Any, _layer: str) -> list[str]:
 @hookimpl
 def pytask_config_schema(schema: ConfigSchema) -> None:
     """Register common CLI and configuration options."""
-    from _pytask.config.schema import CliOption  # noqa: PLC0415
     from _pytask.config.schema import Option  # noqa: PLC0415
 
     common_commands = ("build", "clean", "collect", "lock", "profile")
@@ -264,7 +263,7 @@ def pytask_config_schema(schema: ConfigSchema) -> None:
                 "for more info."
             ),
             commands=common_commands,
-            cli=CliOption("--ignore", multiple=True),
+            cli=click.Option(["--ignore"], multiple=True),
         ),
         Option(
             "editor_url_scheme",
@@ -275,7 +274,7 @@ def pytask_config_schema(schema: ConfigSchema) -> None:
                 "Use no_link to disable URLs."
             ),
             commands=common_commands,
-            cli=CliOption("--editor-url-scheme"),
+            cli=click.Option(["--editor-url-scheme"]),
         ),
         Option(
             "verbose",
@@ -283,7 +282,7 @@ def pytask_config_schema(schema: ConfigSchema) -> None:
             type=click.IntRange(0, 2),
             help="Set pytask verbosity: 0 = quiet, 1 = default, 2 = verbose.",
             commands=("build",),
-            cli=CliOption("-v", "--verbose"),
+            cli=click.Option(["-v", "--verbose"]),
         ),
     )
 

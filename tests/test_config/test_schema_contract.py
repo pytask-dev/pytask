@@ -13,7 +13,6 @@ from _pytask import hookspecs
 from _pytask.config.compat import bind_legacy_parameter
 from _pytask.config.resolver import resolve_config
 from _pytask.config.runtime import ConfigInvocation
-from _pytask.config.schema import CliOption
 from _pytask.config.schema import ConfigSchema
 from _pytask.config.schema import Option
 from _pytask.config.setup import build_schema as build_runtime_schema
@@ -140,7 +139,9 @@ def test_freeze_preserves_legacy_click_binding_and_cli_generation():
                 Option(
                     "plugins.demo.modern",
                     default=2,
-                    cli=CliOption("--modern", "--alternate", help="Modern option."),
+                    cli=click.Option(
+                        ["--modern", "--alternate"], help="Modern option."
+                    ),
                 ),
             )
 
@@ -171,11 +172,11 @@ def test_freeze_preserves_legacy_click_binding_and_cli_generation():
     }
     assert build_params["--legacy"].default == "old"
     assert build_params["--level"].default == 1
-    assert build_params["--modern"].default == 2
+    assert build_params["--modern"]._pytask_config_default == 2
     assert build_params["--alternate"] is build_params["--modern"]
     assert schema._resolve_cli_name("modern") == "plugins.demo.modern"
     assert schema._get("modern") is None
-    assert clean_params["--modern"].default == 2
+    assert clean_params["--modern"]._pytask_config_default == 2
     assert "--level" not in clean_params
 
     with pytest.raises(RuntimeError, match="frozen"):
@@ -205,30 +206,51 @@ def test_register_compiles_typed_declarations_under_canonical_keys():
         schema.register(timeout)
 
 
-def test_option_and_cli_option_metadata_contracts():
+def test_option_metadata_contract_and_click_option_validation():
     option = Option("plugins.demo.timeout", default=30, help="Timeout.")
     assert option.key == "plugins.demo.timeout"
     assert option.help == "Timeout."
 
-    cli = CliOption("--timeout", metavar="SECONDS")
-    assert cli.param_decls == ("--timeout",)
-    assert cli.kwargs == {"metavar": "SECONDS"}
-
-    multi = CliOption("-f", "--force")
-    assert multi.param_decls == ("-f", "--force")
+    schema = ConfigSchema()
+    template = click.Option(["--timeout", "seconds"], metavar="SECONDS")
+    schema.register(
+        Option(
+            "plugins.demo.timeout",
+            default=30,
+            help="Timeout.",
+            cli=template,
+        )
+    )
+    spec = schema._get("plugins.demo.timeout")
+    assert spec is not None
+    assert spec.cli_option == "seconds"
+    assert spec.cli_names == ("seconds",)
+    assert spec.cli is template
 
     with pytest.raises(TypeError):
         cast("Any", Option)("plugins.demo.timeout", 30)
     with pytest.raises(TypeError):
         cast("Any", Option)("plugins.demo.timeout", default=30, unknown=True)
-    with pytest.raises(TypeError):
-        CliOption()
-    with pytest.raises(TypeError):
-        cast("Any", CliOption)(("--timeout",))
-    with pytest.raises(TypeError, match="default"):
-        CliOption("--timeout", default=30)
+    with pytest.raises(TypeError, match=r"click\.Option"):
+        ConfigSchema().register(
+            Option("plugins.demo.timeout", default=30, cli=cast("Any", "--timeout"))
+        )
     with pytest.raises(ValueError, match="expose_value"):
-        CliOption("--timeout", expose_value=False)
+        ConfigSchema().register(
+            Option(
+                "plugins.demo.timeout",
+                default=False,
+                cli=click.Option(["--timeout"], is_flag=True, expose_value=False),
+            )
+        )
+    with pytest.raises(ValueError, match="required"):
+        ConfigSchema().register(
+            Option(
+                "plugins.demo.timeout",
+                default=30,
+                cli=click.Option(["--timeout"], type=int, required=True),
+            )
+        )
 
 
 def test_config_schema_public_surface_is_registration_only():

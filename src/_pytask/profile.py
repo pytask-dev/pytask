@@ -127,7 +127,6 @@ class DurationNameSpace:
 @hookimpl
 def pytask_config_schema(schema: ConfigSchema) -> None:
     """Register profile configuration options."""
-    from _pytask.config.schema import CliOption  # noqa: PLC0415
     from _pytask.config.schema import Option  # noqa: PLC0415
 
     schema.register(
@@ -137,7 +136,7 @@ def pytask_config_schema(schema: ConfigSchema) -> None:
             type=EnumChoice(_ExportFormats),
             help="Export the profile in the specified format.",
             commands=("profile",),
-            cli=CliOption("--export", type=EnumChoice(_ExportFormats)),
+            cli=click.Option(["--export"], type=EnumChoice(_ExportFormats)),
         )
     )
 

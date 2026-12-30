@@ -71,7 +71,7 @@ New plugins should register typed configuration options through the
 
 ```python
 import click
-from pytask import CliOption, ConfigSchema, Option, hookimpl
+from pytask import ConfigSchema, Option, hookimpl
 
 TIMEOUT = Option[int](
     "plugins.example.timeout",
@@ -79,7 +79,8 @@ TIMEOUT = Option[int](
     default=30,
     help="Timeout in seconds.",
     aliases=("timeout",),
-    cli=CliOption("--timeout", metavar="SECONDS"),
+    commands=("build",),
+    cli=click.Option(["--timeout"], metavar="SECONDS"),
 )
 
 
@@ -88,12 +89,11 @@ def pytask_config_schema(schema: ConfigSchema) -> None:
     schema.register(TIMEOUT)
 ```
 
-Register CLI flags through `cli=CliOption(...)` so pytask derives the Click option from
-the schema definition. `CliOption` takes Click option declarations followed by Click
-keyword arguments and a `commands` scope override. The configuration `Option` owns the
-default and supplies inherited type, help, and command scope; `CliOption` can override
-the CLI presentation where needed. Existing `pytask_extend_command_line_interface`
-options are still ingested for backward compatibility during the transition.
+Register CLI flags through `cli=click.Option(...)` so pytask derives the configuration
+binding from the Click declaration. The configuration `Option` owns the default and
+supplies inherited help and command scope; the `click.Option` owns CLI parsing and
+presentation. Existing `pytask_extend_command_line_interface` options are still ingested
+for backward compatibility during the transition.
 
 Existing `pytask_extend_command_line_interface`, `pytask_parse_config` and
 `pytask_post_parse` hooks continue to work for backward compatibility. They receive a

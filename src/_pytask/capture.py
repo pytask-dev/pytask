@@ -46,6 +46,8 @@ from typing import TextIO
 from typing import cast
 from typing import final
 
+import click
+
 from _pytask.capture_utils import CaptureMethod
 from _pytask.capture_utils import ShowCapture
 from _pytask.click import EnumChoice
@@ -66,7 +68,6 @@ if TYPE_CHECKING:
 @hookimpl
 def pytask_config_schema(schema: ConfigSchema) -> None:
     """Register capture configuration options."""
-    from _pytask.config.schema import CliOption  # noqa: PLC0415
     from _pytask.config.schema import Option  # noqa: PLC0415
 
     schema.register(
@@ -76,14 +77,14 @@ def pytask_config_schema(schema: ConfigSchema) -> None:
             type=EnumChoice(CaptureMethod),
             help="Per task capturing method.",
             commands=("build",),
-            cli=CliOption("--capture", type=EnumChoice(CaptureMethod)),
+            cli=click.Option(["--capture"], type=EnumChoice(CaptureMethod)),
         ),
         Option(
             "s",
             default=False,
             help="Shortcut for --capture=no.",
             commands=("build",),
-            cli=CliOption("-s", is_flag=True),
+            cli=click.Option(["-s"], is_flag=True),
         ),
         Option(
             "show_capture",
@@ -91,7 +92,7 @@ def pytask_config_schema(schema: ConfigSchema) -> None:
             type=EnumChoice(ShowCapture),
             help="Choose which captured output should be shown for failed tasks.",
             commands=("build",),
-            cli=CliOption("--show-capture", type=EnumChoice(ShowCapture)),
+            cli=click.Option(["--show-capture"], type=EnumChoice(ShowCapture)),
         ),
     )
 

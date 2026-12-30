@@ -16,7 +16,6 @@ New plugins should prefer the schema-aware accessors and `config.stash`.
 
 ::: _pytask.config.schema.ConfigSchema
 ::: _pytask.config.schema.Option
-::: _pytask.config.schema.CliOption
 ::: _pytask.config.schema.OptionSpec
 
 ## Provenance and resolved configuration

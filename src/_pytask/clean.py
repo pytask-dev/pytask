@@ -78,7 +78,6 @@ def pytask_parse_config(config: Config) -> None:
 @hookimpl
 def pytask_config_schema(schema: ConfigSchema) -> None:
     """Register clean configuration options."""
-    from _pytask.config.schema import CliOption  # noqa: PLC0415
     from _pytask.config.schema import Option  # noqa: PLC0415
 
     def _parse_exclude(value: Any, _layer: str) -> list[str]:
@@ -95,7 +94,7 @@ def pytask_config_schema(schema: ConfigSchema) -> None:
             default=False,
             help="Remove whole directories.",
             commands=("clean",),
-            cli=CliOption("-d", "--directories", is_flag=True),
+            cli=click.Option(["-d", "--directories"], is_flag=True),
         ),
         Option(
             "exclude",
@@ -104,7 +103,7 @@ def pytask_config_schema(schema: ConfigSchema) -> None:
             converter=_parse_exclude,
             help="A filename pattern to exclude files from the cleaning process.",
             commands=("clean",),
-            cli=CliOption("-e", "--exclude", metavar="PATTERN", multiple=True),
+            cli=click.Option(["-e", "--exclude"], metavar="PATTERN", multiple=True),
         ),
         Option(
             "mode",
@@ -112,14 +111,14 @@ def pytask_config_schema(schema: ConfigSchema) -> None:
             type=EnumChoice(_CleanMode),
             help=_HELP_TEXT_MODE,
             commands=("clean",),
-            cli=CliOption("--mode", type=EnumChoice(_CleanMode)),
+            cli=click.Option(["--mode"], type=EnumChoice(_CleanMode)),
         ),
         Option(
             "quiet",
             default=False,
             help="Do not print the names of the removed paths.",
             commands=("clean",),
-            cli=CliOption("-q", "--quiet", is_flag=True),
+            cli=click.Option(["-q", "--quiet"], is_flag=True),
         ),
     )
 

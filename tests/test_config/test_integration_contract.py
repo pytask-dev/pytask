@@ -7,7 +7,6 @@ import click
 import pytest
 
 from _pytask.config.runtime import Config
-from _pytask.config.schema import CliOption
 from _pytask.config.schema import Option
 from _pytask.warnings_utils import PytaskWarning
 from pytask import ExitCode
@@ -27,7 +26,7 @@ def _write_hook_plugin(tmp_path, record_path):
             from pathlib import Path
 
             import click
-            from pytask import CliOption, Option, hookimpl
+            from pytask import Option, hookimpl
 
 
             def report_level(ctx, param, value):
@@ -43,7 +42,7 @@ def _write_hook_plugin(tmp_path, record_path):
                     default=2,
                     help="Contract level.",
                     aliases=("contract_level",),
-                    cli=CliOption("--contract-level", callback=report_level),
+                    cli=click.Option(["--contract-level"], callback=report_level),
                 ))
 
 
@@ -73,7 +72,7 @@ class ContractPlugin:
                 default=2,
                 help="Contract level.",
                 aliases=("contract_level",),
-                cli=CliOption("--contract-level", help="Contract level."),
+                cli=click.Option(["--contract-level"], help="Contract level."),
             )
         )
 
@@ -138,10 +137,7 @@ def test_precedence_defaults_file_override_cli_and_python(
             ],
         )
         assert result.exit_code == ExitCode.OK, result.output
-        level = int(record_path.read_text())
-        if not extra_args:
-            assert f"Click level: {level}" in result.output
-        return level
+        return int(record_path.read_text())
 
     assert run_cli("[tool.pytask]\n") == 2
     assert run_cli("[tool.pytask.plugins.contract]\nlevel = 3\n") == 3

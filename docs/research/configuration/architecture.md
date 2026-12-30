@@ -8,8 +8,8 @@ runtime type. Nullable settings need a type or a converter.
 
 The schema compiles declarations and legacy Click parameters into the same registry.
 Registration checks ownership and collisions before the schema freezes. A plugin may
-expose CLI flags by including `CliOption` metadata. Discovery must run before the final
-CLI parse so local hooks can contribute options.
+expose CLI flags by including `click.Option` metadata. Discovery must run before the
+final CLI parse so local hooks can contribute options.
 
 CLI commands and Python builds construct a `ConfigInvocation`. Resolution tracks the
 winning value, shadowed origins, unknown keys and diagnostics. Overrides carry explicit

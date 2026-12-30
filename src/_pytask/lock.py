@@ -305,7 +305,6 @@ def _run_lock_command(
 @hookimpl
 def pytask_config_schema(schema: ConfigSchema) -> None:
     """Register lock command configuration options."""
-    from _pytask.config.schema import CliOption  # noqa: PLC0415
     from _pytask.config.schema import Option  # noqa: PLC0415
 
     schema.register(
@@ -314,7 +313,7 @@ def pytask_config_schema(schema: ConfigSchema) -> None:
             default=False,
             help="Apply the changes without prompting for confirmation.",
             commands=("lock",),
-            cli=CliOption("-y", "--yes", is_flag=True),
+            cli=click.Option(["-y", "--yes"], is_flag=True),
         )
     )
 

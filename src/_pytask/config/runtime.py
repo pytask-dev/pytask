@@ -53,6 +53,7 @@ class ConfigInvocation:
 
     command: str
     cli_values: dict[str, Any] = field(default_factory=dict)
+    click_defaults: dict[str, Any] = field(default_factory=dict)
     api_values: dict[str, Any] = field(default_factory=dict)
     file_values: dict[str, Any] = field(default_factory=dict)
     file_path: Path | None = None
@@ -423,6 +424,7 @@ def make_invocation_from_click(
 
     command = _determine_command_key(ctx)
     explicit: dict[str, Any] = {}
+    click_defaults: dict[str, Any] = {}
     for name, value in list(ctx.params.items()):
         if name in {"override", "strict_config", "no_config", "config"}:
             continue
@@ -432,6 +434,8 @@ def make_invocation_from_click(
         source = ctx.get_parameter_source(name)
         if source in {ParameterSource.COMMANDLINE, ParameterSource.ENVIRONMENT}:
             explicit[name] = value
+        elif source in {ParameterSource.DEFAULT, ParameterSource.DEFAULT_MAP}:
+            click_defaults[name] = value
 
     if explicit.pop("very_verbose", False):
         explicit["verbose"] = 2
@@ -445,6 +449,7 @@ def make_invocation_from_click(
         state,
         command=command,
         cli_values=explicit,
+        click_defaults=click_defaults,
         overrides=[str(o) for o in overrides],
         strict=strict,
         no_config=no_config,

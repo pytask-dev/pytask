@@ -49,7 +49,6 @@ def _parse_pdbcls_config_value(value: Any, _layer: str) -> Any:
 @hookimpl
 def pytask_config_schema(schema: ConfigSchema) -> None:
     """Register debugger configuration options."""
-    from _pytask.config.schema import CliOption  # noqa: PLC0415
     from _pytask.config.schema import Option  # noqa: PLC0415
 
     schema.register(
@@ -58,14 +57,14 @@ def pytask_config_schema(schema: ConfigSchema) -> None:
             default=False,
             help="Start the interactive debugger on errors.",
             commands=("build",),
-            cli=CliOption("--pdb", is_flag=True),
+            cli=click.Option(["--pdb"], is_flag=True),
         ),
         Option(
             "trace",
             default=False,
             help="Enter debugger in the beginning of each task.",
             commands=("build",),
-            cli=CliOption("--trace", is_flag=True),
+            cli=click.Option(["--trace"], is_flag=True),
         ),
         Option(
             "pdbcls",
@@ -79,8 +78,8 @@ def pytask_config_schema(schema: ConfigSchema) -> None:
             commands=("build",),
             aliases=("pdb_cls",),
             alias_deprecation=False,
-            cli=CliOption(
-                "--pdbcls",
+            cli=click.Option(
+                ["--pdbcls"],
                 metavar="module_name:class_name",
                 callback=_pdbcls_callback,
             ),

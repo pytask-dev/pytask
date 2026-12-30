@@ -160,6 +160,15 @@ def _click_converter(  # noqa: C901
     return convert
 
 
+def _same_config_value(left: Any, right: Any) -> bool:
+    if is_unset(left) and is_unset(right):
+        return True
+    try:
+        return bool(left == right)
+    except Exception:  # noqa: BLE001
+        return left is right
+
+
 def overlay_raw_config(
     config: Config,
     schema: ConfigSchema,
@@ -181,18 +190,17 @@ def overlay_raw_config(
             or key in file_keys
         ):
             continue
+        if key in invocation.click_defaults and _same_config_value(
+            value, invocation.click_defaults[key]
+        ):
+            continue
         origin = config.settings.get_origin(key)
         if origin is not None and origin.layer == "override":
             continue
         spec = schema._get(key)
-        if spec is None:
+        if spec is None or _same_config_value(value, spec.default):
             continue
-        try:
-            if value == spec.default:
-                continue
-        except Exception:  # noqa: BLE001, S112
-            continue
-        if key in config and config.get(key) == value:
+        if key in config and _same_config_value(config.get(key), value):
             continue
         config[key] = value
 

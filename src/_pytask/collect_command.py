@@ -64,7 +64,6 @@ def pytask_extend_command_line_interface(cli: click.Group) -> None:
 @hookimpl
 def pytask_config_schema(schema: ConfigSchema) -> None:
     """Register collect configuration options."""
-    from _pytask.config.schema import CliOption  # noqa: PLC0415
     from _pytask.config.schema import Option  # noqa: PLC0415
 
     schema.register(
@@ -73,7 +72,7 @@ def pytask_config_schema(schema: ConfigSchema) -> None:
             default=False,
             help="Show a task's dependencies and products.",
             commands=("collect",),
-            cli=CliOption("--nodes", is_flag=True),
+            cli=click.Option(["--nodes"], is_flag=True),
         )
     )
 

@@ -45,7 +45,6 @@ _LIVE_DISPLAY_OWNER: LiveManager | None = None
 @hookimpl
 def pytask_config_schema(schema: ConfigSchema) -> None:
     """Register live table configuration options."""
-    from _pytask.config.schema import CliOption  # noqa: PLC0415
     from _pytask.config.schema import Option  # noqa: PLC0415
 
     schema.register(
@@ -58,14 +57,14 @@ def pytask_config_schema(schema: ConfigSchema) -> None:
                 "Tasks which are running are always displayed."
             ),
             commands=("build",),
-            cli=CliOption("--n-entries-in-table"),
+            cli=click.Option(["--n-entries-in-table"]),
         ),
         Option(
             "sort_table",
             default=True,
             help="Sort the table of tasks at the end of the execution.",
             commands=("build",),
-            cli=CliOption("--sort-table/--do-not-sort-table", is_flag=True),
+            cli=click.Option(["--sort-table/--do-not-sort-table"], is_flag=True),
         ),
     )
 

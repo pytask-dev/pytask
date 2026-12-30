@@ -23,7 +23,6 @@ if TYPE_CHECKING:
     import builtins
 
 __all__ = [
-    "CliOption",
     "ConfigSchema",
     "ConfigValue",
     "Option",
@@ -75,61 +74,6 @@ class ConfigValue(Generic[T]):
         return {"value": value, "origin": str(self.origin)}
 
 
-class CliOption:
-    """Deferred metadata for a Click option generated from a schema option.
-
-    Positional arguments are Click option declarations such as
-    ``CliOption("-f", "--force")``. Remaining keyword arguments are forwarded to
-    :class:`click.Option` when the schema is bound to commands. ``commands`` is a
-    pytask-specific command scope override. ``default`` is rejected because
-    configuration owns the single authoritative default.
-    """
-
-    __slots__ = ("commands", "kwargs", "param_decls")
-
-    def __init__(
-        self,
-        *param_decls: str,
-        commands: tuple[str, ...] | None = None,
-        **kwargs: Any,
-    ) -> None:
-        if not param_decls:
-            msg = "CliOption requires at least one option declaration."
-            raise TypeError(msg)
-        if any(not isinstance(decl, str) for decl in param_decls):
-            msg = (
-                "CliOption declarations must be separate strings, for example "
-                "CliOption('-f', '--force')."
-            )
-            raise TypeError(msg)
-        if "default" in kwargs:
-            msg = "CliOption does not accept 'default'; set the default on Option."
-            raise TypeError(msg)
-        if "expose_value" in kwargs and not kwargs["expose_value"]:
-            msg = (
-                "CliOption does not support expose_value=False; use "
-                "pytask_extend_command_line_interface for a CLI-only option."
-            )
-            raise ValueError(msg)
-        if commands is not None:
-            commands = tuple(commands) if not isinstance(commands, str) else (commands,)
-        self.param_decls = param_decls
-        self.commands = commands
-        self.kwargs = dict(kwargs)
-
-    @property
-    def decls(self) -> tuple[str, ...]:
-        """Return the Click parameter declarations as a tuple."""
-        return self.param_decls
-
-    @property
-    def name(self) -> str:
-        """Derive the Click parameter name from the declarations."""
-        name = click.Option(self.param_decls).name
-        assert name is not None
-        return name
-
-
 @dataclass(frozen=True, kw_only=True)
 class Option(Generic[T]):
     """Declare one typed setting using its canonical name."""
@@ -141,17 +85,12 @@ class Option(Generic[T]):
     help: str = ""
     aliases: tuple[str, ...] = ()
     commands: tuple[str, ...] = ("*",)
-    cli: CliOption | tuple[CliOption, ...] | None = None
+    cli: click.Option | None = None
     secret: bool = False
     path_base: bool = False
     merge: str = "replace"
     deprecated: str | None = None
     alias_deprecation: bool = True
-
-    def cli_options(self) -> tuple[CliOption, ...]:
-        """Normalize the CLI declarations."""
-        options = (self.cli,) if isinstance(self.cli, CliOption) else self.cli or ()
-        return tuple(options)
 
     def __str__(self) -> str:
         return self.key
@@ -188,7 +127,7 @@ class OptionSpec:
     commands: tuple[str, ...] = ("*",)
     cli_option: str | None = None
     cli_names: tuple[str, ...] = ()
-    cli: tuple[CliOption, ...] = ()
+    cli: click.Option | None = None
     aliases: tuple[str, ...] = ()
     merge: str = "replace"
     secret: bool = False
@@ -230,6 +169,32 @@ def _option_type(option: Option[Any]) -> Any:
         value_type = type(option.default)
 
     return value_type
+
+
+def _validate_cli_option(option: Option[Any]) -> str | None:
+    """Validate a Click CLI declaration and return its parameter name."""
+    cli = option.cli
+    if cli is None:
+        return None
+    if not isinstance(cli, click.Option):
+        msg = f"Option {option.key!r} expects cli to be a click.Option."
+        raise TypeError(msg)
+    if not cli.expose_value:
+        msg = (
+            f"Option {option.key!r} cannot use expose_value=False; use "
+            "pytask_extend_command_line_interface for a CLI-only option."
+        )
+        raise ValueError(msg)
+    if cli.required:
+        msg = (
+            f"Option {option.key!r} cannot use required=True; configuration "
+            "values must be able to satisfy the option without CLI input."
+        )
+        raise ValueError(msg)
+    if cli.name is None:
+        msg = f"Option {option.key!r} has a CLI option without a parameter name."
+        raise ValueError(msg)
+    return cli.name
 
 
 class ConfigSchema:
@@ -284,15 +249,14 @@ class ConfigSchema:
         plugin = (
             rest.partition(".")[0] if namespace == "plugins" and "." in rest else None
         )
-        cli_options = option.cli_options()
-        cli_names = tuple(dict.fromkeys(opt.name for opt in cli_options))
-        for cli_name in cli_names:
-            if cli_name in self._cli_keys:
-                msg = (
-                    f"CLI option {cli_name!r} is already claimed by "
-                    f"{self._cli_keys[cli_name]!r}."
-                )
-                raise ValueError(msg)
+        cli_name = _validate_cli_option(option)
+        cli_names = (cli_name,) if cli_name is not None else ()
+        if cli_name is not None and cli_name in self._cli_keys:
+            msg = (
+                f"CLI option {cli_name!r} is already claimed by "
+                f"{self._cli_keys[cli_name]!r}."
+            )
+            raise ValueError(msg)
 
         spec = OptionSpec(
             key=key,
@@ -302,9 +266,9 @@ class ConfigSchema:
             type_name=_describe_type(value_type),
             value_type=value_type,
             commands=option.commands,
-            cli_option=cli_names[0] if cli_names else None,
+            cli_option=cli_name,
             cli_names=cli_names,
-            cli=cli_options,
+            cli=option.cli,
             aliases=option.aliases,
             merge=option.merge,
             secret=option.secret,

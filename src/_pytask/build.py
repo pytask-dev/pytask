@@ -314,7 +314,6 @@ def build(  # noqa: PLR0913
 @hookimpl
 def pytask_config_schema(schema: ConfigSchema) -> None:
     """Register build configuration options."""
-    from _pytask.config.schema import CliOption  # noqa: PLC0415
     from _pytask.config.schema import Option  # noqa: PLC0415
 
     schema.register(
@@ -323,14 +322,14 @@ def pytask_config_schema(schema: ConfigSchema) -> None:
             default=False,
             help="Trace all function calls in the plugin framework.",
             commands=("build",),
-            cli=CliOption("--debug-pytask", is_flag=True),
+            cli=click.Option(["--debug-pytask"], is_flag=True),
         ),
         Option(
             "stop_after_first_failure",
             default=False,
             help="Stop after the first failure.",
             commands=("build",),
-            cli=CliOption("-x", "--stop-after-first-failure", is_flag=True),
+            cli=click.Option(["-x", "--stop-after-first-failure"], is_flag=True),
         ),
         Option(
             "max_failures",
@@ -338,71 +337,42 @@ def pytask_config_schema(schema: ConfigSchema) -> None:
             type=click.FloatRange(min=1),
             help="Stop after some failures.",
             commands=("build",),
-            cli=CliOption("--max-failures"),
+            cli=click.Option(["--max-failures"]),
         ),
         Option(
             "show_errors_immediately",
             default=False,
             help="Show errors with tracebacks as soon as the task fails.",
             commands=("build",),
-            cli=CliOption("--show-errors-immediately", is_flag=True),
+            cli=click.Option(["--show-errors-immediately"], is_flag=True),
         ),
         Option(
             "show_traceback",
             default=True,
             help="Choose whether tracebacks should be displayed or not.",
             commands=("build",),
-            cli=CliOption("--show-traceback/--show-no-traceback", is_flag=True),
+            cli=click.Option(["--show-traceback/--show-no-traceback"], is_flag=True),
         ),
         Option(
             "dry_run",
             default=False,
-            help="Perform a dry-run.",
+            help="Show what would be done without making changes.",
             commands=("build", "lock"),
-            cli=(
-                CliOption("--dry-run", commands=("build",), is_flag=True),
-                CliOption(
-                    "--dry-run",
-                    commands=("lock accept",),
-                    help=(
-                        "Show which recorded states would be updated without writing "
-                        "changes."
-                    ),
-                    is_flag=True,
-                ),
-                CliOption(
-                    "--dry-run",
-                    commands=("lock reset",),
-                    help=(
-                        "Show which recorded states would be removed without writing "
-                        "changes."
-                    ),
-                    is_flag=True,
-                ),
-                CliOption(
-                    "--dry-run",
-                    commands=("lock clean",),
-                    help=(
-                        "Show which stale entries would be removed "
-                        "without writing changes."
-                    ),
-                    is_flag=True,
-                ),
-            ),
+            cli=click.Option(["--dry-run"], is_flag=True),
         ),
         Option(
             "force",
             default=False,
             help="Execute a task even if it succeeded successfully before.",
             commands=("build",),
-            cli=CliOption("-f", "--force", is_flag=True),
+            cli=click.Option(["-f", "--force"], is_flag=True),
         ),
         Option(
             "explain",
             default=False,
             help="Explain why tasks need to be executed by showing what changed.",
             commands=("build",),
-            cli=CliOption("--explain", is_flag=True),
+            cli=click.Option(["--explain"], is_flag=True),
         ),
     )
 

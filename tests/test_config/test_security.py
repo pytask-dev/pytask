@@ -7,11 +7,12 @@ import click
 from pluggy import PluginManager
 
 from _pytask import hookspecs
+from _pytask.click import ColoredCommand
+from _pytask.click import ColoredGroup
 from _pytask.config import commands as config_command
 from _pytask.config.resolver import resolve_config
 from _pytask.config.runtime import ConfigInvocation
 from _pytask.config.runtime import create_legacy_config
-from _pytask.config.schema import CliOption
 from _pytask.config.schema import ConfigSchema
 from _pytask.config.schema import Option
 from _pytask.config.setup import build_schema as build_runtime_schema
@@ -631,28 +632,28 @@ def test_generated_cli_help_redacts_secret_defaults(runner):
                     "ordinary_option",
                     default="visible-default",
                     help="Ordinary option.",
-                    cli=CliOption("--ordinary-option", help="Ordinary option."),
+                    cli=click.Option(["--ordinary-option"], help="Ordinary option."),
                 ),
                 Option(
                     "api_token",
                     default="FAKE-CLI-HELP-SECRET",
                     help="API token.",
                     secret=True,
-                    cli=CliOption(
-                        "--api-token",
-                        help="API token.",
-                        show_default=True,
+                    cli=click.Option(
+                        ["--api-token"], help="API token.", show_default=True
                     ),
                 ),
             )
 
-    @click.group(context_settings={"show_default": True})
+    @click.group(cls=ColoredGroup, context_settings={"show_default": True})
     def isolated_cli():
         """Isolated CLI for secret help tests."""
 
-    @isolated_cli.command()
+    @isolated_cli.command(cls=ColoredCommand)
     def build():
         """Build command."""
+
+    isolated_cli.commands["build"].params.append(click.Option(["--plain"], type=int))
 
     pm = PluginManager("pytask")
     pm.add_hookspecs(hookspecs)
@@ -664,3 +665,4 @@ def test_generated_cli_help_redacts_secret_defaults(runner):
     _assert_secret_absent(result, "FAKE-CLI-HELP-SECRET")
     assert "[default: visible-default]" in result.output
     assert "API token." in result.output
+    assert "object at" not in result.output

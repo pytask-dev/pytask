@@ -73,7 +73,6 @@ _HELP_TEXT_RANK_DIRECTION: str = (
 @hookimpl
 def pytask_config_schema(schema: ConfigSchema) -> None:
     """Register DAG configuration options."""
-    from _pytask.config.schema import CliOption  # noqa: PLC0415
     from _pytask.config.schema import Option  # noqa: PLC0415
 
     schema.register(
@@ -82,7 +81,7 @@ def pytask_config_schema(schema: ConfigSchema) -> None:
             default="dot",
             help=_HELP_TEXT_LAYOUT,
             commands=("dag",),
-            cli=CliOption("-l", "--layout"),
+            cli=click.Option(["-l", "--layout"]),
         ),
         Option(
             "output_path",
@@ -93,7 +92,7 @@ def pytask_config_schema(schema: ConfigSchema) -> None:
             help=_HELP_TEXT_OUTPUT,
             commands=("dag",),
             path_base=True,
-            cli=CliOption("-o", "--output-path"),
+            cli=click.Option(["-o", "--output-path"]),
         ),
         Option(
             "rank_direction",
@@ -101,7 +100,9 @@ def pytask_config_schema(schema: ConfigSchema) -> None:
             type=EnumChoice(_RankDirection),
             help=_HELP_TEXT_RANK_DIRECTION,
             commands=("dag",),
-            cli=CliOption("-r", "--rank-direction", type=EnumChoice(_RankDirection)),
+            cli=click.Option(
+                ["-r", "--rank-direction"], type=EnumChoice(_RankDirection)
+            ),
         ),
     )
 

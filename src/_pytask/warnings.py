@@ -10,6 +10,7 @@ from collections import defaultdict
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+import click
 from rich.padding import Padding
 from rich.panel import Panel
 
@@ -36,7 +37,6 @@ if TYPE_CHECKING:
 @hookimpl
 def pytask_config_schema(schema: ConfigSchema) -> None:
     """Register warning configuration options."""
-    from _pytask.config.schema import CliOption  # noqa: PLC0415
     from _pytask.config.schema import Option  # noqa: PLC0415
 
     schema.register(
@@ -45,7 +45,7 @@ def pytask_config_schema(schema: ConfigSchema) -> None:
             default=False,
             help="Disables the summary for warnings.",
             commands=("build",),
-            cli=CliOption("--disable-warnings", is_flag=True),
+            cli=click.Option(["--disable-warnings"], is_flag=True),
         )
     )
 
