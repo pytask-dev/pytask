@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from dataclasses import FrozenInstanceError
 from typing import TYPE_CHECKING
+from typing import Any
+from typing import cast
 
 import click
 import pytest
@@ -60,9 +62,9 @@ def test_frozen_schema_rejects_spec_and_default_mutations():
     )
     caller_default.append("caller-mutation")
 
-    schema.freeze()
+    schema._freeze()
 
-    items = schema.get("items")
+    items = schema._get("items")
     assert items is not None
     assert items.default == ["a"]
     returned_default = items.default
@@ -80,13 +82,13 @@ def test_frozen_schema_rejects_spec_and_default_mutations():
         with pytest.raises(FrozenInstanceError):
             setattr(items, attribute, value)
 
-    settings = schema.get("plugins.demo.settings")
+    settings = schema._get("plugins.demo.settings")
     assert settings is not None
     assert settings.default == {"nested": ["v"]}
     settings.default["nested"].append("leaked")
     settings.default["new"] = "leaked"
     assert settings.default == {"nested": ["v"]}
-    assert schema.get("items") is items
+    assert schema._get("items") is items
 
     with pytest.raises(RuntimeError, match="frozen"):
         schema.register(Option("late", default=1))
@@ -143,15 +145,15 @@ def test_freeze_preserves_legacy_click_binding_and_cli_generation():
             )
 
     schema = build_runtime_schema(_make_pm(BindingPlugin()), cli=cli)
-    assert schema.frozen
+    assert schema._frozen
 
-    level = schema.get("plugins.demo.level")
+    level = schema._get("plugins.demo.level")
     assert level is not None
     assert level.cli_option == "level"
     assert level.commands == ("clean", "build")
-    assert schema.resolve_cli_name("level") == "plugins.demo.level"
+    assert schema._resolve_cli_name("level") == "plugins.demo.level"
 
-    legacy = schema.get("legacy")
+    legacy = schema._get("legacy")
     assert legacy is not None
     assert legacy.source == "click"
     assert legacy.commands == ("build",)
@@ -171,8 +173,8 @@ def test_freeze_preserves_legacy_click_binding_and_cli_generation():
     assert build_params["--level"].default == 1
     assert build_params["--modern"].default == 2
     assert build_params["--alternate"] is build_params["--modern"]
-    assert schema.resolve_cli_name("modern") == "plugins.demo.modern"
-    assert schema.get("modern") is None
+    assert schema._resolve_cli_name("modern") == "plugins.demo.modern"
+    assert schema._get("modern") is None
     assert clean_params["--modern"].default == 2
     assert "--level" not in clean_params
 
@@ -189,15 +191,37 @@ def test_register_compiles_typed_declarations_under_canonical_keys():
     )
     count = Option[int]("count", default=1)
     schema.register(timeout, count)
-    spec = schema.get(timeout.key)
+    spec = schema._get(timeout.key)
     assert spec is not None
     assert spec.plugin == "demo"
     assert spec.default == 5
     assert spec.aliases == ("timeout",)
-    count_spec = schema.get("count")
+    count_spec = schema._get("count")
     assert count_spec is not None
     assert count_spec.convert("2", layer="file", base_dir=None) == 2
     with pytest.raises(ValueError, match="type or converter"):
         schema.register(Option[str | None]("optional", default=None))
     with pytest.raises(ValueError, match="already registered"):
         schema.register(timeout)
+
+
+def test_option_and_cli_option_only_accept_keyword_metadata():
+    option = Option("plugins.demo.timeout", default=30, help="Timeout.")
+    assert option.key == "plugins.demo.timeout"
+    assert option.help == "Timeout."
+
+    cli = CliOption("--timeout", metavar="SECONDS")
+    assert cli.param_decls == "--timeout"
+    assert cli.metavar == "SECONDS"
+
+    with pytest.raises(TypeError):
+        cast("Any", Option)("plugins.demo.timeout", 30)
+    with pytest.raises(TypeError):
+        cast("Any", CliOption)("--timeout", "SECONDS")
+    with pytest.raises(TypeError):
+        cast("Any", Option)("plugins.demo.timeout", default=30, unknown=True)
+
+
+def test_config_schema_public_surface_is_registration_only():
+    public = {name for name in vars(ConfigSchema) if not name.startswith("_")}
+    assert public == {"register"}

@@ -58,7 +58,7 @@ def set_defaults_from_config(
             if key not in params and key not in {"config", "root", "command", "pm"}:
                 context.params[key] = raw
 
-            spec = schema.get(key)
+            spec = schema._get(key)
             if spec is not None and spec.secret:
                 # Click's conversion errors would print the raw file value.
                 continue

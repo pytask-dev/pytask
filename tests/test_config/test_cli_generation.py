@@ -90,8 +90,8 @@ def test_default_cli_option_is_generated_on_all_commands():
     cli = _make_cli()
     schema = build_schema(_make_pm(SchemaPlugin(configure)), cli=cli)
 
-    assert schema.frozen
-    spec = schema.get("plugins.demo.level")
+    assert schema._frozen
+    spec = schema._get("plugins.demo.level")
     assert spec is not None
     assert spec.plugin == "demo"
     assert spec.commands == ("*",)
@@ -278,9 +278,9 @@ def test_build_schema_freezes_after_legacy_binding_and_cli_generation():
 
     schema = build_schema(_make_pm(SchemaPlugin(configure)), cli=cli)
 
-    assert schema.frozen
-    assert schema.get("plugins.demo.modern") is not None
-    legacy = schema.get("legacy")
+    assert schema._frozen
+    assert schema._get("plugins.demo.modern") is not None
+    legacy = schema._get("legacy")
     assert legacy is not None
     assert legacy.source == "click"
 
@@ -326,12 +326,12 @@ def test_invalidate_schema_reuses_generated_options_and_adds_new_ones():
     schema2 = build_schema(pm, cli=cli)
 
     assert schema2 is not schema1
-    assert schema2.frozen
+    assert schema2._frozen
     assert _find_option(command, "--first") is first
     assert len([p for p in command.params if "--first" in getattr(p, "opts", ())]) == 1
     assert _find_option(command, "--second").default == 2
     assert _find_option(command, "--legacy").default == "old"
-    assert schema2.get("legacy") is not None
+    assert schema2._get("legacy") is not None
 
 
 def test_changed_generated_option_metadata_is_not_silently_reused():

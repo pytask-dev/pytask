@@ -114,7 +114,7 @@ def _selected_entries(
         token = raw_key.strip()
         if not token:
             continue
-        spec, path = resolved.schema.match_key(token)
+        spec, path = resolved.schema._match_key(token)
         key = spec.key if spec else token
         if key in by_key and not path:
             selected[key] = by_key[key]
@@ -134,7 +134,7 @@ def _selected_entries(
                 }
                 continue
 
-        suggestion = resolved.schema.nearest(token)
+        suggestion = resolved.schema._nearest(token)
         hint = f" Did you mean {suggestion!r}?" if suggestion else ""
         msg = f"Unknown configuration key {token!r}.{hint}"
         raise ConfigurationError(msg)
@@ -314,8 +314,8 @@ def describe_command(
         _fail_from_exception(exc)
         return
 
-    metadata = schema.as_dict()
-    specs = schema.specs()
+    metadata = schema._as_dict()
+    specs = schema._specs()
     if keys:
         specs = [
             spec

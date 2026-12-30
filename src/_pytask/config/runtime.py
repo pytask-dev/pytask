@@ -111,7 +111,7 @@ class _SchemaLookup:
         self._entries = entries
 
     def _canonical(self, key: str | Option[Any]) -> str:
-        return self.schema.canonical_key(str(key)) if self.schema else str(key)
+        return self.schema._canonical_key(str(key)) if self.schema else str(key)
 
     @overload
     def get_value(self, key: Option[T]) -> T: ...
@@ -220,7 +220,7 @@ class Config(_SchemaLookup, MutableMapping[str, Any]):
             if key in _OMIT_DEFAULTS and entry.origin.layer == "default":
                 continue
             yield key
-            if self.schema and (spec := self.schema.get(key)):
+            if self.schema and (spec := self.schema._get(key)):
                 yield from spec.aliases
 
     def __len__(self) -> int:

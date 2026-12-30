@@ -153,7 +153,7 @@ def build_schema(pm: PluginManager, cli: click.Group | None = None) -> ConfigSch
         apply_schema_cli(schema, cli)
     else:
         scan_legacy_click_options(schema, get_cli())
-    schema.freeze()
+    schema._freeze()
 
     _SCHEMAS[pm] = schema
     return schema
@@ -170,7 +170,7 @@ def scan_legacy_click_options(schema: ConfigSchema, cli: click.Group) -> None:
 
 def apply_schema_cli(schema: ConfigSchema, cli: click.Group) -> None:
     """Generate Click parameters from schema CLI metadata and bind legacy ones."""
-    for spec in schema.specs():
+    for spec in schema._specs():
         for cli_option in spec.cli:
             _apply_spec_cli_option(cli, spec, cli_option)
     scan_legacy_click_options(schema, cli)

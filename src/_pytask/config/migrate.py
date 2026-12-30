@@ -193,7 +193,7 @@ def _migrate_document(  # noqa: C901, PLR0912, PLR0915
     for key in list(pytask.keys()):
         if key in {"ini_options", "plugins"}:
             continue
-        canonical = schema.canonical_key(key)
+        canonical = schema._canonical_key(key)
         if canonical.startswith("plugins."):
             to_move.append((key, canonical))
         elif canonical != key:
@@ -279,7 +279,7 @@ def _migrate_document(  # noqa: C901, PLR0912, PLR0915
 
     has_secrets = False
     for key in _expand_nested_values(schema, pytask):
-        spec = schema.get(key)
+        spec = schema._get(key)
         if spec is None:
             messages.append(f"Unknown key left at [tool.pytask]: {key}")
         elif spec.secret:

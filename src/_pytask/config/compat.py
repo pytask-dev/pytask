@@ -83,7 +83,7 @@ def bind_legacy_parameter(
         return
     if getattr(param, "hidden", False) or not param.expose_value:
         return
-    spec = schema.get(schema.resolve_cli_name(name))
+    spec = schema._get(schema._resolve_cli_name(name))
     if spec is None:
         multiple = bool(getattr(param, "multiple", False))
         default = _normalize_click_default(param.default, multiple=multiple)
@@ -99,7 +99,7 @@ def bind_legacy_parameter(
             source="click",
             path_base=isinstance(param.type, click.Path),
         )
-    schema.bind_click(spec, name, command)
+    schema._bind_click(spec, name, command)
 
 
 def _normalize_click_default(value: Any, *, multiple: bool) -> Any:
@@ -184,7 +184,7 @@ def overlay_raw_config(
         origin = config.settings.get_origin(key)
         if origin is not None and origin.layer == "override":
             continue
-        spec = schema.get(key)
+        spec = schema._get(key)
         if spec is None:
             continue
         try:
@@ -206,7 +206,7 @@ def unknown_messages(
     for key, entry in resolved.unknown.items():
         if key in consumed:
             continue
-        suggestion = schema.nearest(key)
+        suggestion = schema._nearest(key)
         hint = f" Did you mean {suggestion!r}?" if suggestion else ""
         messages.append(
             f"Unknown configuration option {key!r} in {entry.origin}.{hint}"

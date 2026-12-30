@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import enum
 from collections.abc import Callable
-from collections.abc import Iterator
 from collections.abc import Mapping
 from dataclasses import dataclass
 from dataclasses import field
@@ -76,11 +75,11 @@ class ConfigValue(Generic[T]):
         return {"value": value, "origin": str(self.origin)}
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class CliOption:
     """Metadata for a Click option generated from a schema option."""
 
-    param_decls: tuple[str, ...] | str
+    param_decls: tuple[str, ...] | str = field(kw_only=False)
     commands: tuple[str, ...] | None = None
     help: str | None = None
     metavar: str | None = None
@@ -112,11 +111,11 @@ class CliOption:
         return name
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class Option(Generic[T]):
     """Declare one typed setting using its canonical name."""
 
-    key: str
+    key: str = field(kw_only=False)
     default: T
     type: builtins.type[T] | click.ParamType | tuple[object, ...] | None = None
     converter: Callable[[object, str], T] | None = None
@@ -215,10 +214,14 @@ def _option_type(option: Option[Any]) -> Any:
 
 
 class ConfigSchema:
-    """Registry of all configuration options known to pytask and its plugins."""
+    """Registry of all configuration options known to pytask and its plugins.
+
+    Plugins receive this object in ``pytask_config_schema`` and call :meth:`register`.
+    Other methods are internal implementation details.
+    """
 
     def __init__(self) -> None:
-        self._specs: dict[str, OptionSpec] = {}
+        self._specs_by_key: dict[str, OptionSpec] = {}
         self._aliases: dict[str, str] = {}
         self._cli_keys: dict[str, str] = {}
         self._frozen = False
@@ -229,14 +232,9 @@ class ConfigSchema:
         for option in options:
             self._register(option)
 
-    def freeze(self) -> None:
+    def _freeze(self) -> None:
         """Freeze the schema after all option registration has finished."""
         self._frozen = True
-
-    @property
-    def frozen(self) -> bool:
-        """Whether the schema no longer accepts registrations."""
-        return self._frozen
 
     def _ensure_mutable(self) -> None:
         if self._frozen:
@@ -245,9 +243,9 @@ class ConfigSchema:
 
     def _register(self, option: Option[Any]) -> None:
         key = option.key
-        if key in self._specs or key in self._aliases:
-            if key in self._specs:
-                existing = self._specs[key]
+        if key in self._specs_by_key or key in self._aliases:
+            if key in self._specs_by_key:
+                existing = self._specs_by_key[key]
                 owner = existing.plugin or "core"
                 detail = f"by {owner!r}"
             else:
@@ -257,7 +255,7 @@ class ConfigSchema:
 
         value_type = _option_type(option)
         for alias in option.aliases:
-            if alias in self._specs or alias in self._aliases:
+            if alias in self._specs_by_key or alias in self._aliases:
                 msg = (
                     f"Configuration alias {alias!r} for {key!r} is already registered."
                 )
@@ -297,69 +295,65 @@ class ConfigSchema:
             deprecated=option.deprecated,
             alias_deprecation=option.alias_deprecation,
         )
-        self._specs[key] = spec
+        self._specs_by_key[key] = spec
         for cli_name in cli_names:
             self._cli_keys[cli_name] = key
         for alias in option.aliases:
             self._aliases[alias] = key
 
-    def bind_click(self, spec: OptionSpec, name: str, command: str) -> None:
+    def _bind_click(self, spec: OptionSpec, name: str, command: str) -> None:
         """Bind an existing CLI parameter to its canonical option."""
         self._ensure_mutable()
         commands = spec.commands
         if "*" not in commands and command not in commands:
             commands = (*commands, command)
-        self._specs[spec.key] = replace(
+        self._specs_by_key[spec.key] = replace(
             spec, commands=commands, cli_option=spec.cli_option or name
         )
         self._cli_keys[name] = spec.key
 
-    def get(self, key: str) -> OptionSpec | None:
+    def _get(self, key: str) -> OptionSpec | None:
         """Get an option spec by canonical key or alias."""
-        return self._specs.get(self.canonical_key(key))
+        return self._specs_by_key.get(self._canonical_key(key))
 
-    def canonical_key(self, key: str) -> str:
+    def _canonical_key(self, key: str) -> str:
         """Resolve a declared alias, leaving unknown keys unchanged."""
         return self._aliases.get(key, key)
 
-    def match_key(self, key: str) -> tuple[OptionSpec | None, tuple[str, ...]]:
+    def _match_key(self, key: str) -> tuple[OptionSpec | None, tuple[str, ...]]:
         """Find the longest registered key or alias and any remaining table path."""
         prefix = key
         while prefix:
-            spec = self.get(prefix)
+            spec = self._get(prefix)
             if spec is not None:
                 path = () if prefix == key else tuple(key[len(prefix) + 1 :].split("."))
                 return spec, path
             prefix = prefix.rpartition(".")[0]
         return None, ()
 
-    def resolve_cli_name(self, name: str) -> str:
+    def _resolve_cli_name(self, name: str) -> str:
         """Map a Click parameter name to its canonical configuration key."""
         return self._cli_keys.get(name, name)
 
-    def specs(self) -> list[OptionSpec]:
+    def _specs(self) -> list[OptionSpec]:
         """Return all specs sorted by key."""
-        return [self._specs[key] for key in sorted(self._specs)]
+        return [self._specs_by_key[key] for key in sorted(self._specs_by_key)]
 
-    def keys(self) -> list[str]:
+    def _keys(self) -> list[str]:
         """Return canonical keys."""
-        return sorted(self._specs)
+        return sorted(self._specs_by_key)
 
-    def __iter__(self) -> Iterator[str]:
-        """Iterate over canonical keys."""
-        return iter(self.keys())
-
-    def nearest(self, key: str) -> str | None:
+    def _nearest(self, key: str) -> str | None:
         """Return a near-match suggestion for an unknown key."""
         matches = get_close_matches(
-            key, self.keys() + list(self._aliases), n=1, cutoff=0.6
+            key, self._keys() + list(self._aliases), n=1, cutoff=0.6
         )
         return matches[0] if matches else None
 
-    def as_dict(self, *, include_aliases: bool = True) -> dict[str, Any]:
+    def _as_dict(self, *, include_aliases: bool = True) -> dict[str, Any]:
         """Serialize registry metadata."""
         result: dict[str, Any] = {}
-        for spec in self.specs():
+        for spec in self._specs():
             entry = {
                 "key": spec.key,
                 "type": spec.type_name,

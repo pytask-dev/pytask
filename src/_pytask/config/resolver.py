@@ -108,7 +108,7 @@ class ResolvedConfig:
     def redact_text(self, text: str) -> str:
         """Scrub resolved secret values from arbitrary diagnostic text."""
         schema = self.schema
-        for spec in schema.specs():
+        for spec in schema._specs():
             if not spec.secret:
                 continue
             config_value = self.values.get(spec.key)
@@ -122,7 +122,7 @@ class ResolvedConfig:
         schema = self.schema
         for key in sorted(self.values):
             cv = self.values[key]
-            spec = schema.get(key)
+            spec = schema._get(key)
             value: Any = (
                 REDACTED
                 if redact and spec is not None and spec.secret
@@ -155,10 +155,10 @@ def _expand_nested_values(
 ) -> dict[str, Any]:
     """Expand nested TOML tables into canonical dotted keys where registered."""
     result: dict[str, Any] = {}
-    canonical_keys = schema.keys()
+    canonical_keys = schema._keys()
     for key, value in values.items():
         full_key = f"{prefix}.{key}" if prefix else key
-        if schema.get(full_key) is not None:
+        if schema._get(full_key) is not None:
             result[full_key] = value
             continue
         if isinstance(value, Mapping) and any(
@@ -181,7 +181,7 @@ def resolve_config(  # noqa: C901
     resolved = ResolvedConfig(schema, invocation)
 
     # Defaults layer.
-    for spec in schema.specs():
+    for spec in schema._specs():
         try:
             value = spec.default
             if spec.key != "paths" and value is not None:
@@ -272,9 +272,9 @@ def _parse_overrides(schema: ConfigSchema, overrides: list[str]) -> list[RawEntr
         if not key:
             msg = "Invalid override. Missing key before '='."
             raise ConfigurationError(msg)
-        spec, nested = schema.match_key(key)
+        spec, nested = schema._match_key(key)
         if spec is None:
-            suggestion = schema.nearest(key)
+            suggestion = schema._nearest(key)
             hint = f" Did you mean {suggestion!r}?" if suggestion else ""
             msg = f"Unknown configuration option {key!r}.{hint}"
             raise ConfigurationError(msg)
@@ -317,13 +317,13 @@ def _apply_entry(
 ) -> None:
     original_key = entry.key
     lookup_key = (
-        schema.resolve_cli_name(original_key)
+        schema._resolve_cli_name(original_key)
         if entry.origin.layer == "cli"
         else original_key
     )
     if entry.path:
         lookup_key = original_key.rsplit(".", len(entry.path))[0]
-    spec = schema.get(lookup_key)
+    spec = schema._get(lookup_key)
     if spec is None:
         # Legacy/unknown key; keep raw and warn after legacy hooks if untouched.
         resolved.unknown[original_key] = entry
