@@ -124,11 +124,12 @@ def _click_converter(  # noqa: C901
     is_bool_flag = bool(getattr(param, "is_flag", False))
 
     def convert(value: Any, layer: str) -> Any:
+        # A legacy plugin may accept more than Click infers from its CLI default.
+        # For example, pytask-parallel accepts both integers and "auto".
+        if layer in {"file", "programmatic"}:
+            return value
         if multiple:
-            value = to_list(value)
-            if layer == "file" and isinstance(value, str):
-                value = [value]
-            return [convert_one(v, layer) for v in value]
+            return [convert_one(v, layer) for v in to_list(value)]
         return convert_one(value, layer)
 
     def convert_one(value: Any, layer: str) -> Any:

@@ -9,10 +9,13 @@ from pluggy import PluginManager
 
 from _pytask import hookspecs
 from _pytask.config.compat import bind_legacy_parameter
+from _pytask.config.resolver import resolve_config
+from _pytask.config.runtime import ConfigInvocation
 from _pytask.config.schema import CliOption
 from _pytask.config.schema import ConfigSchema
 from _pytask.config.schema import Option
 from _pytask.config.setup import build_schema as build_runtime_schema
+from _pytask.exceptions import ConfigurationError
 from _pytask.pluginmanager import hookimpl
 
 if TYPE_CHECKING:
@@ -91,6 +94,19 @@ def test_frozen_schema_rejects_spec_and_default_mutations():
         schema.register(Option("plugins.demo.late", default=1))
     with pytest.raises(RuntimeError, match="frozen"):
         bind_legacy_parameter(schema, click.Option(["--late"], type=int), "build")
+
+
+def test_legacy_click_default_does_not_constrain_file_or_python_values():
+    schema = ConfigSchema()
+    bind_legacy_parameter(schema, click.Option(["--workers"], default=1), "build")
+    for invocation in (
+        ConfigInvocation("build", file_values={"workers": "auto"}),
+        ConfigInvocation("build", api_values={"workers": "auto"}),
+    ):
+        assert resolve_config(schema, invocation).values["workers"].value == "auto"
+
+    with pytest.raises(ConfigurationError, match="integer"):
+        resolve_config(schema, ConfigInvocation("build", overrides=["workers=auto"]))
 
 
 def test_freeze_preserves_legacy_click_binding_and_cli_generation():
