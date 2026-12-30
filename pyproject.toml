@@ -145,6 +145,12 @@ include = [
 unused-ignore-comment = "ignore"
 
 [[tool.ty.overrides]]
+include = [ "src/_pytask/coiled_utils.py" ]
+
+[tool.ty.overrides.rules]
+import-not-found = "ignore"
+
+[[tool.ty.overrides]]
 include = [ "src/_pytask/click.py" ]
 
 [tool.ty.overrides.rules]
