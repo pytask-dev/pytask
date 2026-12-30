@@ -14,7 +14,6 @@ import click
 
 from _pytask.click import ColoredCommand
 from _pytask.click import EnumChoice
-from _pytask.config.schema import Option
 from _pytask.console import console
 from _pytask.exceptions import CollectionError
 from _pytask.git import get_all_files
@@ -78,9 +77,9 @@ def pytask_parse_config(config: Config) -> None:
 
 @hookimpl
 def pytask_config_schema(schema: ConfigSchema) -> None:
-    from _pytask.config.schema import CliOption  # noqa: PLC0415
-
     """Register clean configuration options."""
+    from _pytask.config.schema import CliOption  # noqa: PLC0415
+    from _pytask.config.schema import Option  # noqa: PLC0415
 
     def _parse_exclude(value: Any, _layer: str) -> list[str]:
         if isinstance(value, str):

@@ -12,7 +12,6 @@ import click
 from click import Context
 
 from _pytask.click import get_command
-from _pytask.config.schema import Option
 from _pytask.config.utils import set_defaults_from_config
 from _pytask.path import import_path
 from _pytask.pluginmanager import hookimpl
@@ -255,9 +254,10 @@ def _parse_ignore(value: Any, _layer: str) -> list[str]:
 
 @hookimpl
 def pytask_config_schema(schema: ConfigSchema) -> None:
-    from _pytask.config.schema import CliOption  # noqa: PLC0415
-
     """Register common CLI and configuration options."""
+    from _pytask.config.schema import CliOption  # noqa: PLC0415
+    from _pytask.config.schema import Option  # noqa: PLC0415
+
     common_commands = ("build", "clean", "collect", "lock", "profile")
     schema.register(
         Option(

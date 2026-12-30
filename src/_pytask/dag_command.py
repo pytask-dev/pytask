@@ -19,7 +19,6 @@ from _pytask.compat import import_optional_dependency
 from _pytask.config.runtime import prepare_programmatic_invocation
 from _pytask.config.runtime import reset_active_invocation
 from _pytask.config.runtime import set_active_invocation
-from _pytask.config.schema import Option
 from _pytask.console import console
 from _pytask.dag import create_dag
 from _pytask.exceptions import CollectionError
@@ -73,9 +72,10 @@ _HELP_TEXT_RANK_DIRECTION: str = (
 
 @hookimpl
 def pytask_config_schema(schema: ConfigSchema) -> None:
-    from _pytask.config.schema import CliOption  # noqa: PLC0415
-
     """Register DAG configuration options."""
+    from _pytask.config.schema import CliOption  # noqa: PLC0415
+    from _pytask.config.schema import Option  # noqa: PLC0415
+
     schema.register(
         Option(
             "layout",

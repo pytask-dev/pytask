@@ -18,7 +18,6 @@ from rich.style import Style
 from rich.table import Table
 from rich.text import Text
 
-from _pytask.config.schema import Option
 from _pytask.console import console
 from _pytask.console import format_task_name
 from _pytask.logging_utils import TaskExecutionStatus
@@ -45,9 +44,10 @@ _LIVE_DISPLAY_OWNER: LiveManager | None = None
 
 @hookimpl
 def pytask_config_schema(schema: ConfigSchema) -> None:
-    from _pytask.config.schema import CliOption  # noqa: PLC0415
-
     """Register live table configuration options."""
+    from _pytask.config.schema import CliOption  # noqa: PLC0415
+    from _pytask.config.schema import Option  # noqa: PLC0415
+
     schema.register(
         Option(
             "n_entries_in_table",

@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import asyncio
 import pickle
+import subprocess
+import sys
 from threading import Event
 from types import TracebackType
 
@@ -11,6 +13,13 @@ from rich.traceback import Trace
 from pytask import PythonNode
 from pytask import TaskWithoutPath
 from pytask import TaskWorker
+
+
+def test_worker_import_before_cli_initialization():
+    subprocess.run(
+        [sys.executable, "-c", "from _pytask.task_worker import TaskWorker"],
+        check=True,
+    )
 
 
 @pytest.mark.parametrize("asynchronous", [True, False])

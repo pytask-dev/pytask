@@ -11,7 +11,6 @@ import click
 from rich.table import Table
 
 from _pytask.click import ColoredCommand
-from _pytask.config.schema import Option
 from _pytask.console import console
 from _pytask.dag_utils import task_and_preceding_tasks
 from _pytask.exceptions import ConfigurationError
@@ -86,9 +85,10 @@ def pytask_extend_command_line_interface(cli: click.Group) -> None:
 
 @hookimpl
 def pytask_config_schema(schema: ConfigSchema) -> None:
-    from _pytask.config.schema import CliOption  # noqa: PLC0415
-
     """Register marker and expression configuration options."""
+    from _pytask.config.schema import CliOption  # noqa: PLC0415
+    from _pytask.config.schema import Option  # noqa: PLC0415
+
     cli_commands = ("build", "clean", "collect", "lock accept", "lock reset")
     schema.register(
         Option(

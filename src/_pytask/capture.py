@@ -49,7 +49,6 @@ from typing import final
 from _pytask.capture_utils import CaptureMethod
 from _pytask.capture_utils import ShowCapture
 from _pytask.click import EnumChoice
-from _pytask.config.schema import Option
 from _pytask.pluginmanager import hookimpl
 
 if TYPE_CHECKING:
@@ -66,9 +65,10 @@ if TYPE_CHECKING:
 
 @hookimpl
 def pytask_config_schema(schema: ConfigSchema) -> None:
-    from _pytask.config.schema import CliOption  # noqa: PLC0415
-
     """Register capture configuration options."""
+    from _pytask.config.schema import CliOption  # noqa: PLC0415
+    from _pytask.config.schema import Option  # noqa: PLC0415
+
     schema.register(
         Option(
             "capture",
