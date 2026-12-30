@@ -86,7 +86,9 @@ def test_flat_dict_is_derived_from_canonical_values(tmp_path):
         "plugins.demo.level",
         "plugins.demo.token",
     }
-    flat = create_legacy_config(resolved).copy()
+    config = create_legacy_config(resolved)
+    assert "default-token" not in repr(config)
+    flat = config.copy()
     assert flat["plugins.demo.level"] == 4
     assert flat["level"] == 4
     assert flat["token"] == "default-token"  # noqa: S105

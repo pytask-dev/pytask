@@ -226,9 +226,6 @@ class Config(_SchemaLookup, MutableMapping[str, Any]):
     def __len__(self) -> int:
         return sum(1 for _ in self)
 
-    def __repr__(self) -> str:
-        return repr(dict(self.items()))
-
     def copy(self) -> dict[str, Any]:
         """Return a plain dictionary snapshot of this compatibility view."""
         return dict(self.items())

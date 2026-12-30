@@ -383,5 +383,7 @@ def test_strict_unknown_keys_are_scoped_to_the_plugin(tmp_path):
     resolved = _resolve(schema, tmp_path, file_values={"plugins": {"b": {"level": 3}}})
     config = create_legacy_config(resolved)
     assert config[level] == 1
+    # Logging the configuration must not count as reading an unknown option.
+    repr(config)
     with pytest.raises(ConfigurationError, match=r"plugins\.b\.level"):
         _warn_unknown_keys(resolved, config, strict=True)
