@@ -213,7 +213,7 @@ class ColoredCommand(Command):
         from _pytask.parameters import preload_hook_modules  # noqa: PLC0415
 
         if not ctx.resilient_parsing:
-            preload_hook_modules(args)
+            preload_hook_modules(ctx, args)
         parser = self.make_parser(ctx)
         opts, args, param_order = parser.parse_args(args=args)
 

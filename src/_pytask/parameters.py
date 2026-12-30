@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import importlib.util
-import weakref
 from pathlib import Path
 from typing import TYPE_CHECKING
 from typing import Any
@@ -15,23 +14,13 @@ from _pytask.click import get_command
 from _pytask.config.utils import set_defaults_from_config
 from _pytask.path import import_path
 from _pytask.pluginmanager import hookimpl
-from _pytask.pluginmanager import register_hook_impls_from_modules
 from _pytask.pluginmanager import storage
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
 
-    from pluggy import PluginManager
-
     from _pytask.config.schema import ConfigSchema
 
-
-_LOADED_HOOK_MODULES: weakref.WeakKeyDictionary[Any, set[str]] = (
-    weakref.WeakKeyDictionary()
-)
-_EXTENDED_HOOK_CLI_MODULES: weakref.WeakKeyDictionary[Any, set[str]] = (
-    weakref.WeakKeyDictionary()
-)
 
 _CONFIG_OPTION = click.Option(
     ["-c", "--config"],
@@ -88,8 +77,8 @@ _PATH_ARGUMENT = click.Argument(
 """click.Argument: An argument for paths."""
 
 
-def _load_hook_module_names(  # noqa: C901
-    values: Iterable[str | Path], *, config_path: Path | None = None
+def _load_hook_module_names(
+    ctx: Context, values: Iterable[str | Path], *, config_path: Path | None = None
 ) -> list[str]:
     """Resolve and register hook modules on the stored plugin manager."""
     raw_values = list(values)
@@ -126,36 +115,40 @@ def _load_hook_module_names(  # noqa: C901
                 raise click.BadParameter(msg, param_hint="'--hook-module'")
             parsed_modules.append(module_name)
 
+    from _pytask.config.setup import build_schema  # noqa: PLC0415
+    from _pytask.config.setup import get_cli  # noqa: PLC0415
+    from _pytask.config.setup import invalidate_schema  # noqa: PLC0415
+
     pm = storage.get()
-    loaded = _LOADED_HOOK_MODULES.setdefault(pm, set())
-    new_modules = [m for m in parsed_modules if m not in loaded]
+    new_modules = [
+        name for name in dict.fromkeys(parsed_modules) if not pm.has_plugin(name)
+    ]
     if new_modules:
-
-        class HookModule:
-            @staticmethod
-            @hookimpl
-            def pytask_add_hooks(pm: PluginManager) -> None:
-                """Add hooks."""
-                register_hook_impls_from_modules(pm, new_modules)
-
-        pm.register(HookModule)
-        loaded.update(new_modules)
-        from _pytask.config.setup import build_schema  # noqa: PLC0415
-        from _pytask.config.setup import get_cli  # noqa: PLC0415
-        from _pytask.config.setup import invalidate_schema  # noqa: PLC0415
-
         cli = get_cli()
-        extended = _EXTENDED_HOOK_CLI_MODULES.setdefault(cli, set())
-        for module_name in new_modules:
-            module = importlib.import_module(module_name)
-            module_key = str(getattr(module, "__file__", module_name) or module_name)
+        _isolate_hook_modules(ctx, cli)
+        for name in new_modules:
+            module = importlib.import_module(name)
+            pm.register(module)
             extend = getattr(module, "pytask_extend_command_line_interface", None)
-            if extend is not None and module_key not in extended:
+            if extend is not None:
                 extend(cli=cli)
-                extended.add(module_key)
         invalidate_schema(pm)
         build_schema(pm, cli=cli)
     return parsed_modules
+
+
+def _isolate_hook_modules(ctx: Context, cli: click.Group) -> None:
+    """Scope project hooks and their CLI extensions to the current invocation."""
+    from _pytask.config.setup import iter_click_commands  # noqa: PLC0415
+
+    commands = dict(cli.commands)
+    params = [(cmd, cmd.params.copy()) for _, cmd in iter_click_commands(cli)]
+
+    @ctx.find_root().call_on_close
+    def restore() -> None:
+        cli.commands = commands
+        for command, original in params:
+            command.params = original
 
 
 def _hook_module_callback(
@@ -169,10 +162,10 @@ def _hook_module_callback(
     config_path = ctx.params.get("config")
     if not isinstance(config_path, Path) and config_path is not None:
         config_path = Path(config_path)
-    return _load_hook_module_names(value, config_path=config_path)
+    return _load_hook_module_names(ctx, value, config_path=config_path)
 
 
-def preload_hook_modules(args: list[str]) -> None:  # noqa: C901, PLR0912
+def preload_hook_modules(ctx: Context, args: list[str]) -> None:  # noqa: C901, PLR0912
     """Load hook modules early enough to register their CLI options."""
     hook_modules: list[str] = []
     config_path: Path | None = None
@@ -229,7 +222,7 @@ def preload_hook_modules(args: list[str]) -> None:  # noqa: C901, PLR0912
                 str(v) for v in ([raw] if isinstance(raw, str) else raw)
             )
     if hook_modules:
-        _load_hook_module_names(hook_modules, config_path=config_path)
+        _load_hook_module_names(ctx, hook_modules, config_path=config_path)
 
 
 _HOOK_MODULE_OPTION = click.Option(

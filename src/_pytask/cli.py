@@ -50,8 +50,13 @@ def _sort_options_for_each_command_alphabetically(cli: click.Group) -> None:
     default_if_no_args=True,
 )
 @click.version_option(**_VERSION_OPTION_KWARGS)
-def cli() -> None:
+@click.pass_context
+def cli(ctx: click.Context) -> None:
     """Manage your tasks with pytask."""
+    # The manager used to build the shared CLI must not retain project plugins.
+    previous = storage.get()
+    storage.create()
+    ctx.call_on_close(lambda: storage.store(previous))
 
 
 _extend_command_line_interface(cli)

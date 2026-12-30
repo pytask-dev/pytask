@@ -17,7 +17,6 @@ from packaging import version
 import _pytask.config as pytask_config
 from pytask import console
 from pytask import hookimpl
-from pytask import storage
 
 if TYPE_CHECKING:
     from nbmake.pytest_items import NotebookItem as _NotebookItem
@@ -117,7 +116,6 @@ def _restore_sys_path_and_module_after_test_execution():
 class CustomCliRunner(CliRunner):
     def invoke(self, *args, **kwargs):
         """Restore sys.path and sys.modules after an invocation."""
-        storage.create()
         with restore_sys_path_and_module_after_test_execution():
             return super().invoke(*args, **kwargs)
 

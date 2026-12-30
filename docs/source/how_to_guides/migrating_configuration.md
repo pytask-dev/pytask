@@ -108,3 +108,8 @@ Configuration inspection uses registered options and validation hooks. It never 
 `pytask_parse_config` to discover undeclared keys. A legacy plugin can still read its
 own undeclared key during a build. Register the key in `pytask_config_schema` to make it
 available to strict validation and inspection.
+
+The `pytask config` commands discover installed plugins. They do not import a project's
+local `hook_module` files. If only a local hook declares an option, inspection can
+report it as unknown and migration cannot recognize its aliases or mark its value as
+secret. Install the hook as a plugin before relying on those checks in CI.

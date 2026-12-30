@@ -499,6 +499,11 @@ def test_hook_module_schema_cli_metadata_generates_option(tmp_path, runner):
     assert result.exit_code != ExitCode.OK
     assert "9 is not in the range 1<=x<=5" in result.output
 
+    # A failed parse must not leave project options on the next invocation.
+    result = runner.invoke(cli, ["build", "--no-config", "--demo-level", "3"])
+    assert "No such option" in result.output
+    assert "--demo-level" in result.output
+
 
 def test_schema_cli_metadata_supports_flags_multiple_and_count(tmp_path, runner):
     plugin = tmp_path / "plugin.py"
