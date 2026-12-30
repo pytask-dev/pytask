@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import enum
-import tomllib
 from collections.abc import Callable
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -107,14 +106,9 @@ class CliOption:
     @property
     def name(self) -> str:
         """Derive the Click parameter name from the declarations."""
-        decls = self.decls
-        for decl in reversed(decls):
-            primary = decl.split("/", 1)[0]
-            if not primary.startswith("-"):
-                return primary.replace("-", "_")
-            if primary.startswith("--"):
-                return primary[2:].split("=", 1)[0].replace("-", "_")
-        return decls[0].split("/", 1)[0].lstrip("-").split("=", 1)[0].replace("-", "_")
+        name = click.Option(self.decls).name
+        assert name is not None
+        return name
 
 
 @dataclass(frozen=True)
@@ -546,29 +540,3 @@ def _make_converter(  # noqa: C901, PLR0911, PLR0912
     if callable(type_):
         return lambda value, _layer: type_(value)
     return None
-
-
-def parse_override_value(spec: OptionSpec, raw: str) -> Any:
-    """Parse a ``-O`` override value according to the option spec."""
-    text = raw.strip()
-    parsed: Any = None
-    try:
-        parsed = tomllib.loads(f"value = {text}")["value"]
-    except tomllib.TOMLDecodeError:
-        parsed = UNSET
-
-    if parsed is not UNSET:
-        # For string-like targets a bare word is also allowed.
-        return parsed
-
-    if spec.type_name in {"bool", "boolean"}:
-        msg = f"{spec.key}: expected a TOML boolean (true/false), got {raw!r}."
-        raise ConfigurationError(msg)
-
-    # Bare string fallback for string/path/enum/choice targets.
-    if (
-        spec.type_name in {"text", "string", "str", "path"}
-        or "choice" in spec.type_name
-    ):
-        return text
-    return text

@@ -18,7 +18,6 @@ from _pytask.config.schema import OptionSpec
 from _pytask.config.schema import Origin
 from _pytask.config.schema import _jsonable
 from _pytask.config.schema import is_unset
-from _pytask.config.schema import parse_override_value
 from _pytask.exceptions import ConfigurationError
 from _pytask.shared import parse_paths
 from _pytask.shared import to_list
@@ -192,16 +191,7 @@ def resolve_config(  # noqa: C901
                 value=value,
                 origin=Origin("default", "default"),
             )
-        except ConfigurationError as e:
-            if spec.secret:
-                msg = (
-                    f"Invalid default for secret configuration option "
-                    f"{spec.key!r}: {REDACTED}"
-                )
-                raise ConfigurationError(msg) from None
-            msg = f"Invalid default for {spec.key}: {e}"
-            raise ConfigurationError(msg) from e
-        except Exception as e:  # pragma: no cover
+        except Exception as e:
             if spec.secret:
                 msg = (
                     f"Invalid default for secret configuration option "
@@ -278,7 +268,7 @@ def _match_nested_prefix(schema: ConfigSchema, key: str) -> str | None:
     return max(candidates, key=len)
 
 
-def _parse_overrides(  # noqa: C901, PLR0912
+def _parse_overrides(  # noqa: C901
     schema: ConfigSchema, overrides: list[str]
 ) -> list[RawEntry]:
     entries: list[RawEntry] = []
@@ -320,22 +310,7 @@ def _parse_overrides(  # noqa: C901, PLR0912
             if any(not part for part in nested):
                 msg = f"Invalid nested override key {key!r}."
                 raise ConfigurationError(msg)
-            try:
-                value = tomllib.loads(f"value = {raw_value.strip()}")["value"]
-            except tomllib.TOMLDecodeError:
-                # Allow bare strings for nested values.
-                value = raw_value.strip()
-        else:
-            try:
-                value = parse_override_value(spec, raw_value)
-            except ConfigurationError:
-                if spec.secret:
-                    msg = (
-                        f"Invalid value for secret configuration option "
-                        f"{spec.key!r}: {REDACTED}"
-                    )
-                    raise ConfigurationError(msg) from None
-                raise
+        value = _parse_override_value(spec, raw_value)
         origin_ref = f"-O {key}{sign}"
         origin = Origin("override", origin_ref)
         # Keep the original spelling so deprecated aliases are diagnosed in
@@ -344,6 +319,19 @@ def _parse_overrides(  # noqa: C901, PLR0912
             RawEntry(key, value, origin, append=sign == "+=", path=nested or ())
         )
     return entries
+
+
+def _parse_override_value(spec: OptionSpec, raw: str) -> Any:
+    """Parse TOML literals, allowing unquoted strings except for boolean options."""
+    text = raw.strip()
+    try:
+        return tomllib.loads(f"value = {text}")["value"]
+    except tomllib.TOMLDecodeError:
+        if spec.type_name not in {"bool", "boolean"}:
+            return text
+        value = REDACTED if spec.secret else repr(raw)
+        msg = f"{spec.key}: expected a TOML boolean (true/false), got {value}."
+        raise ConfigurationError(msg) from None
 
 
 def _apply_entry(

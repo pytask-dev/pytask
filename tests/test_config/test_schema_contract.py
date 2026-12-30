@@ -122,7 +122,7 @@ def test_freeze_preserves_legacy_click_binding_and_cli_generation():
                 Option(
                     "plugins.demo.modern",
                     default=2,
-                    cli=CliOption(("--modern",), help="Modern option."),
+                    cli=CliOption(("--modern", "--alternate"), help="Modern option."),
                 ),
             )
 
@@ -154,6 +154,9 @@ def test_freeze_preserves_legacy_click_binding_and_cli_generation():
     assert build_params["--legacy"].default == "old"
     assert build_params["--level"].default == 1
     assert build_params["--modern"].default == 2
+    assert build_params["--alternate"] is build_params["--modern"]
+    assert schema.resolve_cli_name("modern") == "plugins.demo.modern"
+    assert schema.get("modern") is None
     assert clean_params["--modern"].default == 2
     assert "--level" not in clean_params
 
