@@ -247,7 +247,6 @@ def test_hook_module_schema_and_cli_options(tmp_path, runner):
             def pytask_config_schema(schema):
                 schema.register(Option(
                     "plugins.demo.level",
-                    type=int,
                     default=1,
                     help="Demo level.",
                     aliases=("level",),
@@ -292,7 +291,6 @@ def test_canonical_plugin_table_is_resolved_and_overridable(tmp_path, runner):
             def pytask_config_schema(schema):
                 schema.register(Option(
                     "plugins.demo.level",
-                    type=int,
                     default=1,
                     help="Demo level.",
                     commands=("build",),
@@ -451,7 +449,7 @@ def test_hook_module_schema_cli_metadata_generates_option(tmp_path, runner):
                 schema.register(Option(
                     "plugins.demo.level",
                     default=1,
-                    type=click.IntRange(1, 5),
+                    converter=click.IntRange(1, 5),
                     help="Demo level.",
                     aliases=("level",),
                     commands=("build",),
@@ -521,21 +519,20 @@ def test_schema_cli_metadata_supports_flags_multiple_and_count(tmp_path, runner)
                 schema.register(Option(
                     "plugins.demo.flag",
                     default=False,
-                    type=bool,
                     commands=("collect",),
                     cli=click.Option(["--flag"], is_flag=True),
                 ),
                 Option(
                     "plugins.demo.tags",
                     default=[],
-                    type=list,
+                    converter=list,
                     commands=("collect",),
                     cli=click.Option(["--tag"], type=str, multiple=True),
                 ),
                 Option(
                     "plugins.demo.verbosity",
                     default=0,
-                    type=click.IntRange(0, 2),
+                    converter=click.IntRange(0, 2),
                     commands=("collect",),
                     cli=click.Option(["-q", "--verbosity"], count=True),
                 ))

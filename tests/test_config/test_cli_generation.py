@@ -248,7 +248,6 @@ def test_click_option_overrides_configuration_metadata():
             Option(
                 "plugins.demo.level",
                 default="1",
-                type=str,
                 help="Configuration help.",
                 cli=click.Option(
                     ["--level"],
@@ -261,7 +260,6 @@ def test_click_option_overrides_configuration_metadata():
             Option(
                 "plugins.demo.token",
                 default="configured-token",
-                type=str,
                 help="API token.",
                 secret=True,
                 cli=click.Option(
@@ -451,7 +449,6 @@ def test_schema_generated_cli_option_integrates_with_config_precedence(
                 schema.register(Option(
                     "plugins.demo.level",
                     default=1,
-                    type=int,
                     help="Demo level.",
                     cli=click.Option(["--schema-demo-level"]),
                 ))

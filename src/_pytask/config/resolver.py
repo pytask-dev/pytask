@@ -59,11 +59,6 @@ def _scrub_secret(text: str, secret_value: Any) -> str:
 
 
 def _is_mapping_option(spec: OptionSpec) -> bool:
-    value_type = spec.value_type
-    if value_type is dict:
-        return True
-    if isinstance(value_type, type) and issubclass(value_type, Mapping):
-        return True
     if isinstance(spec.default, Mapping):
         return True
     return spec.type_name.lower() in {"dict", "mapping", "table"}

@@ -8,10 +8,10 @@ from typing import Any
 
 import click
 
+from _pytask.config.converters import parse_bool
 from _pytask.config.schema import ConfigSchema
 from _pytask.config.schema import OptionSpec
 from _pytask.config.schema import _clone_config_value
-from _pytask.config.schema import _parse_bool
 from _pytask.config.schema import is_unset
 from _pytask.exceptions import ConfigurationError
 from _pytask.shared import to_list
@@ -90,12 +90,11 @@ def bind_legacy_parameter(
         spec = OptionSpec(
             key=name,
             _default=_clone_config_value(default),
-            converter=_click_converter(param, multiple=multiple),
+            _legacy_converter=_click_converter(param, multiple=multiple),
             help=getattr(param, "help", "") or "",
             type_name=_describe_click_type(param),
-            value_type=param.type,
             commands=(command,),
-            cli_names=(name,),
+            cli_option=name,
             source="click",
             path_base=isinstance(param.type, click.Path),
         )
@@ -136,7 +135,7 @@ def _click_converter(  # noqa: C901
         if layer == "cli" and not isinstance(value, str):
             return value
         if is_bool_flag and isinstance(value, str):
-            return _parse_bool(value)
+            return parse_bool(value)
         if getattr(param, "name", None) == "paths":
             return value
         if param_type is None:
@@ -226,7 +225,7 @@ def warn_alias(resolved: ResolvedConfig, spec: OptionSpec, entry: RawEntry) -> N
     """Warn for old input names while keeping declared CLI spellings valid."""
     if not spec.alias_deprecation:
         return
-    if entry.origin.layer == "cli" and entry.key in (spec.cli_option, *spec.cli_names):
+    if entry.origin.layer == "cli" and entry.key == spec.cli_option:
         return
     message = spec.deprecated or (
         f"Configuration option {entry.key!r} is deprecated and will be "

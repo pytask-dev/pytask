@@ -3,8 +3,6 @@
 from __future__ import annotations
 
 import enum
-from collections.abc import Callable
-from collections.abc import Mapping
 from dataclasses import dataclass
 from dataclasses import field
 from dataclasses import replace
@@ -17,10 +15,20 @@ from typing import TypeVar
 
 import click
 
+from _pytask.config.converters import enum_converter
+from _pytask.config.converters import parse_bool
+from _pytask.config.converters import parse_float
+from _pytask.config.converters import parse_int
+from _pytask.config.converters import parse_list
+from _pytask.config.converters import parse_mapping
+from _pytask.config.converters import parse_optional_path
+from _pytask.config.converters import parse_optional_str
+from _pytask.config.converters import parse_path
+from _pytask.config.converters import parse_str
 from _pytask.exceptions import ConfigurationError
 
 if TYPE_CHECKING:
-    import builtins
+    from collections.abc import Callable
 
 __all__ = [
     "ConfigSchema",
@@ -80,8 +88,7 @@ class Option(Generic[T]):
 
     key: str = field(kw_only=False)
     default: T
-    type: builtins.type[T] | click.ParamType | tuple[object, ...] | None = None
-    converter: Callable[[object, str], T] | None = None
+    converter: Callable[[Any], T] | None = None
     help: str = ""
     aliases: tuple[str, ...] = ()
     commands: tuple[str, ...] = ("*",)
@@ -120,13 +127,12 @@ class OptionSpec:
 
     key: str
     _default: Any
-    converter: Callable[[Any, str], Any] | None = None
+    converter: Callable[[Any], Any] | None = None
+    _legacy_converter: Callable[[Any, str], Any] | None = None
     help: str = ""
     type_name: str = "value"
-    value_type: Any = None
     commands: tuple[str, ...] = ("*",)
     cli_option: str | None = None
-    cli_names: tuple[str, ...] = ()
     cli: click.Option | None = None
     aliases: tuple[str, ...] = ()
     merge: str = "replace"
@@ -146,29 +152,99 @@ class OptionSpec:
         self,
         value: Any,
         *,
-        layer: str,
-        base_dir: Path | None,  # noqa: ARG002
+        layer: str = "value",
+        base_dir: Path | None = None,  # noqa: ARG002
     ) -> Any:
-        if self.converter is not None:
-            try:
-                return self.converter(value, layer)
-            except ConfigurationError:
-                raise
-            except Exception as e:  # noqa: BLE001
-                msg = f"{e} (configuration key: {self.key})"
-                raise ConfigurationError(msg) from None
-        return value
+        try:
+            if self._legacy_converter is not None:
+                result = self._legacy_converter(value, layer)
+            elif self.converter is not None:
+                result = self.converter(value)
+            else:
+                result = value
+        except ConfigurationError:
+            raise
+        except click.ClickException as e:
+            msg = f"{e.format_message()} (configuration key: {self.key})"
+            raise ConfigurationError(msg) from None
+        except Exception as e:  # noqa: BLE001
+            msg = f"{e} (configuration key: {self.key})"
+            raise ConfigurationError(msg) from None
+        return result
 
 
-def _option_type(option: Option[Any]) -> Any:
-    value_type = option.type
-    if value_type is None and option.converter is None:
-        if type(option.default) not in (str, bool, int, float):
-            msg = f"Specify a type or converter for {option.key}."
+_CONVERTER_TYPE_NAMES: dict[Callable[[Any], Any], str] = {
+    enum_converter: "enum",
+    parse_bool: "bool",
+    parse_float: "float",
+    parse_int: "int",
+    parse_list: "list",
+    parse_mapping: "dict",
+    parse_optional_path: "Path",
+    parse_optional_str: "str",
+    parse_path: "Path",
+    parse_str: "str",
+}
+
+_BUILTIN_CONVERTERS: tuple[tuple[Any, Callable[[Any], Any], str], ...] = (
+    (bool, parse_bool, "bool"),
+    (int, parse_int, "int"),
+    (float, parse_float, "float"),
+    (str, parse_str, "str"),
+    (list, parse_list, "list"),
+    (dict, parse_mapping, "dict"),
+    (Path, parse_path, "Path"),
+)
+
+
+def _wrap_click_converter(converter: click.ParamType) -> Callable[[Any], Any]:
+    """Wrap a callable Click type so None is not silently accepted."""
+
+    def convert(value: Any) -> Any:
+        if value is None:
+            msg = f"Expected {converter.name}, got None."
             raise ValueError(msg)
-        value_type = type(option.default)
+        return converter(value)
 
-    return value_type
+    return convert
+
+
+def _describe_option_type(option: Option[Any], converter: Callable[[Any], Any]) -> str:
+    if isinstance(option.converter, click.ParamType):
+        return getattr(option.converter, "name", type(option.converter).__name__)
+    if converter in _CONVERTER_TYPE_NAMES:
+        return _CONVERTER_TYPE_NAMES[converter]
+    if option.default is not None:
+        return type(option.default).__name__
+    name = getattr(option.converter, "__name__", None)
+    if name is not None:
+        return str(name)
+    return type(converter).__name__
+
+
+def _prepare_converter(
+    option: Option[Any],
+) -> tuple[Callable[[Any], Any], str]:
+    converter = option.converter
+    if converter is None:
+        default_type = type(option.default)
+        inferred = {
+            bool: (parse_bool, "bool"),
+            int: (parse_int, "int"),
+            float: (parse_float, "float"),
+            str: (parse_str, "str"),
+        }.get(default_type)
+        if inferred is not None:
+            return inferred
+        msg = f"Specify a converter for {option.key}."
+        raise ValueError(msg)
+    if isinstance(converter, click.ParamType):
+        type_name = getattr(converter, "name", type(converter).__name__)
+        return _wrap_click_converter(converter), type_name
+    for original, prepared, type_name in _BUILTIN_CONVERTERS:
+        if converter is original:
+            return prepared, type_name
+    return converter, _describe_option_type(option, converter)
 
 
 def _validate_cli_option(option: Option[Any]) -> str | None:
@@ -237,7 +313,7 @@ class ConfigSchema:
             msg = f"Configuration option {key!r} is already registered {detail}."
             raise ValueError(msg)
 
-        value_type = _option_type(option)
+        converter, type_name = _prepare_converter(option)
         for alias in option.aliases:
             if alias in self._specs_by_key or alias in self._aliases:
                 msg = (
@@ -250,7 +326,6 @@ class ConfigSchema:
             rest.partition(".")[0] if namespace == "plugins" and "." in rest else None
         )
         cli_name = _validate_cli_option(option)
-        cli_names = (cli_name,) if cli_name is not None else ()
         if cli_name is not None and cli_name in self._cli_keys:
             msg = (
                 f"CLI option {cli_name!r} is already claimed by "
@@ -261,13 +336,11 @@ class ConfigSchema:
         spec = OptionSpec(
             key=key,
             _default=_clone_config_value(option.default),
-            converter=option.converter or _make_converter(value_type),
+            converter=converter,
             help=option.help,
-            type_name=_describe_type(value_type),
-            value_type=value_type,
+            type_name=type_name,
             commands=option.commands,
             cli_option=cli_name,
-            cli_names=cli_names,
             cli=option.cli,
             aliases=option.aliases,
             merge=option.merge,
@@ -279,7 +352,7 @@ class ConfigSchema:
             alias_deprecation=option.alias_deprecation,
         )
         self._specs_by_key[key] = spec
-        for cli_name in cli_names:
+        if cli_name is not None:
             self._cli_keys[cli_name] = key
         for alias in option.aliases:
             self._aliases[alias] = key
@@ -366,127 +439,3 @@ def _jsonable(value: Any) -> Any:
     if isinstance(value, (str, int, float, bool)) or value is None:
         return value
     return repr(value)
-
-
-def _describe_type(type_: Any) -> str:
-    if type_ is None:
-        return "value"
-    if isinstance(type_, click.ParamType):
-        return getattr(type_, "name", type(type_).__name__)
-    if isinstance(type_, (list, tuple)):
-        return " | ".join(str(getattr(t, "__name__", str(t))) for t in type_)
-    return str(getattr(type_, "__name__", str(type_)))
-
-
-def _parse_bool(value: Any) -> bool:
-    if isinstance(value, bool):
-        return value
-    if isinstance(value, str):
-        lowered = value.strip().lower()
-        if lowered in {"1", "true", "yes", "on"}:
-            return True
-        if lowered in {"0", "false", "no", "off"}:
-            return False
-    msg = f"Expected a boolean, got {value!r}."
-    raise ValueError(msg)
-
-
-def _parse_enum(enum_type: type[enum.Enum]) -> Callable[[Any, str], Any]:
-    def convert(value: Any, _layer: str) -> Any:
-        if isinstance(value, enum_type):
-            return value
-        try:
-            return enum_type(value)
-        except ValueError:
-            choices = ", ".join(repr(e.value) for e in enum_type)
-            msg = f"Invalid value {value!r}. Choose one of: {choices}."
-            raise ValueError(msg) from None
-
-    return convert
-
-
-def _make_converter(  # noqa: C901, PLR0911, PLR0912
-    type_: Any,
-) -> Callable[[Any, str], Any] | None:
-    if type_ is None:
-        return None
-    if isinstance(type_, tuple):
-        # Tuple of types or literal choices.
-        if all(isinstance(t, type) for t in type_):
-            choices = tuple(type_)
-
-            def convert_choice(value: Any, _layer: str) -> Any:
-                converted: Any = value
-                for choice_type in choices:
-                    try:
-                        converted = choice_type(value)
-                    except Exception:  # noqa: BLE001, S112
-                        continue
-                    return converted
-                msg = f"Expected one of {choices!r}, got {value!r}."
-                raise ValueError(msg)
-
-            return convert_choice
-        # Tuple of allowed values.
-        allowed = type_
-
-        def convert_allowed(value: Any, _layer: str) -> Any:
-            if value not in allowed:
-                msg = f"Invalid value {value!r}. Choose one of: {list(allowed)!r}."
-                raise ValueError(msg)
-            return value
-
-        return convert_allowed
-    if isinstance(type_, type) and issubclass(type_, enum.Enum):
-        return _parse_enum(type_)
-    if type_ is bool:
-        return lambda value, _layer: _parse_bool(value)
-    if type_ is Path:
-        return lambda value, _layer: Path(value)
-    if type_ is int:
-        return lambda value, _layer: int(value)
-    if type_ is float:
-        return lambda value, _layer: float(value)
-    if type_ is str:
-        return lambda value, _layer: str(value)
-
-    def convert_mapping(value: Any, _layer: str) -> Any:
-        if not isinstance(value, Mapping):
-            msg = f"Expected a table, got {value!r}."
-            raise TypeError(msg)
-        return value
-
-    def convert_sequence(value: Any, _layer: str) -> Any:
-        if not isinstance(value, (list, tuple)):
-            msg = f"Expected a list, got {value!r}."
-            raise TypeError(msg)
-        return list(value)
-
-    if type_ is dict:
-        return convert_mapping
-    if type_ is list:
-        return convert_sequence
-    if callable(type_) and hasattr(type_, "convert"):
-
-        def convert_click_type(value: Any, _layer: str) -> Any:
-            try:
-                return type_.convert(value, None, None)
-            except click.BadParameter as e:
-                enum_type = getattr(type_, "enum_type", None)
-                if enum_type is not None:
-                    values = [member.value for member in enum_type]
-                    msg = (
-                        f"Value {value!r} is not a valid {enum_type!r}. "
-                        f"Valid values are {values}."
-                    )
-                    raise ValueError(msg) from None
-                msg = e.format_message()
-                raise ValueError(msg) from None
-            except Exception as e:  # noqa: BLE001
-                msg = str(e) or f"Invalid value {value!r}."
-                raise ValueError(msg) from None
-
-        return convert_click_type
-    if callable(type_):
-        return lambda value, _layer: type_(value)
-    return None

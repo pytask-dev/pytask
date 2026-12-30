@@ -334,7 +334,7 @@ def pytask_config_schema(schema: ConfigSchema) -> None:
         Option(
             "max_failures",
             default=float("inf"),
-            type=click.FloatRange(min=1),
+            converter=click.FloatRange(min=1),
             help="Stop after some failures.",
             commands=("build",),
             cli=click.Option(["--max-failures"]),

@@ -10,6 +10,8 @@ from _pytask import hookspecs
 from _pytask.click import ColoredCommand
 from _pytask.click import ColoredGroup
 from _pytask.config import commands as config_command
+from _pytask.config.converters import parse_bool
+from _pytask.config.converters import parse_mapping
 from _pytask.config.resolver import resolve_config
 from _pytask.config.runtime import ConfigInvocation
 from _pytask.config.runtime import create_legacy_config
@@ -35,8 +37,7 @@ def _secret_schema() -> ConfigSchema:
         Option(
             "markers",
             default={},
-            converter=lambda value, _layer: parse_markers(value),
-            type=dict,
+            converter=parse_markers,
         ),
     )
     return schema
@@ -350,14 +351,13 @@ def _synthetic_security_schema() -> ConfigSchema:
         Option(
             "api_token",
             default=_FAKE_SECRET_DEFAULT,
-            type=str,
             aliases=("token",),
             secret=True,
         ),
         Option(
             "credentials",
             default={"password": _FAKE_NESTED_SECRET_DEFAULT},
-            type=dict,
+            converter=parse_mapping,
             aliases=("auth",),
             secret=True,
         ),
@@ -365,8 +365,7 @@ def _synthetic_security_schema() -> ConfigSchema:
         Option(
             "markers",
             default={},
-            converter=lambda value, _layer: parse_markers(value),
-            type=dict,
+            converter=parse_markers,
         ),
     )
     return schema
@@ -610,7 +609,7 @@ def test_invalid_secret_values_and_defaults_are_redacted_on_all_streams(
         Option(
             "bad_secret",
             default="FAKE-INVALID-DEFAULT-SECRET",
-            type=bool,
+            converter=parse_bool,
             secret=True,
         )
     )

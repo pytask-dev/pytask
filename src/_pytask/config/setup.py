@@ -13,6 +13,10 @@ from typing import Any
 import click
 
 from _pytask.config.compat import bind_legacy_parameter
+from _pytask.config.converters import parse_list
+from _pytask.config.converters import parse_mapping
+from _pytask.config.converters import parse_optional_path
+from _pytask.config.converters import parse_optional_str
 from _pytask.config.schema import ConfigSchema
 from _pytask.config.schema import Option
 from _pytask.config.schema import OptionSpec
@@ -263,15 +267,15 @@ def invalidate_schema(pm: PluginManager | None = None) -> None:
         _SCHEMAS.pop(pm, None)
 
 
-def _parse_filters(value: Any, _layer: str) -> list[Any]:
+def _parse_filters(value: Any) -> list[Any]:
     return parse_filterwarnings(value)
 
 
-def _parse_markers(value: Any, _layer: str) -> dict[str, str]:
+def _parse_markers(value: Any) -> dict[str, str]:
     return parse_markers(value)
 
 
-def _parse_task_files(value: Any, _layer: str) -> list[str]:
+def _parse_task_files(value: Any) -> list[str]:
     if not isinstance(value, (list, tuple)):
         msg = "'task_files' must be a list of patterns."
         raise TypeError(msg)
@@ -288,21 +292,18 @@ def _register_core_specs(schema: ConfigSchema) -> None:
             "markers",
             default={},
             converter=_parse_markers,
-            type=dict,
             help="Markers and their descriptions.",
         ),
         Option(
             "task_files",
             default=["task_*.py"],
             converter=_parse_task_files,
-            type=list,
             help="Patterns for task files.",
         ),
         Option(
             "filterwarnings",
             default=[],
             converter=_parse_filters,
-            type=list,
             help="Warning filters.",
         ),
         Option(
@@ -313,51 +314,50 @@ def _register_core_specs(schema: ConfigSchema) -> None:
         Option(
             "experimental",
             default={},
-            type=dict,
+            converter=parse_mapping,
             help="Experimental features.",
         ),
         Option(
             "executors",
             default={},
-            type=dict,
+            converter=parse_mapping,
             help="Named executor definitions for the experimental execution engine.",
         ),
         Option(
             "default_executor",
             default=None,
-            type=str,
+            converter=parse_optional_str,
             help="Default executor name.",
         ),
         Option(
             "default_async_executor",
             default=None,
-            type=str,
+            converter=parse_optional_str,
             help="Default async executor name.",
         ),
         Option(
             "exclusive_groups",
             default={},
-            type=dict,
+            converter=parse_mapping,
             help="Exclusive group limits for the experimental execution engine.",
         ),
         Option(
             "executor",
             default=None,
-            type=str,
+            converter=parse_optional_str,
             help="Executor to use.",
         ),
         Option(
             "tasks",
             default=(),
-            converter=lambda value, _layer: value,
-            type=object,
+            converter=lambda value: value,
             help="Tasks passed programmatically.",
             commands=("build",),
         ),
         Option(
             "lockfile_path",
             default=None,
-            type=Path,
+            converter=parse_optional_path,
             path_base=True,
             help="Path to lockfile.",
         ),
@@ -367,13 +367,13 @@ def _register_core_specs(schema: ConfigSchema) -> None:
         Option(
             "paths",
             default=(),
-            type=list,
+            converter=parse_list,
             help="Paths to collect tasks from.",
             path_base=True,
         )
     )
 
-    def _parse_hook_modules(value: Any, _layer: str) -> list[str]:
+    def _parse_hook_modules(value: Any) -> list[str]:
         return [str(item) for item in to_list(value)]
 
     schema.register(
@@ -381,7 +381,6 @@ def _register_core_specs(schema: ConfigSchema) -> None:
             "hook_module",
             default=(),
             converter=_parse_hook_modules,
-            type=list,
             help="Hook module paths or names.",
         )
     )

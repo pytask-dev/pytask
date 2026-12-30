@@ -68,13 +68,14 @@ if TYPE_CHECKING:
 @hookimpl
 def pytask_config_schema(schema: ConfigSchema) -> None:
     """Register capture configuration options."""
+    from _pytask.config.converters import enum_converter  # noqa: PLC0415
     from _pytask.config.schema import Option  # noqa: PLC0415
 
     schema.register(
         Option(
             "capture",
             default=CaptureMethod.FD,
-            type=EnumChoice(CaptureMethod),
+            converter=enum_converter(CaptureMethod),
             help="Per task capturing method.",
             commands=("build",),
             cli=click.Option(["--capture"], type=EnumChoice(CaptureMethod)),
@@ -89,7 +90,7 @@ def pytask_config_schema(schema: ConfigSchema) -> None:
         Option(
             "show_capture",
             default=ShowCapture.ALL,
-            type=EnumChoice(ShowCapture),
+            converter=enum_converter(ShowCapture),
             help="Choose which captured output should be shown for failed tasks.",
             commands=("build",),
             cli=click.Option(["--show-capture"], type=EnumChoice(ShowCapture)),

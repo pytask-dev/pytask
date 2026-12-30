@@ -85,7 +85,7 @@ from pytask import ConfigSchema, Option, hookimpl
 
 TIMEOUT = Option[int](
     "plugins.my_plugin.timeout",
-    type=click.IntRange(1, 300),
+    converter=click.IntRange(1, 300),
     default=30,
     help="Timeout in seconds.",
     aliases=("timeout",),
@@ -99,10 +99,21 @@ def pytask_config_schema(schema: ConfigSchema) -> None:
     schema.register(TIMEOUT)
 ```
 
-The declaration carries the type through registration, reads, and writes. `TIMEOUT.key`
-is the canonical string `plugins.my_plugin.timeout`. The schema infers the plugin owner
-from this key. Existing projects can still use `timeout` during the 0.8 migration
-period. New projects should use the canonical name.
+The declaration carries the type through registration, reads, and writes
+(`config[TIMEOUT]` returns a typed value). `TIMEOUT.key` is the canonical string
+`plugins.my_plugin.timeout`. The schema infers the plugin owner from this key. Existing
+projects can still use `timeout` during the 0.8 migration period. New projects should
+use the canonical name.
+
+`Option.converter` is a single-argument callable that returns `T`. For `str`, `int`,
+`float` and `bool` defaults, omitting `converter` infers the scalar conversion; booleans
+use strict parsing (`"false"` is `False`, not a truthy string). Other defaults,
+including collections, enums, paths and nullable defaults, need an explicit converter
+such as `str`, `click.IntRange(1, 300)`, `click.Choice([...])`, or an ordinary function.
+A `None` default bypasses conversion in the default layer, while explicitly supplied
+`None` values are passed to the converter. Built-in scalar and Click converters reject
+`None`; a custom converter can preserve `None` intentionally. Values are converted once
+per resolution step, with the configuration key attached to conversion errors.
 
 `cli=` is optional. Without it, the option is config-only. With `cli=`, provide a normal
 `click.Option`; pytask copies it onto the commands selected by `Option.commands`. Click
@@ -124,7 +135,7 @@ still store the resulting integer or list:
 schema.register(
     Option(
         "verbose",
-        type=click.IntRange(0, 2),
+        converter=click.IntRange(0, 2),
         default=0,
         commands=("build",),
         cli=click.Option(["-v", "--verbose"], count=True),

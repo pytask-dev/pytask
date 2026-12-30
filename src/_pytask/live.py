@@ -51,7 +51,7 @@ def pytask_config_schema(schema: ConfigSchema) -> None:
         Option(
             "n_entries_in_table",
             default=15,
-            type=click.IntRange(min=0),
+            converter=click.IntRange(min=0),
             help=(
                 "How many entries to display in the table during the execution. "
                 "Tasks which are running are always displayed."

@@ -5,6 +5,7 @@ import json
 import pytest
 
 from _pytask.config import commands as config_command
+from _pytask.config.converters import parse_mapping
 from _pytask.config.resolver import resolve_config
 from _pytask.config.runtime import ConfigInvocation
 from _pytask.config.schema import ConfigSchema
@@ -246,7 +247,7 @@ def test_nested_mapping_alias_override_merges_and_warns(tmp_path):
         Option(
             "plugins.contract.settings",
             default={"a": 1},
-            type=dict,
+            converter=parse_mapping,
             aliases=("contract_settings",),
         )
     )
@@ -296,7 +297,7 @@ def test_resolver_rejects_nested_override_on_scalar_schema_option(tmp_path):
 
 def test_resolver_parent_non_mapping_error_is_clear(tmp_path):
     schema = ConfigSchema()
-    schema.register(Option("settings", default={}, type=dict))
+    schema.register(Option("settings", default={}, converter=parse_mapping))
     with pytest.raises(ConfigurationError, match="not a mapping"):
         resolve_config(
             schema,

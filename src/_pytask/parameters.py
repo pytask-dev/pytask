@@ -236,7 +236,7 @@ _HOOK_MODULE_OPTION = click.Option(
 )
 
 
-def _parse_ignore(value: Any, _layer: str) -> list[str]:
+def _parse_ignore(value: Any) -> list[str]:
     if isinstance(value, str):
         value = [value]
     if not isinstance(value, (list, tuple)):
@@ -255,7 +255,6 @@ def pytask_config_schema(schema: ConfigSchema) -> None:
         Option(
             "ignore",
             default=[],
-            type=list,
             converter=_parse_ignore,
             help=(
                 "A pattern to ignore files or directories. "
@@ -279,7 +278,7 @@ def pytask_config_schema(schema: ConfigSchema) -> None:
         Option(
             "verbose",
             default=1,
-            type=click.IntRange(0, 2),
+            converter=click.IntRange(0, 2),
             help="Set pytask verbosity: 0 = quiet, 1 = default, 2 = verbose.",
             commands=("build",),
             cli=click.Option(["-v", "--verbose"]),

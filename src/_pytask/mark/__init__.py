@@ -86,6 +86,7 @@ def pytask_extend_command_line_interface(cli: click.Group) -> None:
 @hookimpl
 def pytask_config_schema(schema: ConfigSchema) -> None:
     """Register marker and expression configuration options."""
+    from _pytask.config.converters import parse_optional_str  # noqa: PLC0415
     from _pytask.config.schema import Option  # noqa: PLC0415
 
     schema.register(
@@ -99,7 +100,7 @@ def pytask_config_schema(schema: ConfigSchema) -> None:
         Option(
             "marker_expression",
             default=None,
-            type=str,
+            converter=parse_optional_str,
             help="Select tasks via marker expressions.",
             commands=("build", "clean", "collect", "lock"),
             cli=click.Option(
@@ -110,7 +111,7 @@ def pytask_config_schema(schema: ConfigSchema) -> None:
         Option(
             "expression",
             default=None,
-            type=str,
+            converter=parse_optional_str,
             help="Select tasks via expressions on task ids.",
             commands=("build", "clean", "collect", "lock"),
             cli=click.Option(

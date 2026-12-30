@@ -7,6 +7,9 @@ from typing import cast
 import pytest
 
 from _pytask.config import _warn_unknown_keys
+from _pytask.config.converters import enum_converter
+from _pytask.config.converters import parse_list
+from _pytask.config.converters import parse_mapping
 from _pytask.config.resolver import resolve_config
 from _pytask.config.runtime import Config
 from _pytask.config.runtime import ConfigInvocation
@@ -24,9 +27,9 @@ from _pytask.stash import StashKey
 def _make_schema():
     schema = ConfigSchema()
     schema.register(
-        Option("paths", default=[], type=list),
+        Option("paths", default=[], converter=parse_list),
         Option("force", default=False),
-        Option("experimental", default={}, type=dict),
+        Option("experimental", default={}, converter=parse_mapping),
     )
     key = "plugins.demo.level"
     schema.register(
@@ -97,7 +100,7 @@ def test_typed_lookup_through_config_and_settings(tmp_path):
     assert config.get_origin("level") == config_value.origin
     assert config.get_origin("plugins.demo.level") == config_value.origin
 
-    option = Option[int]("plugins.demo.level", default=1, type=int)
+    option = Option[int]("plugins.demo.level", default=1)
     assert config[option] == Settings(resolved)[option] == 4
     assert config.get_origin(option) == config_value.origin
 
@@ -300,7 +303,13 @@ def test_runtime_adapter_mapping_operations_agree(tmp_path):
 
 def test_runtime_adapter_isolates_nested_mutable_settings(tmp_path):
     schema = ConfigSchema()
-    schema.register(Option("nested", default={"lists": [{"items": ["a"]}]}, type=dict))
+    schema.register(
+        Option(
+            "nested",
+            default={"lists": [{"items": ["a"]}]},
+            converter=parse_mapping,
+        )
+    )
     resolved = _resolve(
         schema,
         tmp_path,
@@ -365,8 +374,8 @@ def test_api_values_are_never_override_instructions(tmp_path):
 
     schema = ConfigSchema()
     schema.register(
-        Option("choice", default=None, type=Choice),
-        Option("items", type=list, default=[]),
+        Option("choice", default=None, converter=enum_converter(Choice)),
+        Option("items", converter=parse_list, default=[]),
     )
     for items in [("__append__", "jobs*.py"), ("__nested__", "a", "b", "c")]:
         result = _resolve(

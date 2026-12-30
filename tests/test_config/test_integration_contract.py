@@ -38,7 +38,7 @@ def _write_hook_plugin(tmp_path, record_path):
             def pytask_config_schema(schema):
                 schema.register(Option(
                     "plugins.contract.level",
-                    type=click.IntRange(1, 10),
+                    converter=click.IntRange(1, 10),
                     default=2,
                     help="Contract level.",
                     aliases=("contract_level",),
@@ -68,7 +68,7 @@ class ContractPlugin:
         schema.register(
             Option(
                 "plugins.contract.level",
-                type=click.IntRange(1, 10),
+                converter=click.IntRange(1, 10),
                 default=2,
                 help="Contract level.",
                 aliases=("contract_level",),

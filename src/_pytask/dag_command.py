@@ -73,6 +73,7 @@ _HELP_TEXT_RANK_DIRECTION: str = (
 @hookimpl
 def pytask_config_schema(schema: ConfigSchema) -> None:
     """Register DAG configuration options."""
+    from _pytask.config.converters import enum_converter  # noqa: PLC0415
     from _pytask.config.schema import Option  # noqa: PLC0415
 
     schema.register(
@@ -86,7 +87,7 @@ def pytask_config_schema(schema: ConfigSchema) -> None:
         Option(
             "output_path",
             default="dag.pdf",
-            type=click.Path(
+            converter=click.Path(
                 file_okay=True, dir_okay=False, path_type=Path, resolve_path=True
             ),
             help=_HELP_TEXT_OUTPUT,
@@ -97,7 +98,7 @@ def pytask_config_schema(schema: ConfigSchema) -> None:
         Option(
             "rank_direction",
             default=_RankDirection.TB,
-            type=EnumChoice(_RankDirection),
+            converter=enum_converter(_RankDirection),
             help=_HELP_TEXT_RANK_DIRECTION,
             commands=("dag",),
             cli=click.Option(

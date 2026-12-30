@@ -11,6 +11,8 @@ from pluggy import PluginManager
 
 from _pytask import hookspecs
 from _pytask.config.compat import bind_legacy_parameter
+from _pytask.config.converters import parse_list
+from _pytask.config.converters import parse_mapping
 from _pytask.config.resolver import resolve_config
 from _pytask.config.runtime import ConfigInvocation
 from _pytask.config.schema import ConfigSchema
@@ -26,16 +28,29 @@ if TYPE_CHECKING:
     from _pytask.config.runtime import Settings
 
     def _check_types(config: Config, settings: Settings) -> None:
-        count = Option[int]("plugins.typed.count", default=3, type=int)
+        count = Option[int]("plugins.typed.count", default=3)
         assert_type(config[count], int)
         assert_type(settings[count], int)
         assert_type(config.get_value(count, None), int | None)
         assert_type(settings.get_config_value(count).value, int)
         config[count] = 4
         config.set_value(count, 5)
+
+        def convert_count(value: Any) -> int:
+            return int(value)
+
+        converted = Option[int](
+            "plugins.typed.converted", default=3, converter=convert_count
+        )
+        assert_type(config[converted], int)
+        ranged = Option[int](
+            "plugins.typed.ranged", default=3, converter=click.IntRange(1, 5)
+        )
+        assert_type(config[ranged], int)
+        text = Option[str]("plugins.typed.text", default="x", converter=str)
+        assert_type(config[text], str)
         Option[int]("count", default="bad")  # ty: ignore[invalid-argument-type]
-        Option[int]("count", default=1, converter=lambda _x, _y: "bad")  # ty: ignore[invalid-argument-type]
-        Option[int]("count", default=1, type=str)  # ty: ignore[invalid-argument-type]
+        Option[int]("count", default=1, converter=lambda _x: "bad")  # ty: ignore[invalid-argument-type]
         config[count] = "bad"  # ty: ignore[invalid-assignment]
         config.set_value(count, "bad")  # ty: ignore[no-matching-overload]
 
@@ -52,11 +67,11 @@ def test_frozen_schema_rejects_spec_and_default_mutations():
     schema.register(Option("plugins.demo.level", default=1))
     caller_default = ["a"]
     schema.register(
-        Option("items", default=caller_default, type=list),
+        Option("items", default=caller_default, converter=parse_list),
         Option(
             "plugins.demo.settings",
             default={"nested": ["v"]},
-            type=dict,
+            converter=parse_mapping,
         ),
     )
     caller_default.append("caller-mutation")
@@ -187,9 +202,7 @@ def test_freeze_preserves_legacy_click_binding_and_cli_generation():
 
 def test_register_compiles_typed_declarations_under_canonical_keys():
     schema = ConfigSchema()
-    timeout = Option[int](
-        "plugins.demo.timeout", default=5, type=int, aliases=("timeout",)
-    )
+    timeout = Option[int]("plugins.demo.timeout", default=5, aliases=("timeout",))
     count = Option[int]("count", default=1)
     schema.register(timeout, count)
     spec = schema._get(timeout.key)
@@ -199,8 +212,8 @@ def test_register_compiles_typed_declarations_under_canonical_keys():
     assert spec.aliases == ("timeout",)
     count_spec = schema._get("count")
     assert count_spec is not None
-    assert count_spec.convert("2", layer="file", base_dir=None) == 2
-    with pytest.raises(ValueError, match="type or converter"):
+    assert count_spec.convert("2") == 2
+    with pytest.raises(ValueError, match="converter"):
         schema.register(Option[str | None]("optional", default=None))
     with pytest.raises(ValueError, match="already registered"):
         schema.register(timeout)
@@ -224,7 +237,6 @@ def test_option_metadata_contract_and_click_option_validation():
     spec = schema._get("plugins.demo.timeout")
     assert spec is not None
     assert spec.cli_option == "seconds"
-    assert spec.cli_names == ("seconds",)
     assert spec.cli is template
 
     with pytest.raises(TypeError):

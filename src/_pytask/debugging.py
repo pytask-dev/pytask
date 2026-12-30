@@ -40,7 +40,7 @@ if TYPE_CHECKING:
     from _pytask.task_result import TaskResult
 
 
-def _parse_pdbcls_config_value(value: Any, _layer: str) -> Any:
+def _parse_pdbcls_config_value(value: Any) -> Any:
     if value is None or isinstance(value, tuple):
         return value
     return str(value)
@@ -69,7 +69,6 @@ def pytask_config_schema(schema: ConfigSchema) -> None:
         Option(
             "pdbcls",
             default=None,
-            type=str,
             converter=_parse_pdbcls_config_value,
             help=(
                 "Start a custom debugger on errors. For example: "
