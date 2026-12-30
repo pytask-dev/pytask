@@ -367,7 +367,7 @@ def test_migrate_dry_run_check_and_backup(runner, tmp_path):
         check_casing_of_paths = false
         """
     )
-    path.write_text(original, encoding="utf-8")
+    path.write_text(original, encoding="utf-8", newline="\r\n")
 
     dry_run = runner.invoke(
         config_cli, ["config", "migrate", "-c", str(path), "--dry-run"]
@@ -386,6 +386,7 @@ def test_migrate_dry_run_check_and_backup(runner, tmp_path):
     assert write.exit_code == 0, write.output
     migrated = path.read_text(encoding="utf-8")
     assert "[tool.pytask]" in migrated
+    assert path.read_bytes() == migrated.replace("\n", "\r\n").encode()
     backup = path.with_name(path.name + ".bak")
     assert backup.exists()
     assert backup.read_text(encoding="utf-8") == original

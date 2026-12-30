@@ -21,6 +21,7 @@ from tomlkit.items import Key
 from tomlkit.items import Table
 from tomlkit.items import Whitespace
 
+from _pytask.config.resolver import _expand_nested_values
 from _pytask.config.utils import find_project_root_and_config
 from _pytask.exceptions import ConfigurationError
 
@@ -32,7 +33,7 @@ if TYPE_CHECKING:
 
 def _parse_migration_file(path: Path) -> tuple[str, tomlkit.TOMLDocument]:
     try:
-        text = path.read_text(encoding="utf-8")
+        text = path.read_bytes().decode("utf-8")
     except OSError as exc:
         msg = f"Could not read configuration file {path}: {exc}"
         raise ConfigurationError(msg) from None
@@ -135,18 +136,18 @@ def _migrate_document(  # noqa: C901, PLR0912, PLR0915
     doc: tomlkit.TOMLDocument,
     schema: ConfigSchema,
     path: Path,
-) -> tuple[list[str], list[str]]:
-    """Mutate a TOML document in place and return messages and unknown keys."""
+) -> tuple[list[str], bool]:
+    """Migrate in place and report changes and whether the file contains secrets."""
     messages: list[str] = []
 
     if "tool" not in doc:
-        return messages, []
+        return messages, False
     tool = doc.item("tool")
     if not isinstance(tool, Table):
         msg = f"{path}: [tool] is not a table."
         raise ConfigurationError(msg)
     if "pytask" not in tool:
-        return messages, []
+        return messages, False
     pytask_item = tool.item("pytask")
     if not isinstance(pytask_item, Table):
         msg = f"{path}: [tool.pytask] is not a table."
@@ -276,12 +277,14 @@ def _migrate_document(  # noqa: C901, PLR0912, PLR0915
         pytask[canonical] = item
         messages.append(f"Renamed legacy key {old_key!r} to {canonical!r}.")
 
-    unknown_keys = [
-        key
-        for key in pytask
-        if key != "plugins" and schema.get(schema.resolve_alias(key)[0]) is None
-    ]
-    return messages, unknown_keys
+    has_secrets = False
+    for key in _expand_nested_values(schema, pytask):
+        spec = schema.get(key)
+        if spec is None:
+            messages.append(f"Unknown key left at [tool.pytask]: {key}")
+        elif spec.secret:
+            has_secrets = True
+    return messages, has_secrets
 
 
 def _without_pytask_table(data: dict[str, object]) -> dict[str, object]:

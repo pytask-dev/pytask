@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import enum
 import json
 import warnings
 from collections.abc import Mapping
@@ -26,6 +25,7 @@ from _pytask.config.runtime import discover_config
 from _pytask.config.schema import REDACTED
 from _pytask.config.schema import ConfigSchema
 from _pytask.config.schema import OptionSpec
+from _pytask.config.schema import _jsonable
 from _pytask.config.setup import build_schema
 from _pytask.config.validation import validate_config
 from _pytask.exceptions import ConfigurationError
@@ -64,20 +64,6 @@ def _fail_from_exception(exc: Exception) -> None:
     else:
         message = str(exc)
     _fail(message)
-
-
-def _jsonable(value: Any) -> Any:
-    if isinstance(value, enum.Enum):
-        return value.value
-    if isinstance(value, Path):
-        return str(value)
-    if isinstance(value, (list, tuple)):
-        return [_jsonable(v) for v in value]
-    if isinstance(value, dict):
-        return {str(k): _jsonable(v) for k, v in value.items()}
-    if isinstance(value, (str, int, float, bool)) or value is None:
-        return value
-    return repr(value)
 
 
 def _format_value(value: Any) -> str:
@@ -516,7 +502,7 @@ def validate_command(
     default=False,
     help="Exit with status 1 if migration changes are needed.",
 )
-def migrate_command(  # noqa: C901
+def migrate_command(
     config_path: Path | None,
     dry_run: bool,
     check: bool,
@@ -527,7 +513,7 @@ def migrate_command(  # noqa: C901
         original, doc = _parse_migration_file(path)
         pm: PluginManager = storage.get()
         schema = build_schema(pm)
-        messages, unknown_keys = _migrate_document(doc, schema, path)
+        messages, has_secrets = _migrate_document(doc, schema, path)
         new_text = tomlkit.dumps(doc)
         if new_text != original:
             _validate_migrated_text(path, original, new_text)
@@ -537,8 +523,6 @@ def migrate_command(  # noqa: C901
 
     for message in messages:
         click.echo(message)
-    for key in unknown_keys:
-        click.echo(f"Unknown key left at [tool.pytask]: {key}")
 
     changed = new_text != original
     if not changed:
@@ -548,7 +532,11 @@ def migrate_command(  # noqa: C901
             click.echo("Nothing to migrate.")
         return
 
-    diff_text = _format_diff(path, original, new_text)
+    diff_text = (
+        "Diff hidden because the configuration contains secret options.\n"
+        if has_secrets
+        else _format_diff(path, original, new_text)
+    )
 
     if check:
         click.echo(diff_text, nl=False)

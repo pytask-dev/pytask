@@ -41,6 +41,26 @@ def _secret_schema() -> ConfigSchema:
     return schema
 
 
+def test_migration_keeps_secret_values_out_of_diffs(tmp_path, runner, monkeypatch):
+    schema = ConfigSchema()
+    schema.register(
+        Option("plugins.demo.token", default="", aliases=("token",), secret=True)
+    )
+    monkeypatch.setattr(config_command, "build_schema", lambda _pm: schema)
+    path = write_config(
+        tmp_path, '[tool.pytask.ini_options]\ntoken = "private-value"\n'
+    )
+    for flags, status in [(["--check"], 1), (["--dry-run"], 0), ([], 0)]:
+        result = runner.invoke(
+            config_cli, ["config", "migrate", "-c", str(path), *flags]
+        )
+        assert result.exit_code == status, result.output
+        assert "private-value" not in result.output
+        assert "token" in result.output
+    migrated = tomllib.loads(path.read_text(encoding="utf-8"))
+    assert migrated["tool"]["pytask"]["plugins"]["demo"] == {"token": "private-value"}
+
+
 def test_flat_dict_is_derived_from_canonical_values(tmp_path):
     schema = ConfigSchema()
     schema.register(

@@ -37,8 +37,9 @@ Before rewriting a file, migration validates that the result is valid TOML and t
 nothing outside `[tool.pytask]` changed. It then writes atomically and keeps the
 original file as `<name>.bak` (for example `pyproject.toml.bak`) so you can restore it
 easily. Migration refuses to overwrite an existing backup. Use `--dry-run` to preview
-the diff or `--check` in CI to verify a repository is migrated. The migration is
-idempotent.
+the diff or `--check` in CI to verify a repository is migrated. If the file contains an
+option marked as secret by an installed plugin, migration lists the affected keys and
+hides the diff. The migration is idempotent.
 
 ## Precedence
 
