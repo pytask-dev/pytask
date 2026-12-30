@@ -3104,16 +3104,16 @@ typing = [
 
 [package.metadata]
 requires-dist = [
-    { name = "click", specifier = ">=8.1.8,!=8.2.0" },
+    { name = "click", specifier = ">=8.1.8,!=8.2" },
     { name = "click-default-group", specifier = ">=1.2.4" },
     { name = "msgspec", specifier = ">=0.18.6" },
     { name = "msgspec", extras = ["toml"], specifier = ">=0.18.6" },
-    { name = "networkx", marker = "extra == 'dag'", specifier = ">=2.4.0" },
-    { name = "optree", specifier = ">=0.16.0" },
-    { name = "packaging", specifier = ">=23.0.0" },
-    { name = "pluggy", specifier = ">=1.3.0" },
-    { name = "rich", specifier = ">=13.8.0" },
-    { name = "typing-extensions", specifier = ">=4.8.0" },
+    { name = "networkx", marker = "extra == 'dag'", specifier = ">=2.4" },
+    { name = "optree", specifier = ">=0.16" },
+    { name = "packaging", specifier = ">=23" },
+    { name = "pluggy", specifier = ">=1.3" },
+    { name = "rich", specifier = ">=13.8" },
+    { name = "typing-extensions", specifier = ">=4.8" },
     { name = "universal-pathlib", specifier = ">=0.2.2" },
 ]
 provides-extras = ["dag"]
@@ -3123,32 +3123,32 @@ docs = [
     { name = "furo", specifier = ">=2024.8.6" },
     { name = "ipython", specifier = ">=8.13.2" },
     { name = "ipywidgets", specifier = ">=8.1.6" },
-    { name = "matplotlib", specifier = ">=3.5.0" },
-    { name = "mkdocstrings", extras = ["python"], specifier = ">=0.30.0" },
-    { name = "networkx", specifier = ">=2.4.0" },
+    { name = "matplotlib", specifier = ">=3.5" },
+    { name = "mkdocstrings", extras = ["python"], specifier = ">=0.30" },
+    { name = "networkx", specifier = ">=2.4" },
     { name = "zensical", specifier = ">=0.0.23" },
 ]
 docs-live = [{ name = "sphinx-autobuild", specifier = ">=2024.10.3" }]
 plugin-list = [
-    { name = "httpx", specifier = ">=0.27.0" },
-    { name = "tabulate", extras = ["widechars"], specifier = ">=0.9.0" },
+    { name = "httpx", specifier = ">=0.27" },
+    { name = "tabulate", extras = ["widechars"], specifier = ">=0.9" },
 ]
 test = [
-    { name = "aiohttp", specifier = ">=3.11.0" },
-    { name = "cloudpickle", specifier = ">=3.0.0" },
-    { name = "coiled", marker = "python_full_version < '3.14'", specifier = ">=1.42.0" },
-    { name = "deepdiff", specifier = ">=7.0.0" },
+    { name = "aiohttp", specifier = ">=3.11" },
+    { name = "cloudpickle", specifier = ">=3" },
+    { name = "coiled", marker = "python_full_version < '3.14'", specifier = ">=1.42" },
+    { name = "deepdiff", specifier = ">=7" },
     { name = "hypothesis", specifier = ">=6.100" },
     { name = "nbmake", specifier = ">=1.5.5" },
-    { name = "networkx", specifier = ">=2.4.0" },
-    { name = "pexpect", specifier = ">=4.9.0" },
-    { name = "pygments", specifier = ">=2.18.0" },
-    { name = "pygraphviz", marker = "sys_platform == 'linux'", specifier = ">=2.0" },
-    { name = "pytest", specifier = ">=8.4.0" },
-    { name = "pytest-cov", specifier = ">=5.0.0" },
-    { name = "pytest-typing", specifier = ">=26.3.0" },
+    { name = "networkx", specifier = ">=2.4" },
+    { name = "pexpect", specifier = ">=4.9" },
+    { name = "pygments", specifier = ">=2.18" },
+    { name = "pygraphviz", marker = "sys_platform == 'linux'", specifier = ">=2" },
+    { name = "pytest", specifier = ">=8.4" },
+    { name = "pytest-cov", specifier = ">=5" },
+    { name = "pytest-typing", specifier = ">=26.3" },
     { name = "pytest-xdist", specifier = ">=3.6.1" },
-    { name = "syrupy", specifier = ">=4.5.0" },
+    { name = "syrupy", specifier = ">=4.5" },
     { name = "ty", specifier = ">=0.0.91" },
 ]
 typing = [{ name = "ty", specifier = ">=0.0.91" }]
@@ -3775,14 +3775,14 @@ wheels = [
 
 [[package]]
 name = "syrupy"
-version = "7.0.3"
+version = "7.0.4"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "pytest" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/99/01/37beb5207de6b94d65feadb611b8b52c535d5de3f090e6775c0da5324072/syrupy-7.0.3.tar.gz", hash = "sha256:91f8b02111c3094a9a6a7eb80b6807f35a298f9d3c3d3cbf27d4e2c4c3ff8b1e", size = 123374, upload-time = "2026-11-21T16:07:03.001Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/4c/a9/515be2da46399aadc6d87b4564fa8060f0e81f37b1a89cc6dff85610d14d/syrupy-7.0.4.tar.gz", hash = "sha256:c800567e58860075a8b1da7743f5eb2f711edb3cf55895207cb897c3948b792a", size = 126385, upload-time = "2026-12-06T15:36:14.555Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/98/e0/83f27009f6c99a6b61d99c2d311cab080f43917bdad5d0bf974edf754b70/syrupy-7.0.3-py3-none-any.whl", hash = "sha256:020b4688b46887accb7365fdef7983e6a157f1e6984d1e00571d3d40cfebce51", size = 69112, upload-time = "2026-11-21T16:07:01.582Z" },
+    { url = "https://files.pythonhosted.org/packages/ae/8a/45acb0af2a16a8028d017d9c225ba5a38721d8621b6c5ab1331a6b8b1822/syrupy-7.0.4-py3-none-any.whl", hash = "sha256:c64bb3fab57ba4f2b1d2f0453648fa4e0be423b092582398f8cdf41557bf21af", size = 70301, upload-time = "2026-12-06T15:36:12.953Z" },
 ]
 
 [[package]]
