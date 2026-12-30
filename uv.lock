@@ -1649,7 +1649,7 @@ wheels = [
 
 [[package]]
 name = "ipython"
-version = "9.17.1"
+version = "9.19.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "colorama", marker = "sys_platform == 'win32'" },
@@ -1658,15 +1658,15 @@ dependencies = [
     { name = "matplotlib-inline" },
     { name = "pexpect", marker = "sys_platform != 'emscripten' and sys_platform != 'win32'" },
     { name = "prompt-toolkit" },
-    { name = "psutil", marker = "sys_platform != 'cygwin' and sys_platform != 'emscripten'" },
+    { name = "psutil", marker = "sys_platform != 'android' and sys_platform != 'cygwin' and sys_platform != 'emscripten'" },
     { name = "pygments" },
     { name = "stack-data" },
     { name = "traitlets" },
     { name = "typing-extensions", marker = "python_full_version < '3.12'" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/b9/32/99451b1283ec5d92ad77073f12e1c667dc10775384d8f15c2914207149dd/ipython-9.17.1.tar.gz", hash = "sha256:8919be8c27f20a6f4423145028063f6637b42a03ce57665bb12015ee1f073529", size = 4539289, upload-time = "2026-09-01T08:29:32.6Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/00/7e/26321a87b91702b94b62a8d90acdbff90d7d928e0216457c24a30dc25b86/ipython-9.19.1.tar.gz", hash = "sha256:8d717edbe293adcb1b9fdeaad7ccfb1573f62d91bc10f0ae62604dbf31e6acac", size = 4438506, upload-time = "2026-11-23T09:06:30.123Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/2d/1e/65b59cf518c106aa755e7f7da3099027738687a862ec785060702a481320/ipython-9.17.1-py3-none-any.whl", hash = "sha256:6d1645743cfd1a07eb695d85aa2b5fa66721f8cbae9431d4049f7084bbf06509", size = 639038, upload-time = "2026-09-01T08:29:30.673Z" },
+    { url = "https://files.pythonhosted.org/packages/06/1f/e56e6060d8607af0ef806d026914dd8e9ba77c8abd633eef94ce6d9eb529/ipython-9.19.1-py3-none-any.whl", hash = "sha256:06158707d8bb83f0bb0f03cc358de185dcf2fe99187bbce03e9971c22616a7c5", size = 649865, upload-time = "2026-11-23T09:06:28.274Z" },
 ]
 
 [[package]]
@@ -3104,16 +3104,16 @@ typing = [
 
 [package.metadata]
 requires-dist = [
-    { name = "click", specifier = ">=8.1.8,!=8.2.0" },
+    { name = "click", specifier = ">=8.1.8,!=8.2" },
     { name = "click-default-group", specifier = ">=1.2.4" },
     { name = "msgspec", specifier = ">=0.18.6" },
     { name = "msgspec", extras = ["toml"], specifier = ">=0.18.6" },
-    { name = "networkx", marker = "extra == 'dag'", specifier = ">=2.4.0" },
-    { name = "optree", specifier = ">=0.16.0" },
-    { name = "packaging", specifier = ">=23.0.0" },
-    { name = "pluggy", specifier = ">=1.3.0" },
-    { name = "rich", specifier = ">=13.8.0" },
-    { name = "typing-extensions", specifier = ">=4.8.0" },
+    { name = "networkx", marker = "extra == 'dag'", specifier = ">=2.4" },
+    { name = "optree", specifier = ">=0.16" },
+    { name = "packaging", specifier = ">=23" },
+    { name = "pluggy", specifier = ">=1.3" },
+    { name = "rich", specifier = ">=13.8" },
+    { name = "typing-extensions", specifier = ">=4.8" },
     { name = "universal-pathlib", specifier = ">=0.2.2" },
 ]
 provides-extras = ["dag"]
@@ -3123,32 +3123,32 @@ docs = [
     { name = "furo", specifier = ">=2024.8.6" },
     { name = "ipython", specifier = ">=8.13.2" },
     { name = "ipywidgets", specifier = ">=8.1.6" },
-    { name = "matplotlib", specifier = ">=3.5.0" },
-    { name = "mkdocstrings", extras = ["python"], specifier = ">=0.30.0" },
-    { name = "networkx", specifier = ">=2.4.0" },
+    { name = "matplotlib", specifier = ">=3.5" },
+    { name = "mkdocstrings", extras = ["python"], specifier = ">=0.30" },
+    { name = "networkx", specifier = ">=2.4" },
     { name = "zensical", specifier = ">=0.0.23" },
 ]
 docs-live = [{ name = "sphinx-autobuild", specifier = ">=2024.10.3" }]
 plugin-list = [
-    { name = "httpx", specifier = ">=0.27.0" },
-    { name = "tabulate", extras = ["widechars"], specifier = ">=0.9.0" },
+    { name = "httpx", specifier = ">=0.27" },
+    { name = "tabulate", extras = ["widechars"], specifier = ">=0.9" },
 ]
 test = [
-    { name = "aiohttp", specifier = ">=3.11.0" },
-    { name = "cloudpickle", specifier = ">=3.0.0" },
-    { name = "coiled", marker = "python_full_version < '3.14'", specifier = ">=1.42.0" },
-    { name = "deepdiff", specifier = ">=7.0.0" },
+    { name = "aiohttp", specifier = ">=3.11" },
+    { name = "cloudpickle", specifier = ">=3" },
+    { name = "coiled", marker = "python_full_version < '3.14'", specifier = ">=1.42" },
+    { name = "deepdiff", specifier = ">=7" },
     { name = "hypothesis", specifier = ">=6.100" },
     { name = "nbmake", specifier = ">=1.5.5" },
-    { name = "networkx", specifier = ">=2.4.0" },
-    { name = "pexpect", specifier = ">=4.9.0" },
-    { name = "pygments", specifier = ">=2.18.0" },
-    { name = "pygraphviz", marker = "sys_platform == 'linux'", specifier = ">=2.0" },
-    { name = "pytest", specifier = ">=8.4.0" },
-    { name = "pytest-cov", specifier = ">=5.0.0" },
-    { name = "pytest-typing", specifier = ">=26.3.0" },
+    { name = "networkx", specifier = ">=2.4" },
+    { name = "pexpect", specifier = ">=4.9" },
+    { name = "pygments", specifier = ">=2.18" },
+    { name = "pygraphviz", marker = "sys_platform == 'linux'", specifier = ">=2" },
+    { name = "pytest", specifier = ">=8.4" },
+    { name = "pytest-cov", specifier = ">=5" },
+    { name = "pytest-typing", specifier = ">=26.3" },
     { name = "pytest-xdist", specifier = ">=3.6.1" },
-    { name = "syrupy", specifier = ">=4.5.0" },
+    { name = "syrupy", specifier = ">=4.5" },
     { name = "ty", specifier = ">=0.0.91" },
 ]
 typing = [{ name = "ty", specifier = ">=0.0.91" }]
