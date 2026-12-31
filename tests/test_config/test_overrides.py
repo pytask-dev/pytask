@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import json
+from typing import Annotated
 
 import pytest
+from msgspec import Meta
 
 from _pytask.config import commands as config_command
 from _pytask.config.resolver import resolve_config
@@ -304,5 +306,49 @@ def test_resolver_parent_non_mapping_error_is_clear(tmp_path):
                 file_values={"settings": {"nested": "scalar"}},
                 overrides=["settings.nested.child=1"],
                 root=tmp_path,
+            ),
+        )
+
+
+def test_override_append_validates_merged_list_constraints(tmp_path):
+    schema = ConfigSchema()
+    schema.register(
+        Option[Annotated[list[int], Meta(max_length=1)]](
+            "items",
+            default=[1],
+        )
+    )
+    with pytest.raises(ConfigurationError, match="items"):
+        resolve_config(
+            schema,
+            ConfigInvocation(command="build", overrides=["items+=[2]"], root=tmp_path),
+        )
+
+
+def test_override_append_validates_merged_tuple_shape(tmp_path):
+    schema = ConfigSchema()
+    schema.register(Option[tuple[int, int]]("pair", default=(1, 2)))
+    with pytest.raises(ConfigurationError, match="Expected `array` of length 2"):
+        resolve_config(
+            schema,
+            ConfigInvocation(
+                command="build", overrides=["pair+=[3, 4]"], root=tmp_path
+            ),
+        )
+
+
+def test_override_append_validates_merged_mapping_constraints(tmp_path):
+    schema = ConfigSchema()
+    schema.register(
+        Option[Annotated[dict[str, int], Meta(max_length=1)]](
+            "settings",
+            default={"a": 1},
+        )
+    )
+    with pytest.raises(ConfigurationError, match="settings"):
+        resolve_config(
+            schema,
+            ConfigInvocation(
+                command="build", overrides=["settings.b=2"], root=tmp_path
             ),
         )

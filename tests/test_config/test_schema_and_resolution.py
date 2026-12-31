@@ -595,3 +595,32 @@ def test_invalid_sources_reported_together(tmp_path, runner, command, monkeypatc
         assert "--verbose" in result.output
     else:
         assert "3 configuration errors" in result.output
+
+
+@pytest.mark.parametrize("command", ["build", "config"])
+def test_invalid_config_file_values_bypass_click_validation(tmp_path, runner, command):
+    _write_pyproject(
+        tmp_path,
+        """
+        [tool.pytask]
+        verbose = "oops"
+        dry_run = "false"
+        task_files = [1]
+        """,
+    )
+    (tmp_path / "task_x.py").write_text("def task_x(): pass\n")
+    args = ["config", "validate"] if command == "config" else ["build"]
+    result = runner.invoke(
+        cli,
+        [
+            *args,
+            "-c",
+            str(tmp_path / "pyproject.toml"),
+        ],
+    )
+    assert result.exit_code == ExitCode.CONFIGURATION_FAILED
+    assert "3 configuration errors" in result.output
+    assert "Invalid value for" not in result.output
+    for key in ("verbose", "dry_run", "task_files"):
+        assert key in result.output
+    assert "pyproject.toml" in result.output

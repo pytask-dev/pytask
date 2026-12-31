@@ -354,26 +354,32 @@ def _format_help_text(  # noqa: C901, PLR0912, PLR0915
             )
             extra.append(_("env var: {var}").format(var=var_str))
 
-    # Temporarily enable resilient parsing to avoid type casting
-    # failing for the default. Might be possible to extend this to
-    # help formatting in general.
-    resilient = ctx.resilient_parsing
-    ctx.resilient_parsing = True
+    help_defaults = ctx.meta.get("pytask_help_defaults", {})
+    if param.name is not None and param.name in help_defaults:
+        default_value = help_defaults[param.name]
+    else:
+        # Temporarily enable resilient parsing to avoid type casting
+        # failing for the default. Might be possible to extend this to
+        # help formatting in general.
+        resilient = ctx.resilient_parsing
+        ctx.resilient_parsing = True
 
-    try:
-        default_value = param.get_default(ctx, call=False)
-    finally:
-        ctx.resilient_parsing = resilient
+        try:
+            default_value = param.get_default(ctx, call=False)
+        finally:
+            ctx.resilient_parsing = resilient
 
-    config_default = getattr(param, "_pytask_config_default", _MISSING)
-    default_map = ctx.default_map
-    has_default_map_value = (
-        default_map is not None and param.name is not None and param.name in default_map
-    )
-    if config_default is not _MISSING and not has_default_map_value:
-        default_value = config_default
-    if _is_unset_click_default(default_value):
-        default_value = None
+        config_default = getattr(param, "_pytask_config_default", _MISSING)
+        default_map = ctx.default_map
+        has_default_map_value = (
+            default_map is not None
+            and param.name is not None
+            and param.name in default_map
+        )
+        if config_default is not _MISSING and not has_default_map_value:
+            default_value = config_default
+        if _is_unset_click_default(default_value):
+            default_value = None
 
     show_default = False
     show_default_is_str = False

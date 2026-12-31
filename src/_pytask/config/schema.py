@@ -98,7 +98,6 @@ class Option(Generic[T]):
     cli: click.Option | None = None
     secret: bool = False
     path_base: bool = False
-    merge: str = "replace"
     deprecated: str | None = None
     alias_deprecation: bool = True
 
@@ -153,7 +152,6 @@ class OptionSpec:
     cli_option: str | None = None
     cli: click.Option | None = None
     aliases: tuple[str, ...] = ()
-    merge: str = "replace"
     secret: bool = False
     plugin: str | None = None
     path_base: bool = False
@@ -182,16 +180,8 @@ class OptionSpec:
                 result = self.converter(value)
             else:
                 result = value
-            if self.expected is not Any:
-                result = msgspec.convert(result, type=self.expected, strict=True)
         except ConfigurationError:
             raise
-        except msgspec.ValidationError as e:
-            msg = str(e)
-            if isinstance(self.expected, type) and issubclass(self.expected, enum.Enum):
-                choices = ", ".join(repr(item.value) for item in self.expected)
-                msg = f"{msg}. Choose one of {choices}."
-            raise ConfigurationError(msg) from None
         except click.ClickException as e:
             msg = e.format_message()
             raise ConfigurationError(msg) from None
@@ -199,6 +189,22 @@ class OptionSpec:
             msg = str(e)
             raise ConfigurationError(msg) from None
         return result
+
+    def validate(self, value: Any) -> Any:
+        """Validate a value against the declared type and constraints."""
+        if self.expected is Any:
+            return value
+        try:
+            return msgspec.convert(value, type=self.expected, strict=True)
+        except msgspec.ValidationError as e:
+            msg = str(e)
+            if isinstance(self.expected, type) and issubclass(self.expected, enum.Enum):
+                choices = ", ".join(repr(item.value) for item in self.expected)
+                msg = f"{msg}. Choose one of {choices}."
+            raise ConfigurationError(msg) from None
+        except Exception as e:  # noqa: BLE001
+            msg = str(e)
+            raise ConfigurationError(msg) from None
 
 
 def _label(t: Any) -> str:
@@ -311,7 +317,6 @@ class ConfigSchema:
             cli_option=cli_name,
             cli=option.cli,
             aliases=option.aliases,
-            merge=option.merge,
             secret=option.secret,
             plugin=plugin,
             path_base=option.path_base,
@@ -386,7 +391,6 @@ class ConfigSchema:
                 "commands": list(spec.commands) if spec.commands else None,
                 "cli_option": spec.cli_option,
                 "aliases": list(spec.aliases) if include_aliases else [],
-                "merge": spec.merge,
                 "secret": spec.secret,
                 "plugin": spec.plugin,
                 "deprecated": spec.deprecated,

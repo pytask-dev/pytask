@@ -51,8 +51,7 @@ def set_defaults_from_config(
 
         schema = build_schema(storage.get())
         params = {param.name: param for param in context.command.params}
-        if context.default_map is None:
-            context.default_map = {}
+        help_defaults = context.meta.setdefault("pytask_help_defaults", {})
         for key, raw in _expand_nested_values(schema, state.file_values).items():
             # Legacy callbacks also inspect non-Click values through ctx.params.
             if key not in params and key not in {"config", "root", "command", "pm"}:
@@ -66,11 +65,17 @@ def set_defaults_from_config(
             parameter = params.get(name)
             if parameter is None:
                 continue
-            context.default_map[name] = (
+            display_value = (
                 [raw]
                 if parameter.multiple and not isinstance(raw, (list, tuple))
                 else raw
             )
+            help_defaults[name] = display_value
+            if spec is None or spec.source != "click":
+                continue
+            if context.default_map is None:
+                context.default_map = {}
+            context.default_map[name] = display_value
     return config_path
 
 

@@ -64,6 +64,14 @@ def _is_mapping_option(spec: OptionSpec) -> bool:
     return spec.type_name.lower() in {"dict", "mapping", "table"}
 
 
+def _mask_spec_error(spec: OptionSpec, error: ConfigurationError) -> ConfigurationError:
+    if spec.secret:
+        return ConfigurationError(
+            f"Invalid value for secret configuration option {spec.key!r}: {REDACTED}"
+        )
+    return error
+
+
 def _convert_spec(
     spec: OptionSpec,
     value: Any,
@@ -73,14 +81,15 @@ def _convert_spec(
 ) -> Any:
     try:
         return spec.convert(value, layer=layer, base_dir=base_dir)
-    except ConfigurationError:
-        if spec.secret:
-            msg = (
-                f"Invalid value for secret configuration option {spec.key!r}: "
-                f"{REDACTED}"
-            )
-            raise ConfigurationError(msg) from None
-        raise
+    except ConfigurationError as e:
+        raise _mask_spec_error(spec, e) from None
+
+
+def _validate_spec(spec: OptionSpec, value: Any) -> Any:
+    try:
+        return spec.validate(value)
+    except ConfigurationError as e:
+        raise _mask_spec_error(spec, e) from None
 
 
 class ResolvedConfig:
@@ -197,6 +206,7 @@ def resolve_config(  # noqa: C901
         try:
             value = spec.default
             value = _convert_spec(spec, value, layer="default", base_dir=None)
+            value = _validate_spec(spec, value)
             resolved.values[spec.key] = ConfigValue(
                 key=spec.key,
                 value=value,
@@ -396,7 +406,8 @@ def _entry_value(
     if entry.path:
         # A converter for a mapping must see the whole updated table exactly once.
         mapping = _update_mapping(spec.key, entry, existing)
-        return _convert_spec(spec, mapping, layer=layer, base_dir=entry.base_dir)
+        value = _convert_spec(spec, mapping, layer=layer, base_dir=entry.base_dir)
+        return _validate_spec(spec, value)
 
     value = entry.value
     if spec.key == "paths":
@@ -405,26 +416,19 @@ def _entry_value(
         if entry.base_dir is not None and layer == "file":
             value = _resolve_relative_path_value(spec, value, entry.base_dir)
         value = _convert_spec(spec, value, layer=layer, base_dir=entry.base_dir)
-    if existing is None:
-        return value
 
-    current = existing.value
-    append = entry.append or spec.merge == "append"
-    if append:
+    if existing is not None and entry.append:
+        current = existing.value
         if isinstance(current, list):
-            return _append_unique(current, value)
-        if isinstance(current, tuple):
-            return (*current, *_as_tuple(value))
-    if (
-        (append or spec.merge == "merge")
-        and isinstance(current, dict)
-        and isinstance(value, Mapping)
-    ):
-        return {**current, **value}
-    if append:
-        msg = f"Option {spec.key!r} does not support '+=' overrides."
-        raise ConfigurationError(msg)
-    return value
+            value = _append_unique(current, value)
+        elif isinstance(current, tuple):
+            value = (*current, *_as_tuple(value))
+        elif isinstance(current, dict) and isinstance(value, Mapping):
+            value = {**current, **value}
+        else:
+            msg = f"Option {spec.key!r} does not support '+=' overrides."
+            raise ConfigurationError(msg)
+    return _validate_spec(spec, value)
 
 
 def _append_unique(current: list[Any], value: Any) -> list[Any]:

@@ -209,6 +209,7 @@ def test_describe_json_and_table(runner):
     assert option["default"] == ["task_*.py"]
     assert "commands" in option
     assert option["aliases"] == []
+    assert "merge" not in option
 
     table_result = runner.invoke(
         config_cli,

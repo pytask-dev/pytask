@@ -189,3 +189,35 @@ def test_unhashable_callable_converter_is_supported(tmp_path):
     schema = _schema_with(Option[int]("count", default=1, converter=Converter()))
     resolved = _resolve(schema, tmp_path, api_values={"count": "2"})
     assert resolved.values["count"].value == 3
+
+
+def test_converter_runs_once_for_append_merge(tmp_path):
+    calls: list[Any] = []
+
+    def convert(value: Any) -> list[int]:
+        calls.append(value)
+        return [int(item) for item in value]
+
+    schema = _schema_with(Option[list[int]]("items", default=[1], converter=convert))
+    resolved = _resolve(schema, tmp_path, overrides=["items+=[2]"])
+    assert resolved.values["items"].value == [1, 2]
+    assert calls == [[1], [2]]
+
+
+def test_nested_mapping_converter_validates_final_merged_value(tmp_path):
+    calls: list[Any] = []
+
+    def convert(value: Any) -> dict[str, str]:
+        calls.append(dict(value))
+        return {str(key): str(item) for key, item in value.items()}
+
+    schema = _schema_with(
+        Option[dict[str, str]](
+            "settings",
+            default={},
+            converter=convert,
+        )
+    )
+    resolved = _resolve(schema, tmp_path, overrides=["settings.a=1"])
+    assert resolved.values["settings"].value == {"a": "1"}
+    assert calls == [{}, {"a": 1}]

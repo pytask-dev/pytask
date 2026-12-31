@@ -118,9 +118,13 @@ argument and validates the result. A default of `None` skips the converter but s
 requires a nullable type. An explicit `None` from Python goes through the converter. A
 converter must also accept the declared non-null default.
 
-Pytask reports independent option errors together with their sources before execution. A
-malformed TOML document or a Click parsing error can stop processing before validation
-begins. Within one option, validation stops at the first error.
+Pytask reports independent option errors together with their sources before execution.
+Configuration-file values are parsed by pytask rather than Click defaults, so they are
+validated once and attributed to the configuration source. Values are converted and
+merged (for example with explicit `+=` overrides or nested mapping overrides) before the
+final validation runs, so constraints also cover the merged result. A malformed TOML
+document or a Click parsing error for an explicit CLI argument can stop processing
+before validation begins. Within one option, validation stops at the first error.
 
 `cli=` is optional. Without it, the option is config-only. With `cli=`, provide a normal
 `click.Option`; pytask copies it onto the commands selected by `Option.commands`. Click

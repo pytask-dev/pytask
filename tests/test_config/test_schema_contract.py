@@ -211,8 +211,9 @@ def test_register_compiles_typed_declarations_under_canonical_keys():
     count_spec = schema._get("count")
     assert count_spec is not None
     assert count_spec.convert(2) == 2
+    assert count_spec.validate(2) == 2
     with pytest.raises(ConfigurationError, match="Expected `int`"):
-        count_spec.convert("2")
+        count_spec.validate("2")
     schema.register(Option[str | None]("optional", default=None))
     with pytest.raises(TypeError, match=r"Option\[T\]"):
         schema.register(Option("untyped", default=1))
@@ -244,6 +245,8 @@ def test_option_metadata_contract_and_click_option_validation():
         cast("Any", Option)("plugins.demo.timeout", 30)
     with pytest.raises(TypeError):
         cast("Any", Option)("plugins.demo.timeout", default=30, unknown=True)
+    with pytest.raises(TypeError, match="merge"):
+        cast("Any", Option[int])("plugins.demo.timeout", default=1, merge="append")
     with pytest.raises(TypeError, match=r"click\.Option"):
         ConfigSchema().register(
             Option[int](
@@ -280,4 +283,4 @@ def test_replacing_option_preserves_validation_type():
     spec = schema._get("items")
     assert spec is not None
     with pytest.raises(ConfigurationError, match=r"Expected .str."):
-        spec.convert([1])
+        spec.validate([1])

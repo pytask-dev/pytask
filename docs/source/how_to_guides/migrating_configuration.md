@@ -95,10 +95,10 @@ Register CLI flags through `cli=click.Option(...)` so pytask derives the configu
 binding from the Click declaration. The configuration `Option` owns the default and
 single-argument converter, and supplies inherited help and command scope; the
 `click.Option` owns CLI parsing and presentation. Specify the resolved type in
-`Option[T]`. Pytask validates each input against that type after applying any explicit
-converter. For example, write `false` instead of `"false"` in TOML for a boolean
-setting. Existing `pytask_extend_command_line_interface` options are still ingested for
-backward compatibility during the transition.
+`Option[T]`. Pytask converts each input and validates the merged result against that
+type using strict `msgspec` validation. For example, write `false` instead of `"false"`
+in TOML for a boolean setting. Existing `pytask_extend_command_line_interface` options
+are still ingested for backward compatibility during the transition.
 
 Existing `pytask_extend_command_line_interface`, `pytask_parse_config` and
 `pytask_post_parse` hooks continue to work for backward compatibility. They receive a
