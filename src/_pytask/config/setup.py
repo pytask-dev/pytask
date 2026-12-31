@@ -110,14 +110,14 @@ def _stable_value(value: Any) -> Any:  # noqa: C901, PLR0911
     return ("repr", repr(value))
 
 
-def _option_signature(spec: Option[Any], option: click.Option) -> tuple[Any, ...]:
+def _option_signature(option: Option[Any], parameter: click.Option) -> tuple[Any, ...]:
     """Return a stable signature for a generated Click option."""
     attrs = tuple(
         (key, _stable_value(value))
-        for key, value in sorted(vars(option).items())
+        for key, value in sorted(vars(parameter).items())
         if not key.startswith("_pytask_")
     )
-    return (spec.key, _stable_value(spec.default), spec.secret, attrs)
+    return (option.key, _stable_value(option.default), option.secret, attrs)
 
 
 def _param_identifiers(param: click.Parameter) -> set[str]:
@@ -169,8 +169,8 @@ def scan_legacy_click_options(schema: ConfigSchema, cli: click.Group) -> None:
 
 def apply_schema_cli(schema: ConfigSchema, cli: click.Group) -> None:
     """Generate Click parameters from schema CLI metadata and bind legacy ones."""
-    for spec in schema._iter_options():
-        _apply_cli_option(cli, spec)
+    for option in schema._iter_options():
+        _apply_cli_option(cli, option)
     scan_legacy_click_options(schema, cli)
 
 
@@ -213,44 +213,44 @@ def _resolve_target_commands(  # noqa: C901
     return unique
 
 
-def _build_click_option(spec: Option[Any], template: click.Option) -> click.Option:
-    option = _copy_cli_option(template)
-    if option.help is None:
-        option.help = spec.help
-    if spec.secret:
-        option.show_default = False
-    option._pytask_config_default = _clone_config_value(spec.default)  # ty: ignore[missing-attribute]
-    return option
+def _build_click_option(option: Option[Any], template: click.Option) -> click.Option:
+    parameter = _copy_cli_option(template)
+    if parameter.help is None:
+        parameter.help = option.help
+    if option.secret:
+        parameter.show_default = False
+    parameter._pytask_config_default = _clone_config_value(option.default)  # ty: ignore[missing-attribute]
+    return parameter
 
 
-def _apply_cli_option(cli: click.Group, spec: Option[Any]) -> None:
-    if spec.cli is None:
+def _apply_cli_option(cli: click.Group, option: Option[Any]) -> None:
+    if option.cli is None:
         return
-    command_keys = spec.commands
+    command_keys = option.commands
     if "*" in command_keys:
         command_keys = ("*",)
     targets = _resolve_target_commands(cli, command_keys)
     for command in targets:
-        option = _build_click_option(spec, spec.cli)
-        signature = _option_signature(spec, option)
+        parameter = _build_click_option(option, option.cli)
+        signature = _option_signature(option, parameter)
         for existing in command.params:
             existing_signature = getattr(existing, "_pytask_cli_signature", None)
             if existing_signature == signature:
                 break
-            shared = _param_identifiers(option) & _param_identifiers(existing)
+            shared = _param_identifiers(parameter) & _param_identifiers(existing)
             if shared:
-                label = option.opts[0] if option.opts else option.name
+                label = parameter.opts[0] if parameter.opts else parameter.name
                 shared_text = ", ".join(repr(item) for item in sorted(shared))
                 msg = (
-                    f"CLI option {label!r} for {spec.key!r} conflicts with an "
+                    f"CLI option {label!r} for {option.key!r} conflicts with an "
                     f"existing option on command {command.name!r}. "
                     f"Conflicting identifiers: {shared_text}."
                 )
                 raise ValueError(msg)
         else:
-            option._pytask_schema_key = spec.key  # ty: ignore[missing-attribute]
-            option._pytask_cli_signature = signature  # ty: ignore[missing-attribute]
-            command.params.append(option)
+            parameter._pytask_schema_key = option.key  # ty: ignore[missing-attribute]
+            parameter._pytask_cli_signature = signature  # ty: ignore[missing-attribute]
+            command.params.append(parameter)
 
 
 def invalidate_schema(pm: PluginManager | None = None) -> None:

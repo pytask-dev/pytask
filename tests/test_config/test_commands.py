@@ -239,7 +239,7 @@ def test_describe_preserves_core_type_labels(runner):
         "export": "choice",
         "hook_module": "list",
         "mode": "choice",
-        "pdbcls": "str",
+        "pdbcls": "str | tuple | None",
         "rank_direction": "choice",
         "show_capture": "choice",
         "tasks": "object",

@@ -174,21 +174,7 @@ def pytask_parse_config(config: Config) -> None:
         + IGNORED_TEMPORARY_FILES_AND_FOLDERS
     )
 
-    if config["stop_after_first_failure"]:
-        stop_origin = config.origins.get("stop_after_first_failure")
-        max_origin = config.origins.get("max_failures")
-        rank = {
-            "default": 0,
-            "file": 1,
-            "override": 2,
-            "cli": 3,
-            "programmatic": 4,
-            "legacy": 5,
-        }
-        stop_rank = rank.get(getattr(stop_origin, "layer", "default"), 0)
-        max_rank = rank.get(getattr(max_origin, "layer", "default"), 0)
-        if max_rank <= stop_rank:
-            config["max_failures"] = 1
+    config._apply_shortcut("stop_after_first_failure", "max_failures", 1)
 
     if config["debug_pytask"]:
         config["pm"].trace.root.setwriter(print)

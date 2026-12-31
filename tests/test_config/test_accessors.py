@@ -47,13 +47,13 @@ def test_config_accessors_and_plugin_state(tmp_path, monkeypatch, pytestconfig):
 
     config = session.config
     assert config.schema is not None
-    spec = config.schema._get("plugins.demo.level")
-    assert spec is not None
-    assert spec._plugin == "demo"
-    assert spec.commands == ("*",)
+    option = config.schema._get("plugins.demo.level")
+    assert option is not None
+    assert option._plugin == "demo"
+    assert option.commands == ("*",)
     assert config.get_value("plugins.demo.level") == 2
     assert config.get_value("level") == 2
-    assert config.has_value("level")
+    assert "level" in config
     origin = config.get_origin("level")
     assert origin is not None
     assert origin.layer == "file"
@@ -72,7 +72,7 @@ def test_config_accessors_and_plugin_state(tmp_path, monkeypatch, pytestconfig):
     assert "plugins.demo.level" in session.config.settings
 
     # Defaults for config-only and omitted keys remain accessible.
-    assert config.has_value("experimental")
+    assert config.get_origin("experimental") is not None
     assert session.config.settings["experimental"] == {}
     enabled = pytestconfig.getoption("--experimental-execution")
     assert config.get_value("experimental") == (

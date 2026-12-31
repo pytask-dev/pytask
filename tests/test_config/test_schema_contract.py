@@ -4,6 +4,7 @@ from dataclasses import FrozenInstanceError
 from dataclasses import replace
 from typing import TYPE_CHECKING
 from typing import Any
+from typing import Literal
 from typing import cast
 
 import click
@@ -63,7 +64,7 @@ def _make_pm(plugin: object) -> PluginManager:
     return pm
 
 
-def test_frozen_schema_rejects_spec_and_default_mutations():
+def test_frozen_schema_isolates_defaults_between_resolutions():
     schema = ConfigSchema()
     schema.register(Option[int]("plugins.demo.level", default=1))
     caller_default = ["a"]
@@ -206,17 +207,14 @@ def test_register_compiles_typed_declarations_under_canonical_keys():
     timeout = Option[int]("plugins.demo.timeout", default=5, aliases=("timeout",))
     count = Option[int]("count", default=1)
     schema.register(timeout, count)
-    spec = schema._get(timeout.key)
-    assert spec is not None
-    assert spec._plugin == "demo"
-    assert spec.default == 5
-    assert spec.aliases == ("timeout",)
-    count_spec = schema._get("count")
-    assert count_spec is not None
-    assert count_spec._convert(2) == 2
-    assert count_spec._validate(2) == 2
+    option = schema._get(timeout.key)
+    assert option is not None
+    assert option._plugin == "demo"
+    assert option.default == 5
+    assert option.aliases == ("timeout",)
+    assert resolve_config(schema, ConfigInvocation("build")).values["count"].value == 1
     with pytest.raises(ConfigurationError, match="Expected `int`"):
-        count_spec._validate("2")
+        resolve_config(schema, ConfigInvocation("build", api_values={"count": "2"}))
     schema.register(Option[str | None]("optional", default=None))
     with pytest.raises(TypeError, match=r"Option\[T\]"):
         schema.register(Option("untyped", default=1))
@@ -239,12 +237,12 @@ def test_option_metadata_contract_and_click_option_validation():
             cli=template,
         )
     )
-    spec = schema._get("plugins.demo.timeout")
-    assert spec is not None
-    assert schema._cli_name(spec) == "seconds"
-    assert spec.cli is not None
-    assert spec.cli is not template
-    assert spec.cli.opts == template.opts
+    option = schema._get("plugins.demo.timeout")
+    assert option is not None
+    assert schema._cli_name(option) == "seconds"
+    assert option.cli is not None
+    assert option.cli is not template
+    assert option.cli.opts == template.opts
 
     with pytest.raises(TypeError):
         cast("Any", Option)("plugins.demo.timeout", 30)
@@ -285,10 +283,10 @@ def test_replacing_option_preserves_validation_type():
     original = Option[list[str]]("items", default=[])
     schema = ConfigSchema()
     schema.register(replace(original, default=["item"]))
-    spec = schema._get("items")
-    assert spec is not None
+    option = schema._get("items")
+    assert option is not None
     with pytest.raises(ConfigurationError, match=r"Expected .str."):
-        spec._validate([1])
+        resolve_config(schema, ConfigInvocation("build", api_values={"items": [1]}))
 
 
 def test_converter_cli_and_metadata_isolation():
@@ -318,3 +316,28 @@ def test_converter_cli_and_metadata_isolation():
         assert result.values["items"].value == {"nested": ["a", "converted"]}
         result.values["items"].value["nested"].append("session")
     assert option.default == {"nested": ["a"]}
+
+
+@pytest.mark.parametrize("source", ["api_values", "file_values", "cli_values"])
+def test_converter_does_not_mutate_caller_containers(source):
+    def mutate(value):
+        value["items"].append(1)
+        return value
+
+    schema = ConfigSchema()
+    schema.register(
+        Option[dict[str, list[int]]]("opts", default={"items": []}, converter=mutate)
+    )
+    data = {"opts": {"items": []}}
+    invocation = ConfigInvocation("build")
+    getattr(invocation, source).update(data)
+    for _ in range(2):
+        result = resolve_config(schema, invocation)
+        assert result.values["opts"].value == {"items": [1]}
+        assert data == {"opts": {"items": []}}
+
+
+def test_describe_includes_all_worker_count_choices():
+    schema = ConfigSchema()
+    schema.register(Option[int | Literal["auto"] | None]("workers", default=None))
+    assert schema._as_dict()["workers"]["type"] == "int | 'auto' | None"

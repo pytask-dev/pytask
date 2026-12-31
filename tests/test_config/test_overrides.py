@@ -288,7 +288,7 @@ def test_nested_mapping_alias_override_merges_and_warns(tmp_path):
 def test_resolver_rejects_nested_override_on_scalar_schema_option(tmp_path):
     schema = ConfigSchema()
     schema.register(Option[int]("count", default=1))
-    with pytest.raises(ConfigurationError, match="not mapping-valued"):
+    with pytest.raises(ConfigurationError, match="not a mapping"):
         resolve_config(
             schema,
             ConfigInvocation(command="build", overrides=["count.foo=1"], root=tmp_path),
@@ -352,3 +352,36 @@ def test_override_append_validates_merged_mapping_constraints(tmp_path):
                 command="build", overrides=["settings.b=2"], root=tmp_path
             ),
         )
+
+
+@pytest.mark.parametrize(
+    "option",
+    [
+        Option[bool | str | None]("flag", default=None),
+        Option[str | bool | None]("flag", default=None),
+    ],
+)
+def test_override_accepts_strings_in_either_union_order(option):
+    schema = ConfigSchema()
+    schema.register(option)
+    result = resolve_config(schema, ConfigInvocation("build", overrides=["flag=yes"]))
+    assert result.values["flag"].value == "yes"
+
+
+@pytest.mark.parametrize(
+    "option",
+    [
+        Option[dict[str, int] | None]("options", default=None),
+        Option[None | dict[str, int]]("options", default=None),
+    ],
+)
+def test_nested_override_uses_resolved_mapping(option):
+    schema = ConfigSchema()
+    schema.register(option)
+    invocation = ConfigInvocation(
+        "build", file_values={"options": {"a": 1}}, overrides=["options.b=2"]
+    )
+    assert resolve_config(schema, invocation).values["options"].value == {
+        "a": 1,
+        "b": 2,
+    }

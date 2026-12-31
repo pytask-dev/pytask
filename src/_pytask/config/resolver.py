@@ -2,12 +2,16 @@
 
 from __future__ import annotations
 
+import enum
 import tomllib
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 from typing import Any
+
+import click
+import msgspec
 
 from _pytask.config.compat import warn_alias
 from _pytask.config.diagnostics import file_origin
@@ -62,36 +66,6 @@ def _scrub_secret(text: str, secret_value: Any) -> str:
     return text
 
 
-def _is_mapping_option(spec: Option[Any]) -> bool:
-    if isinstance(spec.default, Mapping):
-        return True
-    return spec._type_name.lower() in {"dict", "mapping", "table"}
-
-
-def _mask_spec_error(
-    spec: Option[Any], error: ConfigurationError
-) -> ConfigurationError:
-    if spec.secret:
-        return ConfigurationError(
-            f"Invalid value for secret configuration option {spec.key!r}: {REDACTED}"
-        )
-    return error
-
-
-def _convert_spec(spec: Option[Any], value: Any, *, layer: str) -> Any:
-    try:
-        return spec._convert(value, layer=layer)
-    except ConfigurationError as e:
-        raise _mask_spec_error(spec, e) from None
-
-
-def _validate_spec(spec: Option[Any], value: Any) -> Any:
-    try:
-        return spec._validate(value)
-    except ConfigurationError as e:
-        raise _mask_spec_error(spec, e) from None
-
-
 class ResolvedConfig:
     """Resolved configuration with provenance."""
 
@@ -112,10 +86,10 @@ class ResolvedConfig:
     def redact_text(self, text: str) -> str:
         """Scrub resolved secret values from arbitrary diagnostic text."""
         schema = self.schema
-        for spec in schema._iter_options():
-            if not spec.secret:
+        for option in schema._iter_options():
+            if not option.secret:
                 continue
-            config_value = self.values.get(spec.key)
+            config_value = self.values.get(option.key)
             if config_value is not None:
                 text = _scrub_secret(text, config_value.value)
         return text
@@ -126,10 +100,10 @@ class ResolvedConfig:
         schema = self.schema
         for key in sorted(self.values):
             cv = self.values[key]
-            spec = schema._get(key)
+            option = schema._get(key)
             value: Any = (
                 REDACTED
-                if redact and spec is not None and spec.secret
+                if redact and option is not None and option.secret
                 else _jsonable(cv.value)
             )
             out.append(
@@ -186,23 +160,23 @@ def resolve_config(  # noqa: C901
 
     issues: list[ValidationIssue] = []
     # Defaults layer.
-    for spec in schema._iter_options():
+    for option in schema._iter_options():
         origin = Origin(
             "default",
             "default",
-            detail=f"default from {spec._plugin or 'pytask'}",
+            detail=f"default from {option._plugin or 'pytask'}",
         )
         try:
-            value = _clone_config_value(spec.default)
-            value = _convert_spec(spec, value, layer="default")
-            value = _validate_spec(spec, value)
-            resolved.values[spec.key] = ConfigValue(
-                key=spec.key,
+            value = _entry_value(
+                option, RawEntry(option.key, option.default, origin), None
+            )
+            resolved.values[option.key] = ConfigValue(
+                key=option.key,
                 value=value,
                 origin=origin,
             )
         except ConfigurationError as e:
-            issues.append(ValidationIssue(spec.key, origin, str(e)))
+            issues.append(ValidationIssue(option.key, origin, str(e)))
 
     if file_path is not None and file_table == "tool.pytask.ini_options":
         resolved.deprecated.append(
@@ -311,23 +285,16 @@ def _parse_override(schema: ConfigSchema, token: str) -> RawEntry:
     if not key:
         msg = "Invalid override. Missing key before '='."
         raise ConfigurationError(msg)
-    spec, nested = schema._match_key(key)
-    if spec is None:
+    option, nested = schema._match_key(key)
+    if option is None:
         suggestion = schema._nearest(key)
         hint = f" Did you mean {suggestion!r}?" if suggestion else ""
         msg = f"Unknown configuration option {key!r}.{hint}"
         raise ConfigurationError(msg)
-    if nested:
-        if not _is_mapping_option(spec):
-            msg = (
-                f"Option {spec.key!r} is not mapping-valued and does not "
-                f"support nested override {key!r}."
-            )
-            raise ConfigurationError(msg)
-        if any(not part for part in nested):
-            msg = f"Invalid nested override key {key!r}."
-            raise ConfigurationError(msg)
-    value = _parse_override_value(spec, raw_value)
+    if any(not part for part in nested):
+        msg = f"Invalid nested override key {key!r}."
+        raise ConfigurationError(msg)
+    value = _parse_override_value(raw_value)
     origin_ref = f"-O {key}{sign}"
     source = f"-O {key}{sign.removesuffix('=')}"
     origin = Origin("override", origin_ref, detail=source)
@@ -336,17 +303,13 @@ def _parse_override(schema: ConfigSchema, token: str) -> RawEntry:
     return RawEntry(key, value, origin, append=sign == "+=", path=nested)
 
 
-def _parse_override_value(spec: Option[Any], raw: str) -> Any:
-    """Parse TOML literals, allowing unquoted strings except for boolean options."""
+def _parse_override_value(raw: str) -> Any:
+    """Parse TOML literals and leave unquoted strings for the option converter."""
     text = raw.strip()
     try:
         return tomllib.loads(f"value = {text}")["value"]
     except tomllib.TOMLDecodeError:
-        if spec._type_name not in {"bool", "boolean"}:
-            return text
-        value = REDACTED if spec.secret else repr(raw)
-        msg = f"{spec.key}: expected a TOML boolean (true/false), got {value}."
-        raise ConfigurationError(msg) from None
+        return text
 
 
 def _apply_entry(
@@ -362,36 +325,36 @@ def _apply_entry(
     )
     if entry.path:
         lookup_key = original_key.rsplit(".", len(entry.path))[0]
-    spec = schema._get(lookup_key)
-    if spec is None:
+    option = schema._get(lookup_key)
+    if option is None:
         # Legacy/unknown key; keep raw and warn after legacy hooks if untouched.
         resolved.unknown[original_key] = entry
         return
 
     origin = entry.origin
 
-    canonical = spec.key
+    canonical = option.key
     if lookup_key != canonical:
-        warn_alias(resolved, spec, entry)
+        warn_alias(resolved, option, entry)
 
-    if spec.deprecated:
-        resolved.deprecated.append(f"{spec.deprecated} ({origin})")
+    if option.deprecated:
+        resolved.deprecated.append(f"{option.deprecated} ({origin})")
 
     # File settings are shared across commands. Explicit inputs are command-specific.
     if (
-        "*" not in spec.commands
-        and resolved.command not in spec.commands
+        "*" not in option.commands
+        and resolved.command not in option.commands
         and entry.origin.layer in {"cli", "override"}
     ):
-        commands = ", ".join(spec.commands)
+        commands = ", ".join(option.commands)
         msg = (
-            f"Option {spec.key!r} is only available for the command(s): "
+            f"Option {option.key!r} is only available for the command(s): "
             f"{commands}. Active command: {resolved.command}."
         )
         raise ConfigurationError(msg)
 
     existing = resolved.values.get(canonical)
-    value = _entry_value(spec, entry, existing)
+    value = _entry_value(option, entry, existing)
     resolved.values[canonical] = ConfigValue(
         key=canonical,
         value=value,
@@ -401,37 +364,67 @@ def _apply_entry(
 
 
 def _entry_value(
-    spec: Option[Any],
+    option: Option[Any],
     entry: RawEntry,
     existing: ConfigValue[Any] | None,
 ) -> Any:
+    """Convert, merge, then validate each source with the same error handling."""
+    expected = option._value_type
+    try:
+        value = _prepare_value(option, entry, existing)
+        if expected is Any:
+            return value
+        return msgspec.convert(value, type=expected, strict=True)
+    except Exception as e:  # noqa: BLE001
+        if option.secret:
+            msg = (
+                f"Invalid value for secret configuration option {option.key!r}: "
+                f"{REDACTED}"
+            )
+        elif isinstance(e, click.ClickException):
+            msg = e.format_message()
+        elif (
+            isinstance(e, msgspec.ValidationError)
+            and isinstance(expected, type)
+            and issubclass(expected, enum.Enum)
+        ):
+            choices = ", ".join(repr(item.value) for item in expected)
+            msg = f"{e}. Choose one of {choices}."
+        else:
+            msg = str(e)
+        raise ConfigurationError(msg) from None
+
+
+def _prepare_value(
+    option: Option[Any], entry: RawEntry, existing: ConfigValue[Any] | None
+) -> Any:
     layer = entry.origin.layer
     if entry.path:
-        # A converter for a mapping must see the whole updated table exactly once.
-        mapping = _update_mapping(spec.key, entry, existing)
-        value = _convert_spec(spec, mapping, layer=layer)
-        return _validate_spec(spec, value)
+        # A mapping converter sees the entire updated table exactly once.
+        mapping = _update_mapping(option.key, entry, existing)
+        return option._convert_input(_clone_config_value(mapping), layer)
 
-    value = entry.value
-    if spec.key == "paths":
+    value = _clone_config_value(entry.value)
+    if layer == "default" and value is None:
+        return None
+    if option.key == "paths" and layer != "default":
         value = _convert_paths(value, layer, entry.base_dir)
     else:
         if entry.base_dir is not None and layer == "file":
-            value = _resolve_relative_path_value(spec, value, entry.base_dir)
-        value = _convert_spec(spec, value, layer=layer)
+            value = _resolve_relative_path_value(option, value, entry.base_dir)
+        value = option._convert_input(value, layer)
 
-    if existing is not None and entry.append:
-        current = existing.value
-        if isinstance(current, list):
-            value = _append_unique(current, value)
-        elif isinstance(current, tuple):
-            value = (*current, *_as_tuple(value))
-        elif isinstance(current, dict) and isinstance(value, Mapping):
-            value = {**current, **value}
-        else:
-            msg = f"Option {spec.key!r} does not support '+=' overrides."
-            raise ConfigurationError(msg)
-    return _validate_spec(spec, value)
+    if existing is None or not entry.append:
+        return value
+    current = existing.value
+    if isinstance(current, list):
+        return _append_unique(current, value)
+    if isinstance(current, tuple):
+        return (*current, *_as_tuple(value))
+    if isinstance(current, dict) and isinstance(value, Mapping):
+        return {**current, **value}
+    msg = f"Option {option.key!r} does not support '+=' overrides."
+    raise ConfigurationError(msg)
 
 
 def _append_unique(current: list[Any], value: Any) -> list[Any]:
@@ -511,8 +504,10 @@ def _convert_paths(value: Any, layer: str, base_dir: Path | None) -> list[Path]:
         raise ConfigurationError(str(e)) from None
 
 
-def _resolve_relative_path_value(spec: Option[Any], value: Any, base_dir: Path) -> Any:
-    if spec.path_base and isinstance(value, str):
+def _resolve_relative_path_value(
+    option: Option[Any], value: Any, base_dir: Path
+) -> Any:
+    if option.path_base and isinstance(value, str):
         p = Path(value)
         if not p.is_absolute():
             return base_dir / p
@@ -540,8 +535,8 @@ def _finalize_paths(
 def _finalize_path_base_values(resolved: ResolvedConfig) -> None:
     """Anchor relative path options at the configuration root."""
     for key, config_value in list(resolved.values.items()):
-        spec = resolved.schema._get(key)
-        if spec is None or not spec.path_base:
+        option = resolved.schema._get(key)
+        if option is None or not option.path_base:
             continue
         value = config_value.value
         if not isinstance(value, Path):

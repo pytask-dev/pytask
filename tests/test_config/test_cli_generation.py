@@ -91,10 +91,10 @@ def test_default_cli_option_is_generated_on_all_commands():
     schema = build_schema(_make_pm(SchemaPlugin(configure)), cli=cli)
 
     assert schema._frozen
-    spec = schema._get("plugins.demo.level")
-    assert spec is not None
-    assert spec._plugin == "demo"
-    assert spec.commands == ("*",)
+    option = schema._get("plugins.demo.level")
+    assert option is not None
+    assert option._plugin == "demo"
+    assert option.commands == ("*",)
 
     for name in ("build", "clean", "lock accept"):
         command = _command(cli, name)

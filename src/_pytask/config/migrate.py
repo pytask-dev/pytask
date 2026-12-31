@@ -279,10 +279,10 @@ def _migrate_document(  # noqa: C901, PLR0912, PLR0915
 
     has_secrets = False
     for key in _expand_nested_values(schema, pytask):
-        spec = schema._get(key)
-        if spec is None:
+        option = schema._get(key)
+        if option is None:
             messages.append(f"Unknown key left at [tool.pytask]: {key}")
-        elif spec.secret:
+        elif option.secret:
             has_secrets = True
     return messages, has_secrets
 

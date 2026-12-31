@@ -102,20 +102,7 @@ def pytask_parse_config(config: Config) -> None:
     Note that, ``-s`` is a shortcut for ``--capture=no``.
 
     """
-    if config["s"]:
-        origins = config.origins
-        rank = {
-            "default": 0,
-            "file": 1,
-            "override": 2,
-            "cli": 3,
-            "programmatic": 4,
-            "legacy": 5,
-        }
-        rank_s = rank.get(getattr(origins.get("s"), "layer", "default"), 0)
-        rank_capture = rank.get(getattr(origins.get("capture"), "layer", "default"), 0)
-        if rank_capture <= rank_s:
-            config.set_value("capture", CaptureMethod.NO, origin=origins.get("s"))
+    config._apply_shortcut("s", "capture", CaptureMethod.NO)
 
 
 def _readline_workaround() -> None:

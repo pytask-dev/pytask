@@ -114,12 +114,12 @@ def _selected_entries(
         token = raw_key.strip()
         if not token:
             continue
-        spec, path = resolved.schema._match_key(token)
-        key = spec.key if spec else token
+        option, path = resolved.schema._match_key(token)
+        key = option.key if option else token
         if key in by_key and not path:
             selected[key] = by_key[key]
             continue
-        if spec and path and key in resolved.values:
+        if option and path and key in resolved.values:
             value = resolved.values[key].value
             for part in path:
                 if not isinstance(value, Mapping) or part not in value:
@@ -130,7 +130,7 @@ def _selected_entries(
                 selected[nested] = {
                     **by_key[key],
                     "key": nested,
-                    "value": REDACTED if spec.secret else _jsonable(value),
+                    "value": REDACTED if option.secret else _jsonable(value),
                 }
                 continue
 
@@ -265,23 +265,23 @@ def show_command(  # noqa: PLR0913, PLR0917
         _print_text_entries(resolved, entries, show_origin=show_origin)
 
 
-def _describe_matches_plugin(spec: Option[Any], plugin: str) -> bool:
+def _describe_matches_plugin(option: Option[Any], plugin: str) -> bool:
     if plugin == "core":
-        return spec._plugin is None
-    if spec._plugin is not None and (
-        spec._plugin == plugin or spec._plugin.startswith(plugin + ".")
+        return option._plugin is None
+    if option._plugin is not None and (
+        option._plugin == plugin or option._plugin.startswith(plugin + ".")
     ):
         return True
     return (
-        spec.key == plugin
-        or spec.key.startswith(plugin + ".")
-        or spec.key.startswith(f"plugins.{plugin}.")
+        option.key == plugin
+        or option.key.startswith(plugin + ".")
+        or option.key.startswith(f"plugins.{plugin}.")
     )
 
 
-def _describe_matches_key(spec: Option[Any], key: str) -> bool:
+def _describe_matches_key(option: Option[Any], key: str) -> bool:
     needle = key.lower()
-    candidates = [spec.key, *spec.aliases]
+    candidates = [option.key, *option.aliases]
     return any(needle in candidate.lower() for candidate in candidates)
 
 
@@ -315,43 +315,43 @@ def describe_command(
         return
 
     metadata = schema._as_dict()
-    specs = schema._iter_options()
+    options = schema._iter_options()
     if keys:
-        specs = [
-            spec
-            for spec in specs
-            if any(_describe_matches_key(spec, key) for key in keys)
+        options = [
+            option
+            for option in options
+            if any(_describe_matches_key(option, key) for key in keys)
         ]
     if plugins:
-        specs = [
-            spec
-            for spec in specs
-            if any(_describe_matches_plugin(spec, plugin) for plugin in plugins)
+        options = [
+            option
+            for option in options
+            if any(_describe_matches_plugin(option, plugin) for plugin in plugins)
         ]
 
     if output_format.lower() == "json":
-        payload = {"options": [metadata[spec.key] for spec in specs]}
+        payload = {"options": [metadata[option.key] for option in options]}
         click.echo(json.dumps(payload, indent=2, sort_keys=True, default=str))
         return
 
-    if not specs:
+    if not options:
         click.echo("No matching configuration options.")
         return
 
-    for index, spec in enumerate(specs):
+    for index, option in enumerate(options):
         if index:
             click.echo()
-        option = metadata[spec.key]
-        commands = ", ".join(option["commands"]) if option["commands"] else "-"
-        aliases = ", ".join(option["aliases"]) if option["aliases"] else "-"
-        click.echo(option["key"])
-        click.echo(f"  type: {option['type']}")
-        click.echo(f"  default: {_format_value(option['default'])}")
+        details = metadata[option.key]
+        commands = ", ".join(details["commands"]) if details["commands"] else "-"
+        aliases = ", ".join(details["aliases"]) if details["aliases"] else "-"
+        click.echo(details["key"])
+        click.echo(f"  type: {details['type']}")
+        click.echo(f"  default: {_format_value(details['default'])}")
         click.echo(f"  commands: {commands}")
-        click.echo(f"  cli_option: {option['cli_option'] or '-'}")
+        click.echo(f"  cli_option: {details['cli_option'] or '-'}")
         click.echo(f"  aliases: {aliases}")
-        click.echo(f"  plugin: {option['plugin'] or '-'}")
-        click.echo(f"  help: {option['help']}")
+        click.echo(f"  plugin: {details['plugin'] or '-'}")
+        click.echo(f"  help: {details['help']}")
 
 
 @config_group.command("validate")

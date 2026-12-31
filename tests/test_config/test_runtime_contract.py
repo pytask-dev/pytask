@@ -88,7 +88,7 @@ def test_typed_lookup_through_config_and_settings(tmp_path):
     assert config[key] == 4
     assert config["plugins.demo.level"] == 4
     assert config["level"] == 4
-    assert config.has_value(key)
+    assert key in config
 
     config_value = config.get_config_value(key)
     assert config_value.key == "plugins.demo.level"
@@ -167,7 +167,7 @@ def test_runtime_adapter_pop_and_deletion_do_not_resurrect_values(tmp_path):
     assert config.pop("plugins.demo.level", "fallback") == "fallback"
     assert config.get("level", "fallback") == "fallback"
     assert config.get_value("level", "fallback") == "fallback"
-    assert not config.has_value("level")
+    assert config.get_origin("level") is None
     assert config.get_origin("level") is None
     with pytest.raises(KeyError):
         config["level"]

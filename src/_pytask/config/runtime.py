@@ -134,10 +134,6 @@ class _SchemaLookup:
         msg = f"Configuration option {key!r} is not defined."
         raise KeyError(msg)
 
-    def has_value(self, key: str | Option[Any]) -> bool:
-        """Return whether a configuration value exists."""
-        return self._canonical(key) in self._entries
-
     @overload
     def get_config_value(self, key: Option[T]) -> ConfigValue[T]: ...
 
@@ -184,10 +180,24 @@ class Config(_SchemaLookup, MutableMapping[str, Any]):
         self._touched.add(key)
         return super()._canonical(key)
 
-    @property
-    def origins(self) -> dict[str, Origin]:
-        """Return effective canonical origins."""
-        return {key: entry.origin for key, entry in self._entries.items()}
+    def _apply_shortcut(self, flag: str, target: str, value: Any) -> None:
+        """Apply a shortcut unless a higher-priority source set the target."""
+        if not self[flag]:
+            return
+        rank = {
+            "default": 0,
+            "file": 1,
+            "override": 2,
+            "cli": 3,
+            "programmatic": 4,
+            "legacy": 5,
+        }
+        source = self.get_origin(flag)
+        current = self.get_origin(target)
+        if source and (
+            current is None or rank.get(current.layer, 0) <= rank.get(source.layer, 0)
+        ):
+            self.set_value(target, value, origin=source)
 
     @overload
     def __getitem__(self, key: Option[T]) -> T: ...
@@ -222,8 +232,8 @@ class Config(_SchemaLookup, MutableMapping[str, Any]):
             if key in _OMIT_DEFAULTS and entry.origin.layer == "default":
                 continue
             yield key
-            if self.schema and (spec := self.schema._get(key)):
-                yield from spec.aliases
+            if self.schema and (option := self.schema._get(key)):
+                yield from option.aliases
 
     def __len__(self) -> int:
         return sum(1 for _ in self)
@@ -248,7 +258,7 @@ class Config(_SchemaLookup, MutableMapping[str, Any]):
         """Set a legacy effective value without changing resolved settings."""
         canonical = self._canonical(key)
         previous = self._entries.get(canonical)
-        if previous is None and self.settings.has_value(canonical):
+        if previous is None and self.settings.get_origin(canonical) is not None:
             previous = self.settings.get_config_value(canonical)
             self._entries[canonical] = previous
         if previous is None:

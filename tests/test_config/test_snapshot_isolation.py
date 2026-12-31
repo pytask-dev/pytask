@@ -166,6 +166,9 @@ def test_stop_after_first_failure_precedence_keeps_original_snapshot(tmp_path):
     session = build(paths=tmp_path)
     assert session.exit_code == ExitCode.OK
     assert session.config["max_failures"] == 1
+    assert session.config.get_origin("max_failures") == session.config.get_origin(
+        "stop_after_first_failure"
+    )
     assert session.config.settings.get_value("max_failures") == 5
     assert (
         session.config.settings.get_config_value("max_failures").origin.layer == "file"

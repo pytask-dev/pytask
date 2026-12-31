@@ -10,18 +10,18 @@ from dataclasses import replace
 from difflib import get_close_matches
 from pathlib import Path
 from types import GenericAlias
+from types import UnionType
 from typing import TYPE_CHECKING
 from typing import Annotated
 from typing import Any
 from typing import Generic
+from typing import Literal
 from typing import TypeVar
+from typing import Union
 from typing import get_args
 from typing import get_origin
 
 import click
-import msgspec
-
-from _pytask.exceptions import ConfigurationError
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -146,45 +146,6 @@ class Option(Generic[T]):
     def _convert_input(self, value: Any, _layer: str, /) -> Any:
         return self.converter(value) if self.converter is not None else value
 
-    def _convert(
-        self,
-        value: Any,
-        *,
-        layer: str = "value",
-    ) -> Any:
-        try:
-            if layer == "default" and value is None:
-                result = value
-            else:
-                result = self._convert_input(value, layer)
-        except ConfigurationError:
-            raise
-        except click.ClickException as e:
-            msg = e.format_message()
-            raise ConfigurationError(msg) from None
-        except Exception as e:  # noqa: BLE001
-            msg = str(e)
-            raise ConfigurationError(msg) from None
-        return result
-
-    def _validate(self, value: Any) -> Any:
-        """Validate a value against the declared type and constraints."""
-        if self._value_type is Any:
-            return value
-        try:
-            return msgspec.convert(value, type=self._value_type, strict=True)
-        except msgspec.ValidationError as e:
-            msg = str(e)
-            if isinstance(self._value_type, type) and issubclass(
-                self._value_type, enum.Enum
-            ):
-                choices = ", ".join(repr(item.value) for item in self._value_type)
-                msg = f"{msg}. Choose one of {choices}."
-            raise ConfigurationError(msg) from None
-        except Exception as e:  # noqa: BLE001
-            msg = str(e)
-            raise ConfigurationError(msg) from None
-
 
 def _clone_config_value(value: Any) -> Any:
     """Clone nested configuration containers while preserving leaf objects."""
@@ -209,8 +170,12 @@ def _label(t: Any) -> str:
         t = get_args(t)[0]
     if t is Any:
         return "object"
-    if type(None) in get_args(t):
-        t = get_args(t)[0]
+    if get_origin(t) in (UnionType, Union):
+        return " | ".join(_label(member) for member in get_args(t))
+    if get_origin(t) is Literal:
+        return " | ".join(map(repr, get_args(t)))
+    if t is type(None):
+        return "None"
     t = get_origin(t) or t
     if isinstance(t, type) and issubclass(t, enum.Enum):
         return "choice"
@@ -315,21 +280,23 @@ class ConfigSchema:
         for alias in option.aliases:
             self._aliases[alias] = key
 
-    def _bind_click(self, spec: Option[Any], name: str, command: str) -> None:
+    def _bind_click(self, option: Option[Any], name: str, command: str) -> None:
         """Bind an existing CLI parameter to its canonical option."""
         self._ensure_mutable()
-        commands = spec.commands
+        commands = option.commands
         if "*" not in commands and command not in commands:
             commands = (*commands, command)
-        self._options[spec.key] = replace(spec, commands=commands)
-        self._cli_keys[name] = spec.key
+        self._options[option.key] = replace(option, commands=commands)
+        self._cli_keys[name] = option.key
 
-    def _cli_name(self, spec: Option[Any]) -> str | None:
-        return (
-            spec.cli.name
-            if spec.cli
-            else next((n for n, k in self._cli_keys.items() if k == spec.key), None)
-        )
+    def _cli_name(self, option: Option[Any]) -> str | None:
+        if option.cli is not None:
+            return option.cli.name
+        # A legacy parameter can bind the canonical name or a declared alias.
+        for name in (option.key, *option.aliases):
+            if self._cli_keys.get(name) == option.key:
+                return name
+        return None
 
     def _get(self, key: str) -> Option[Any] | None:
         """Get an option by canonical key or alias."""
@@ -343,10 +310,10 @@ class ConfigSchema:
         """Find the longest registered key or alias and any remaining table path."""
         prefix = key
         while prefix:
-            spec = self._get(prefix)
-            if spec is not None:
+            option = self._get(prefix)
+            if option is not None:
                 path = () if prefix == key else tuple(key[len(prefix) + 1 :].split("."))
-                return spec, path
+                return option, path
             prefix = prefix.rpartition(".")[0]
         return None, ()
 
@@ -372,20 +339,20 @@ class ConfigSchema:
     def _as_dict(self, *, include_aliases: bool = True) -> dict[str, Any]:
         """Serialize registry metadata."""
         result: dict[str, Any] = {}
-        for spec in self._iter_options():
+        for option in self._iter_options():
             entry = {
-                "key": spec.key,
-                "type": spec._type_name,
-                "default": REDACTED if spec.secret else _jsonable(spec.default),
-                "help": spec.help,
-                "commands": list(spec.commands) if spec.commands else None,
-                "cli_option": self._cli_name(spec),
-                "aliases": list(spec.aliases) if include_aliases else [],
-                "secret": spec.secret,
-                "plugin": spec._plugin,
-                "deprecated": spec.deprecated,
+                "key": option.key,
+                "type": option._type_name,
+                "default": REDACTED if option.secret else _jsonable(option.default),
+                "help": option.help,
+                "commands": list(option.commands) if option.commands else None,
+                "cli_option": self._cli_name(option),
+                "aliases": list(option.aliases) if include_aliases else [],
+                "secret": option.secret,
+                "plugin": option._plugin,
+                "deprecated": option.deprecated,
             }
-            result[spec.key] = entry
+            result[option.key] = entry
         return result
 
 

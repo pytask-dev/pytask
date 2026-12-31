@@ -97,11 +97,11 @@ def bind_legacy_parameter(
         return
     if getattr(param, "hidden", False) or not param.expose_value:
         return
-    spec = schema._get(schema._resolve_cli_name(name))
-    if spec is None:
+    option = schema._get(schema._resolve_cli_name(name))
+    if option is None:
         multiple = bool(getattr(param, "multiple", False))
         default = _normalize_click_default(param.default, multiple=multiple)
-        spec = _LegacyOption(
+        option = _LegacyOption(
             name,
             _value_type=Any,
             legacy_converter=_click_converter(param, multiple=multiple),
@@ -111,7 +111,7 @@ def bind_legacy_parameter(
             commands=(command,),
             path_base=isinstance(param.type, click.Path),
         )
-    schema._bind_click(spec, name, command)
+    schema._bind_click(option, name, command)
 
 
 def _normalize_click_default(value: Any, *, multiple: bool) -> Any:
@@ -209,8 +209,8 @@ def overlay_raw_config(
         origin = config.settings.get_origin(key)
         if origin is not None and origin.layer == "override":
             continue
-        spec = schema._get(key)
-        if spec is None or _same_config_value(value, spec.default):
+        option = schema._get(key)
+        if option is None or _same_config_value(value, option.default):
             continue
         if key in config and _same_config_value(config.get(key), value):
             continue
@@ -234,14 +234,12 @@ def unknown_messages(
     return messages
 
 
-def warn_alias(resolved: ResolvedConfig, spec: Option[Any], entry: RawEntry) -> None:
+def warn_alias(resolved: ResolvedConfig, option: Option[Any], entry: RawEntry) -> None:
     """Warn for old input names while keeping declared CLI spellings valid."""
-    if not spec.alias_deprecation:
+    if not option.alias_deprecation:
         return
-    if entry.origin.layer == "cli" and entry.key == resolved.schema._cli_name(spec):
-        return
-    message = spec.deprecated or (
+    message = option.deprecated or (
         f"Configuration option {entry.key!r} is deprecated and will be "
-        f"removed in pytask 0.9; use {spec.key!r}."
+        f"removed in pytask 0.9; use {option.key!r}."
     )
     resolved.deprecated.append(f"{message} (from {entry.origin})")

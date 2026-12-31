@@ -58,11 +58,11 @@ def set_defaults_from_config(
             if key not in params and key not in {"config", "root", "command", "pm"}:
                 context.params[key] = raw
 
-            spec = schema._get(key)
-            if spec is not None and spec.secret:
+            option = schema._get(key)
+            if option is not None and option.secret:
                 # Click's conversion errors would print the raw file value.
                 continue
-            name = (schema._cli_name(spec) or key) if spec else key
+            name = (schema._cli_name(option) or key) if option else key
             parameter = params.get(name)
             if parameter is None:
                 continue
@@ -72,7 +72,7 @@ def set_defaults_from_config(
                 else raw
             )
             help_defaults[name] = display_value
-            if not isinstance(spec, _LegacyOption):
+            if not isinstance(option, _LegacyOption):
                 continue
             if context.default_map is None:
                 context.default_map = {}

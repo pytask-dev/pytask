@@ -5,7 +5,11 @@ hooks and stored on [`pytask.Session`](core_classes_and_exceptions.md). `Config`
 mutable compatibility view over the effective runtime values; `session.config.settings` is a
 read-only view of the original resolved settings snapshot. `config.stash` holds a typed
 process-local [`Stash`](utilities_and_typing.md#pytask.Stash) for derived plugin state.
-New plugins should prefer the schema-aware accessors and `config.stash`.
+Use `config[OPTION]` for the effective value and `config.settings[OPTION]` for the
+original value. Use `config.get_value(OPTION, fallback)` when you need an isolated
+copy or a fallback. It also includes defaults hidden from the legacy mapping.
+`config.get_origin(OPTION)` returns the winning source. For the value together with
+its source and earlier sources, use `config.get_config_value(OPTION)`.
 
 ## Accessors and plugin state
 
