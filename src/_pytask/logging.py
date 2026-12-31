@@ -8,6 +8,7 @@ import logging
 import platform
 import sys
 from collections import deque
+from functools import partial
 from pathlib import Path
 from threading import Lock
 from threading import get_ident
@@ -80,9 +81,10 @@ def pytask_config_schema(schema: ConfigSchema) -> None:
             commands=("build",),
             cli=click.Option(["--log-cli/--no-log-cli"], is_flag=True),
         ),
-        Option[int | str | None](
+        Option[int | None](
             "log_cli_level",
             default=None,
+            converter=partial(_parse_log_level, option_name="log_cli_level"),
             help="CLI logging level.",
             commands=("build",),
             cli=click.Option(["--log-cli-level"], metavar="LEVEL"),
@@ -108,9 +110,10 @@ def pytask_config_schema(schema: ConfigSchema) -> None:
             commands=("build",),
             cli=click.Option(["--show-locals"], is_flag=True),
         ),
-        Option[int | str | None](
+        Option[int | None](
             "log_level",
             default=None,
+            converter=partial(_parse_log_level, option_name="log_level"),
             help=(
                 "Level of messages to catch/display. Not set by default, so it "
                 "depends on the logger configuration."
@@ -136,6 +139,7 @@ def pytask_config_schema(schema: ConfigSchema) -> None:
             "log_file",
             default=None,
             converter=lambda value: None if value is None else Path(value),
+            path_base=True,
             help="Path to a file where logging will be written.",
             commands=("build",),
             cli=click.Option(["--log-file"]),
@@ -148,9 +152,10 @@ def pytask_config_schema(schema: ConfigSchema) -> None:
             commands=("build",),
             cli=click.Option(["--log-file-mode"]),
         ),
-        Option[int | str | None](
+        Option[int | None](
             "log_file_level",
             default=None,
+            converter=partial(_parse_log_level, option_name="log_file_level"),
             help="Log file logging level.",
             commands=("build",),
             cli=click.Option(["--log-file-level"], metavar="LEVEL"),
@@ -170,26 +175,6 @@ def pytask_config_schema(schema: ConfigSchema) -> None:
             cli=click.Option(["--log-file-date-format"]),
         ),
     )
-
-
-@hookimpl
-def pytask_parse_config(config: Config) -> None:
-    config["log_cli_level"] = _parse_log_level(
-        config["log_cli_level"], option_name="log_cli_level"
-    )
-    config["log_level"] = _parse_log_level(config["log_level"], option_name="log_level")
-    config["log_file_level"] = _parse_log_level(
-        config["log_file_level"], option_name="log_file_level"
-    )
-
-    log_file = config["log_file"]
-    if log_file is None:
-        return
-
-    log_file = Path(log_file)
-    if not log_file.is_absolute():
-        log_file = config["root"].joinpath(log_file)
-    config["log_file"] = log_file.resolve()
 
 
 @hookimpl
@@ -665,14 +650,14 @@ def _parse_log_level(value: Any, *, option_name: str) -> int | None:
         return value
     if not isinstance(value, str):
         msg = f"{option_name!r} must be an int, str, or None, not {type(value)!r}."
-        raise click.BadParameter(msg)
+        raise TypeError(msg)
 
     normalized_value = value.upper()
     level = getattr(logging, normalized_value, None)
-    if not isinstance(level, int):
-        msg = f"{value!r} is not recognized as a logging level name."
-        raise click.BadParameter(msg)
-    return level
+    if isinstance(level, int):
+        return level
+    msg = f"{value!r} is not recognized as a logging level name."
+    raise ValueError(msg)
 
 
 def _create_log_file_handler(

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import textwrap
 import warnings
 
@@ -623,4 +624,85 @@ def test_invalid_config_file_values_bypass_click_validation(tmp_path, runner, co
     assert "Invalid value for" not in result.output
     for key in ("verbose", "dry_run", "task_files"):
         assert key in result.output
+    assert "pyproject.toml" in result.output
+
+
+@pytest.mark.parametrize(
+    ("key", "value", "expected"),
+    [
+        ("log_level", "info", logging.INFO),
+        ("log_cli_level", "debug", logging.DEBUG),
+        ("log_file_level", 30, logging.WARNING),
+    ],
+)
+def test_log_levels_are_normalized_during_resolution(tmp_path, key, value, expected):
+    session = build(paths=tmp_path, **{key: value})
+    assert session.exit_code == ExitCode.OK
+    assert session.config[key] == expected
+    assert session.config.settings.get_value(key) == expected
+
+
+@pytest.mark.parametrize("command", ["build", "config"])
+def test_invalid_log_levels_fail_config_validate_and_build(tmp_path, runner, command):
+    _write_pyproject(
+        tmp_path,
+        """
+        [tool.pytask]
+        log_level = "INVALID"
+        log_cli_level = "ALSO_INVALID"
+        log_file_level = "BAD"
+        """,
+    )
+    (tmp_path / "task_x.py").write_text("def task_x(): pass\n")
+    args = ["config", "validate"] if command == "config" else ["build"]
+    result = runner.invoke(
+        cli,
+        [*args, "-c", str(tmp_path / "pyproject.toml")],
+    )
+    assert result.exit_code == ExitCode.CONFIGURATION_FAILED
+    assert "3 configuration errors" in result.output
+    for key in ("log_level", "log_cli_level", "log_file_level"):
+        assert key in result.output
+    assert "pyproject.toml" in result.output
+
+
+@pytest.mark.parametrize("command", ["build", "config"])
+def test_invalid_pdbcls_fails_config_validate_and_build(tmp_path, runner, command):
+    _write_pyproject(
+        tmp_path,
+        """
+        [tool.pytask]
+        pdbcls = "not-a-valid-pdbcls"
+        """,
+    )
+    (tmp_path / "task_x.py").write_text("def task_x(): pass\n")
+    args = ["config", "validate"] if command == "config" else ["build"]
+    result = runner.invoke(
+        cli,
+        [*args, "-c", str(tmp_path / "pyproject.toml")],
+    )
+    assert result.exit_code == ExitCode.CONFIGURATION_FAILED
+    assert "pdbcls" in result.output
+    assert "pyproject.toml" in result.output
+
+
+@pytest.mark.parametrize("command", ["build", "config"])
+def test_invalid_filterwarnings_fails_config_validate_and_build(
+    tmp_path, runner, command
+):
+    _write_pyproject(
+        tmp_path,
+        """
+        [tool.pytask]
+        filterwarnings = ["invalid::UserWarning"]
+        """,
+    )
+    (tmp_path / "task_x.py").write_text("def task_x(): pass\n")
+    args = ["config", "validate"] if command == "config" else ["build"]
+    result = runner.invoke(
+        cli,
+        [*args, "-c", str(tmp_path / "pyproject.toml")],
+    )
+    assert result.exit_code == ExitCode.CONFIGURATION_FAILED
+    assert "filterwarnings" in result.output
     assert "pyproject.toml" in result.output

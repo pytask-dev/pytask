@@ -174,13 +174,6 @@ def pytask_parse_config(config: Config) -> None:
         + IGNORED_TEMPORARY_FILES_AND_FOLDERS
     )
 
-    task_files = config.get("task_files", ["task_*.py"])
-    if not isinstance(task_files, (list, tuple)) or not all(
-        isinstance(path, str) for path in task_files
-    ):
-        msg = "'task_files' must be a list of patterns."
-        raise ValueError(msg)
-
     if config["stop_after_first_failure"]:
         stop_origin = config.origins.get("stop_after_first_failure")
         max_origin = config.origins.get("max_failures")

@@ -57,7 +57,7 @@ def test_session_settings_snapshot_is_isolated_from_legacy_hooks(tmp_path, monke
     assert settings.get_value("markers") == {}
     assert settings.get_value("ignore") == []
     assert settings.get_value("experimental") == {"execution-engine": True}
-    assert settings.get_value("pdbcls") == "pdb:Pdb"
+    assert settings.get_value("pdbcls") == ("pdb", "Pdb")
 
     # Mutating containers returned by the public snapshot must not mutate it.
     settings.get_value("task_files").append("mutated*.py")
@@ -73,7 +73,7 @@ def test_session_settings_snapshot_is_isolated_from_legacy_hooks(tmp_path, monke
     assert second.config.settings.get_value("task_files") == ["jobs*.py"]
     assert second.config.settings.get_value("markers") == {}
     assert second.config.settings.get_value("ignore") == []
-    assert second.config.settings.get_value("pdbcls") == "pdb:Pdb"
+    assert second.config.settings.get_value("pdbcls") == ("pdb", "Pdb")
     assert second.config.settings.get_value("experimental") == {
         "execution-engine": True
     }

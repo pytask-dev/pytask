@@ -19,7 +19,6 @@ from _pytask.console import create_panel_title
 from _pytask.pluginmanager import hookimpl
 from _pytask.warnings_utils import WarningReport
 from _pytask.warnings_utils import catch_warnings_for_item
-from _pytask.warnings_utils import parse_filterwarnings
 
 if TYPE_CHECKING:
     from collections.abc import Generator
@@ -52,8 +51,7 @@ def pytask_config_schema(schema: ConfigSchema) -> None:
 
 @hookimpl
 def pytask_parse_config(config: Config) -> None:
-    """Parse the configuration."""
-    config["filterwarnings"] = parse_filterwarnings(config.get("filterwarnings"))
+    """Register the filterwarnings marker."""
     config["markers"]["filterwarnings"] = "Add a filter for a warning to a task."
 
 

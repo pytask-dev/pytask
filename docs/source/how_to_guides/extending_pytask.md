@@ -191,6 +191,20 @@ Use `pytask_validate_config(config: Config)` for pure cross-option validation th
 should run both in `pytask config validate` and before execution. Validators must not
 initialize backends, register plugins, or mutate configuration.
 
+Keep configuration responsibilities separate so `pytask config validate` sees the same
+decisions as a build:
+
+| Operation                                    | Location                                     |
+| -------------------------------------------- | -------------------------------------------- |
+| Transform or normalize an individual value   | `Option.converter`                           |
+| Validate an individual value                 | `Option[T]` and `msgspec` constraints        |
+| Validate relationships between options       | `pytask_validate_config`                     |
+| Construct runtime state and register plugins | `pytask_parse_config` or `pytask_post_parse` |
+
+`pytask_parse_config` and `pytask_post_parse` are runtime hooks and do not run during
+`pytask config validate`. Do not defer parsing or validation of an individual option to
+those hooks.
+
 Legacy flat-key access (`config["timeout"]`, `config.get(...)`) and mutations remain
 supported for backward compatibility. `config` exposes effective legacy state, while
 `session.config.settings` is a read-only, isolated view of the original resolved

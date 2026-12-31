@@ -40,12 +40,6 @@ if TYPE_CHECKING:
     from _pytask.task_result import TaskResult
 
 
-def _parse_pdbcls_config_value(value: Any) -> Any:
-    if value is None or isinstance(value, tuple):
-        return value
-    return str(value)
-
-
 @hookimpl
 def pytask_config_schema(schema: ConfigSchema) -> None:
     """Register debugger configuration options."""
@@ -69,7 +63,7 @@ def pytask_config_schema(schema: ConfigSchema) -> None:
         Option[str | tuple[str, str] | None](
             "pdbcls",
             default=None,
-            converter=_parse_pdbcls_config_value,
+            converter=_parse_pdbcls,
             help=(
                 "Start a custom debugger on errors. For example: "
                 "--pdbcls=IPython.terminal.debugger:TerminalPdb"
@@ -86,14 +80,14 @@ def pytask_config_schema(schema: ConfigSchema) -> None:
     )
 
 
-def _parse_pdbcls(value: str | None) -> tuple[str, str] | None:
+def _parse_pdbcls(value: Any) -> tuple[str, str] | None:
     """Parse and validate pdbcls string format."""
     if value is None:
         return None
     if isinstance(value, tuple) and len(value) == 2:  # noqa: PLR2004
         return value
     if not isinstance(value, str):
-        msg = "'pdbcls' must be a string in format 'module:classname', got {value!r}"
+        msg = f"'pdbcls' must be a string in format 'module:classname', got {value!r}"
         raise TypeError(msg)
     split = value.split(":")
     if len(split) != 2:  # noqa: PLR2004
@@ -116,12 +110,6 @@ def _pdbcls_callback(
         return _parse_pdbcls(value)
     except Exception as e:
         raise click.BadParameter(str(e)) from e
-
-
-@hookimpl
-def pytask_parse_config(config: Config) -> None:
-    """Parse the debugger configuration."""
-    config["pdbcls"] = _parse_pdbcls(config.get("pdbcls"))
 
 
 @hookimpl(trylast=True)

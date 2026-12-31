@@ -531,3 +531,22 @@ def _finalize_paths(
             origin=Origin("default", "paths"),
             shadowed=paths_value.shadowed if paths_value else [],
         )
+    _finalize_path_base_values(resolved)
+
+
+def _finalize_path_base_values(resolved: ResolvedConfig) -> None:
+    """Anchor relative path options at the configuration root."""
+    for key, config_value in list(resolved.values.items()):
+        spec = resolved.schema._get(key)
+        if spec is None or not spec.path_base:
+            continue
+        value = config_value.value
+        if not isinstance(value, Path):
+            continue
+        path = value if value.is_absolute() else resolved.root / value
+        resolved.values[key] = ConfigValue(
+            key=key,
+            value=path.resolve(),
+            origin=config_value.origin,
+            shadowed=list(config_value.shadowed),
+        )

@@ -154,11 +154,14 @@ def warning_record_to_str(warning_message: warnings.WarningMessage) -> str:
 
 
 def parse_filterwarnings(x: str | list[str] | None) -> list[str]:
-    """Parse filterwarnings."""
+    """Parse and validate configured warning filters."""
     if x is None:
         return []
     if isinstance(x, (list, tuple)):
-        return [i.strip() for i in x]
+        filters = [i.strip() for i in x]
+        for item in filters:
+            parse_warning_filter(item, escape=False)
+        return filters
     msg = "'filterwarnings' must be a str, list[str] or None."
     raise TypeError(msg)
 
