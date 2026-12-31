@@ -125,6 +125,9 @@ merged (for example with explicit `+=` overrides or nested mapping overrides) be
 final validation runs, so constraints also cover the merged result. A malformed TOML
 document or a Click parsing error for an explicit CLI argument can stop processing
 before validation begins. Within one option, validation stops at the first error.
+Resolution failures raise `ConfigurationError` with structured `ValidationIssue` objects
+in `issues`, each carrying an option key (when known), its `Origin`, and the diagnostic
+message.
 
 `cli=` is optional. Without it, the option is config-only. With `cli=`, provide a normal
 `click.Option`; pytask copies it onto the commands selected by `Option.commands`. Click

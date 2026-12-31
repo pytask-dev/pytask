@@ -10,12 +10,15 @@ from typing import TYPE_CHECKING
 from typing import Any
 
 from _pytask.config.compat import warn_alias
+from _pytask.config.diagnostics import file_origin
+from _pytask.config.diagnostics import format_validation_issues
 from _pytask.config.schema import REDACTED
 from _pytask.config.schema import UNSET
 from _pytask.config.schema import ConfigSchema
 from _pytask.config.schema import ConfigValue
 from _pytask.config.schema import OptionSpec
 from _pytask.config.schema import Origin
+from _pytask.config.schema import ValidationIssue
 from _pytask.config.schema import _jsonable
 from _pytask.config.schema import is_unset
 from _pytask.exceptions import ConfigurationError
@@ -72,15 +75,9 @@ def _mask_spec_error(spec: OptionSpec, error: ConfigurationError) -> Configurati
     return error
 
 
-def _convert_spec(
-    spec: OptionSpec,
-    value: Any,
-    *,
-    layer: str,
-    base_dir: Path | None,
-) -> Any:
+def _convert_spec(spec: OptionSpec, value: Any, *, layer: str) -> Any:
     try:
-        return spec.convert(value, layer=layer, base_dir=base_dir)
+        return spec.convert(value, layer=layer)
     except ConfigurationError as e:
         raise _mask_spec_error(spec, e) from None
 
@@ -174,22 +171,6 @@ def _expand_nested_values(
     return result
 
 
-def _error_source(entry: RawEntry, invocation: ConfigInvocation) -> str:
-    """Identify the input without including raw CLI arguments or secret values."""
-    if entry.origin.layer == "cli":
-        return invocation.cli_sources.get(entry.key, entry.origin.ref)
-    if entry.origin.layer == "programmatic":
-        return "Python API"
-    if entry.origin.layer == "override":
-        return entry.origin.ref.removesuffix("=")
-    path = invocation.file_path
-    if path is None:
-        return "configuration file"
-    if path.is_relative_to(Path.cwd()):
-        path = path.relative_to(Path.cwd())
-    return f"{path} [{invocation.file_table or 'tool.pytask'}]"
-
-
 def resolve_config(  # noqa: C901
     schema: ConfigSchema, invocation: ConfigInvocation
 ) -> ResolvedConfig:
@@ -200,22 +181,25 @@ def resolve_config(  # noqa: C901
     strict = invocation.strict
     resolved = ResolvedConfig(schema, invocation)
 
-    errors: list[tuple[str, str]] = []
+    issues: list[ValidationIssue] = []
     # Defaults layer.
     for spec in schema._specs():
+        origin = Origin(
+            "default",
+            "default",
+            detail=f"default from {spec.plugin or 'pytask'}",
+        )
         try:
             value = spec.default
-            value = _convert_spec(spec, value, layer="default", base_dir=None)
+            value = _convert_spec(spec, value, layer="default")
             value = _validate_spec(spec, value)
             resolved.values[spec.key] = ConfigValue(
                 key=spec.key,
                 value=value,
-                origin=Origin("default", "default"),
+                origin=origin,
             )
         except ConfigurationError as e:
-            errors.append(
-                (f"{spec.key} (default from {spec.plugin or 'pytask'})", str(e))
-            )
+            issues.append(ValidationIssue(spec.key, origin, str(e)))
 
     if file_path is not None and file_table == "tool.pytask.ini_options":
         resolved.deprecated.append(
@@ -229,12 +213,7 @@ def resolve_config(  # noqa: C901
         file_values = _expand_nested_values(schema, file_values)
         base = file_path.parent if file_path is not None else None
         for key, value in file_values.items():
-            origin = Origin(
-                "file",
-                f"{file_path}#{file_table or 'tool.pytask'}.{key}"
-                if file_path is not None
-                else key,
-            )
+            origin = file_origin(file_path, file_table, key)
             file_entries.append(
                 RawEntry(key=key, value=value, origin=origin, base_dir=base)
             )
@@ -244,8 +223,18 @@ def resolve_config(  # noqa: C901
         try:
             override_entries.append(_parse_override(schema, token))
         except ConfigurationError as e:
-            errors.append((f"--override #{index}", str(e)))
-    cli_entries = _field_entries(invocation.cli_values, "cli", "cli")
+            origin = Origin(
+                "override",
+                f"--override #{index}",
+                detail=f"--override #{index}",
+            )
+            issues.append(ValidationIssue(None, origin, str(e)))
+    cli_entries = _field_entries(
+        invocation.cli_values,
+        "cli",
+        "cli",
+        origins=invocation.cli_origins,
+    )
     api_entries = _field_entries(invocation.api_values, "programmatic", "api")
 
     for entries in (file_entries, override_entries, cli_entries, api_entries):
@@ -253,24 +242,21 @@ def resolve_config(  # noqa: C901
             try:
                 _apply_entry(schema, resolved, entry)
             except ConfigurationError as e:
-                source = _error_source(entry, invocation)
-                errors.append((f"{entry.key} ({source})", str(e)))
+                issues.append(ValidationIssue(entry.key, entry.origin, str(e)))
 
-    if errors:
-        heading = (
-            "Invalid configuration"
-            if len(errors) == 1
-            else f"{len(errors)} configuration errors"
-        )
-        msg = (
-            heading
-            + ":\n"
-            + "\n".join(
-                f"  {source}\n    {resolved.redact_text(error)}"
-                for source, error in errors
+    if issues:
+        redacted_issues = [
+            ValidationIssue(
+                issue.key,
+                issue.origin,
+                resolved.redact_text(issue.message),
             )
+            for issue in issues
+        ]
+        raise ConfigurationError(
+            format_validation_issues(redacted_issues),
+            issues=redacted_issues,
         )
-        raise ConfigurationError(msg)
 
     _finalize_paths(resolved, fallback_paths=invocation.fallback_paths)
 
@@ -290,12 +276,23 @@ def resolve_config(  # noqa: C901
     return resolved
 
 
-def _field_entries(values: dict[str, Any], layer: str, prefix: str) -> list[RawEntry]:
-    return [
-        RawEntry(key, value, Origin(layer, f"{prefix}:{key}"))
-        for key, value in values.items()
-        if not is_unset(value)
-    ]
+def _field_entries(
+    values: dict[str, Any],
+    layer: str,
+    prefix: str,
+    *,
+    origins: Mapping[str, Origin] | None = None,
+) -> list[RawEntry]:
+    entries = []
+    for key, value in values.items():
+        if is_unset(value):
+            continue
+        origin = origins.get(key) if origins is not None else None
+        if origin is None:
+            detail = "Python API" if layer == "programmatic" else None
+            origin = Origin(layer, f"{prefix}:{key}", detail=detail)
+        entries.append(RawEntry(key, value, origin))
+    return entries
 
 
 def _parse_override(schema: ConfigSchema, token: str) -> RawEntry:
@@ -329,7 +326,8 @@ def _parse_override(schema: ConfigSchema, token: str) -> RawEntry:
             raise ConfigurationError(msg)
     value = _parse_override_value(spec, raw_value)
     origin_ref = f"-O {key}{sign}"
-    origin = Origin("override", origin_ref)
+    source = f"-O {key}{sign.removesuffix('=')}"
+    origin = Origin("override", origin_ref, detail=source)
     # Keep the original spelling so deprecated aliases are diagnosed in
     # _apply_entry instead of being silently canonicalized.
     return RawEntry(key, value, origin, append=sign == "+=", path=nested)
@@ -406,7 +404,7 @@ def _entry_value(
     if entry.path:
         # A converter for a mapping must see the whole updated table exactly once.
         mapping = _update_mapping(spec.key, entry, existing)
-        value = _convert_spec(spec, mapping, layer=layer, base_dir=entry.base_dir)
+        value = _convert_spec(spec, mapping, layer=layer)
         return _validate_spec(spec, value)
 
     value = entry.value
@@ -415,7 +413,7 @@ def _entry_value(
     else:
         if entry.base_dir is not None and layer == "file":
             value = _resolve_relative_path_value(spec, value, entry.base_dir)
-        value = _convert_spec(spec, value, layer=layer, base_dir=entry.base_dir)
+        value = _convert_spec(spec, value, layer=layer)
 
     if existing is not None and entry.append:
         current = existing.value

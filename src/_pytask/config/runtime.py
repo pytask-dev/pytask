@@ -53,7 +53,7 @@ class ConfigInvocation:
 
     command: str
     cli_values: dict[str, Any] = field(default_factory=dict)
-    cli_sources: dict[str, str] = field(default_factory=dict)
+    cli_origins: dict[str, Origin] = field(default_factory=dict)
     click_defaults: dict[str, Any] = field(default_factory=dict)
     api_values: dict[str, Any] = field(default_factory=dict)
     file_values: dict[str, Any] = field(default_factory=dict)
@@ -425,7 +425,7 @@ def make_invocation_from_click(
 
     command = _determine_command_key(ctx)
     explicit: dict[str, Any] = {}
-    cli_sources: dict[str, str] = {}
+    cli_origins: dict[str, Origin] = {}
     params = {p.name: p for p in ctx.command.params}
     click_defaults: dict[str, Any] = {}
     for name, value in list(ctx.params.items()):
@@ -441,15 +441,23 @@ def make_invocation_from_click(
             param = params.get(name)
             if source == ParameterSource.ENVIRONMENT:
                 envvar = param.envvar if param and param.envvar else name
-                cli_sources[name] = f"environment variable {envvar}"
+                cli_origins[name] = Origin(
+                    "cli",
+                    f"cli:{name}",
+                    detail=f"environment variable {envvar}",
+                )
             elif param is not None:
-                cli_sources[name] = param.get_error_hint(ctx)
+                cli_origins[name] = Origin(
+                    "cli",
+                    f"cli:{name}",
+                    detail=param.get_error_hint(ctx),
+                )
         elif source in {ParameterSource.DEFAULT, ParameterSource.DEFAULT_MAP}:
             click_defaults[name] = value
 
     if explicit.pop("very_verbose", False):
         explicit["verbose"] = 2
-        cli_sources["verbose"] = "-vv"
+        cli_origins["verbose"] = Origin("cli", "cli:verbose", detail="-vv")
 
     overrides = ctx.params.pop("override", ()) or ()
     strict = bool(ctx.params.pop("strict_config", False)) or bool(state.strict)
@@ -460,7 +468,7 @@ def make_invocation_from_click(
         state,
         command=command,
         cli_values=explicit,
-        cli_sources=cli_sources,
+        cli_origins=cli_origins,
         click_defaults=click_defaults,
         overrides=[str(o) for o in overrides],
         strict=strict,

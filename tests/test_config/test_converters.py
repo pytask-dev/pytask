@@ -9,6 +9,8 @@ from _pytask.config.resolver import resolve_config
 from _pytask.config.runtime import ConfigInvocation
 from _pytask.config.schema import ConfigSchema
 from _pytask.config.schema import Option
+from _pytask.config.schema import Origin
+from _pytask.config.schema import ValidationIssue
 from _pytask.exceptions import ConfigurationError
 
 
@@ -62,7 +64,7 @@ def test_aggregates_sources_before_returning_settings(tmp_path):
             file_values={"flag": "false", "items": [1]},
             overrides=["unknown=1", "count=false"],
             cli_values={"count": "oops"},
-            cli_sources={"count": "--count"},
+            cli_origins={"count": Origin("cli", "cli:count", detail="--count")},
             api_values={"token": "sensitive"},
         )
     message = str(exc.value)
@@ -78,6 +80,29 @@ def test_aggregates_sources_before_returning_settings(tmp_path):
     ):
         assert expected in message
     assert "sensitive" not in message
+
+    issues = exc.value.issues
+    assert len(issues) == 6
+    assert all(isinstance(issue, ValidationIssue) for issue in issues)
+    by_layer_key = {(issue.origin.layer, issue.key): issue for issue in issues}
+    file_flag = by_layer_key[("file", "flag")]
+    assert file_flag.origin.detail is not None
+    assert file_flag.origin.detail.endswith("pyproject.toml [tool.pytask]")
+    assert "Expected `bool`" in file_flag.message
+    override_parse = next(
+        issue
+        for issue in issues
+        if issue.key is None and issue.origin.layer == "override"
+    )
+    assert override_parse.origin.detail == "--override #1"
+    assert "Unknown configuration option" in override_parse.message
+    assert by_layer_key[("override", "count")].origin.detail == "-O count"
+    cli_count = by_layer_key[("cli", "count")]
+    assert cli_count.origin == Origin("cli", "cli:count", detail="--count")
+    api_token = by_layer_key[("programmatic", "token")]
+    assert api_token.origin.detail == "Python API"
+    assert "sensitive" not in api_token.message
+    assert all("sensitive" not in issue.message for issue in issues)
 
 
 def test_direct_converters_are_called_as_single_argument_callables(tmp_path):
@@ -221,3 +246,15 @@ def test_nested_mapping_converter_validates_final_merged_value(tmp_path):
     resolved = _resolve(schema, tmp_path, overrides=["settings.a=1"])
     assert resolved.values["settings"].value == {"a": "1"}
     assert calls == [{}, {"a": 1}]
+
+
+def test_default_validation_issue_records_default_origin(tmp_path):
+    schema = _schema_with(
+        Option[bool]("flag", default="invalid")  # type: ignore[arg-type]
+    )
+    with pytest.raises(ConfigurationError) as exc_info:
+        _resolve(schema, tmp_path)
+    (issue,) = exc_info.value.issues
+    assert issue.key == "flag"
+    assert issue.origin == Origin("default", "default", detail="default from pytask")
+    assert "Expected `bool`" in issue.message

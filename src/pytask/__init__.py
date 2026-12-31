@@ -27,6 +27,7 @@ from _pytask.config.schema import ConfigValue
 from _pytask.config.schema import Option
 from _pytask.config.schema import OptionSpec
 from _pytask.config.schema import Origin
+from _pytask.config.schema import ValidationIssue
 from _pytask.config.utils import is_experimental_execution
 from _pytask.console import console
 from _pytask.dag_command import build_dag
@@ -185,6 +186,7 @@ __all__ = [
     "TaskWithoutPath",
     "TaskWorker",
     "Traceback",
+    "ValidationIssue",
     "WarningReport",
     "__version__",
     "apply_task_products",

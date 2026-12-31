@@ -31,6 +31,7 @@ __all__ = [
     "Option",
     "OptionSpec",
     "Origin",
+    "ValidationIssue",
     "is_unset",
 ]
 
@@ -53,7 +54,11 @@ def is_unset(value: Any) -> bool:
 
 @dataclass(frozen=True)
 class Origin:
-    """Where a configuration value came from."""
+    """Where a configuration value came from.
+
+    ``ref`` is the stable, machine-oriented identifier exposed by ``config show``.
+    ``detail`` optionally carries a human-readable source for diagnostics.
+    """
 
     layer: str
     ref: str
@@ -61,6 +66,15 @@ class Origin:
 
     def __str__(self) -> str:
         return f"{self.layer}:{self.ref}"
+
+
+@dataclass(frozen=True)
+class ValidationIssue:
+    """A configuration validation error with its source and optional option key."""
+
+    key: str | None
+    origin: Origin
+    message: str
 
 
 @dataclass
@@ -169,7 +183,6 @@ class OptionSpec:
         value: Any,
         *,
         layer: str = "value",
-        base_dir: Path | None = None,  # noqa: ARG002
     ) -> Any:
         try:
             if layer == "default" and value is None:
