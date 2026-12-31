@@ -586,7 +586,7 @@ def test_invalid_sources_reported_together(tmp_path, runner, command, monkeypatc
         cli, [*args, "-c", str(tmp_path / "pyproject.toml"), "-O", "max_failures=0"]
     )
     assert result.exit_code == ExitCode.CONFIGURATION_FAILED
-    assert "pyproject.toml" in result.output
+    assert "pyproject.toml" in "".join(result.output.splitlines())
     assert "dry_run" in result.output
     assert "task_files" in result.output
     assert "-O max_failures" in result.output
@@ -624,7 +624,7 @@ def test_invalid_config_file_values_bypass_click_validation(tmp_path, runner, co
     assert "Invalid value for" not in result.output
     for key in ("verbose", "dry_run", "task_files"):
         assert key in result.output
-    assert "pyproject.toml" in result.output
+    assert "pyproject.toml" in "".join(result.output.splitlines())
 
 
 @pytest.mark.parametrize(
@@ -663,7 +663,7 @@ def test_invalid_log_levels_fail_config_validate_and_build(tmp_path, runner, com
     assert "3 configuration errors" in result.output
     for key in ("log_level", "log_cli_level", "log_file_level"):
         assert key in result.output
-    assert "pyproject.toml" in result.output
+    assert "pyproject.toml" in "".join(result.output.splitlines())
 
 
 @pytest.mark.parametrize("command", ["build", "config"])
@@ -683,7 +683,7 @@ def test_invalid_pdbcls_fails_config_validate_and_build(tmp_path, runner, comman
     )
     assert result.exit_code == ExitCode.CONFIGURATION_FAILED
     assert "pdbcls" in result.output
-    assert "pyproject.toml" in result.output
+    assert "pyproject.toml" in "".join(result.output.splitlines())
 
 
 @pytest.mark.parametrize("command", ["build", "config"])
@@ -705,4 +705,4 @@ def test_invalid_filterwarnings_fails_config_validate_and_build(
     )
     assert result.exit_code == ExitCode.CONFIGURATION_FAILED
     assert "filterwarnings" in result.output
-    assert "pyproject.toml" in result.output
+    assert "pyproject.toml" in "".join(result.output.splitlines())

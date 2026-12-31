@@ -11,11 +11,13 @@ import pytest
 from pluggy import PluginManager
 
 from _pytask import hookspecs
+from _pytask.config.compat import _LegacyOption
 from _pytask.config.compat import bind_legacy_parameter
 from _pytask.config.resolver import resolve_config
 from _pytask.config.runtime import ConfigInvocation
 from _pytask.config.schema import ConfigSchema
 from _pytask.config.schema import Option
+from _pytask.config.setup import _build_click_option
 from _pytask.config.setup import build_schema as build_runtime_schema
 from _pytask.exceptions import ConfigurationError
 from _pytask.pluginmanager import hookimpl
@@ -79,9 +81,6 @@ def test_frozen_schema_rejects_spec_and_default_mutations():
     items = schema._get("items")
     assert items is not None
     assert items.default == ["a"]
-    returned_default = items.default
-    returned_default.append("leaked")
-    assert items.default == ["a"]
     mutations = (
         ("default", ["b"]),
         ("commands", ("build",)),
@@ -97,8 +96,12 @@ def test_frozen_schema_rejects_spec_and_default_mutations():
     settings = schema._get("plugins.demo.settings")
     assert settings is not None
     assert settings.default == {"nested": ["v"]}
-    settings.default["nested"].append("leaked")
-    settings.default["new"] = "leaked"
+    first = resolve_config(schema, ConfigInvocation("build"))
+    first.values["items"].value.append("leaked")
+    first.values["plugins.demo.settings"].value["nested"].append("leaked")
+    second = resolve_config(schema, ConfigInvocation("build"))
+    assert second.values["items"].value == ["a"]
+    assert second.values["plugins.demo.settings"].value == {"nested": ["v"]}
     assert settings.default == {"nested": ["v"]}
     assert schema._get("items") is items
 
@@ -163,15 +166,15 @@ def test_freeze_preserves_legacy_click_binding_and_cli_generation():
 
     level = schema._get("plugins.demo.level")
     assert level is not None
-    assert level.cli_option == "level"
+    assert schema._cli_name(level) == "level"
     assert level.commands == ("clean", "build")
     assert schema._resolve_cli_name("level") == "plugins.demo.level"
 
     legacy = schema._get("legacy")
     assert legacy is not None
-    assert legacy.source == "click"
+    assert isinstance(legacy, _LegacyOption)
     assert legacy.commands == ("build",)
-    assert legacy.cli_option == "legacy"
+    assert schema._cli_name(legacy) == "legacy"
 
     build_params = {
         declaration: param
@@ -205,15 +208,15 @@ def test_register_compiles_typed_declarations_under_canonical_keys():
     schema.register(timeout, count)
     spec = schema._get(timeout.key)
     assert spec is not None
-    assert spec.plugin == "demo"
+    assert spec._plugin == "demo"
     assert spec.default == 5
     assert spec.aliases == ("timeout",)
     count_spec = schema._get("count")
     assert count_spec is not None
-    assert count_spec.convert(2) == 2
-    assert count_spec.validate(2) == 2
+    assert count_spec._convert(2) == 2
+    assert count_spec._validate(2) == 2
     with pytest.raises(ConfigurationError, match="Expected `int`"):
-        count_spec.validate("2")
+        count_spec._validate("2")
     schema.register(Option[str | None]("optional", default=None))
     with pytest.raises(TypeError, match=r"Option\[T\]"):
         schema.register(Option("untyped", default=1))
@@ -238,8 +241,10 @@ def test_option_metadata_contract_and_click_option_validation():
     )
     spec = schema._get("plugins.demo.timeout")
     assert spec is not None
-    assert spec.cli_option == "seconds"
-    assert spec.cli is template
+    assert schema._cli_name(spec) == "seconds"
+    assert spec.cli is not None
+    assert spec.cli is not template
+    assert spec.cli.opts == template.opts
 
     with pytest.raises(TypeError):
         cast("Any", Option)("plugins.demo.timeout", 30)
@@ -283,4 +288,33 @@ def test_replacing_option_preserves_validation_type():
     spec = schema._get("items")
     assert spec is not None
     with pytest.raises(ConfigurationError, match=r"Expected .str."):
-        spec.validate([1])
+        spec._validate([1])
+
+
+def test_converter_cli_and_metadata_isolation():
+
+    def mutate(value):
+        value["nested"].append("converted")
+        return value
+
+    original = {"nested": ["a"]}
+    template = click.Option(["--items"])
+    schema = ConfigSchema()
+    schema.register(
+        Option[Any]("items", default=original, converter=mutate, cli=template)
+    )
+    schema._freeze()
+    original["nested"].append("caller")
+    template.opts.append("--other")
+    option = schema._get("items")
+    assert option
+    assert option.cli
+    assert option.cli.opts == ["--items"]
+    param = _build_click_option(option, option.cli)
+    param._pytask_config_default["nested"].append("cli")
+    schema._as_dict()["items"]["default"]["nested"].append("metadata")
+    for _ in range(2):
+        result = resolve_config(schema, ConfigInvocation("build"))
+        assert result.values["items"].value == {"nested": ["a", "converted"]}
+        result.values["items"].value["nested"].append("session")
+    assert option.default == {"nested": ["a"]}

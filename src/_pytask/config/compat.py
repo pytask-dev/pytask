@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import tomllib
+from dataclasses import dataclass
 from typing import TYPE_CHECKING
 from typing import Any
 
@@ -10,7 +11,7 @@ import click
 
 from _pytask.config.converters import parse_bool
 from _pytask.config.schema import ConfigSchema
-from _pytask.config.schema import OptionSpec
+from _pytask.config.schema import Option
 from _pytask.config.schema import _clone_config_value
 from _pytask.config.schema import is_unset
 from _pytask.exceptions import ConfigurationError
@@ -67,6 +68,19 @@ def read_config_file(
     return legacy, {"table": "tool.pytask.ini_options", "legacy": True}
 
 
+@dataclass(frozen=True, kw_only=True)
+class _LegacyOption(Option[Any]):
+    legacy_converter: Callable[[Any, str], Any]
+    label: str
+
+    @property
+    def _type_name(self) -> str:
+        return self.label
+
+    def _convert_input(self, value: Any, layer: str, /) -> Any:
+        return self.legacy_converter(value, layer)
+
+
 def bind_legacy_parameter(
     schema: ConfigSchema, param: click.Parameter, command: str
 ) -> None:
@@ -87,15 +101,14 @@ def bind_legacy_parameter(
     if spec is None:
         multiple = bool(getattr(param, "multiple", False))
         default = _normalize_click_default(param.default, multiple=multiple)
-        spec = OptionSpec(
-            key=name,
-            _default=_clone_config_value(default),
-            _legacy_converter=_click_converter(param, multiple=multiple),
+        spec = _LegacyOption(
+            name,
+            _value_type=Any,
+            legacy_converter=_click_converter(param, multiple=multiple),
+            label=_describe_click_type(param),
+            default=_clone_config_value(default),
             help=getattr(param, "help", "") or "",
-            type_name=_describe_click_type(param),
             commands=(command,),
-            cli_option=name,
-            source="click",
             path_base=isinstance(param.type, click.Path),
         )
     schema._bind_click(spec, name, command)
@@ -221,11 +234,11 @@ def unknown_messages(
     return messages
 
 
-def warn_alias(resolved: ResolvedConfig, spec: OptionSpec, entry: RawEntry) -> None:
+def warn_alias(resolved: ResolvedConfig, spec: Option[Any], entry: RawEntry) -> None:
     """Warn for old input names while keeping declared CLI spellings valid."""
     if not spec.alias_deprecation:
         return
-    if entry.origin.layer == "cli" and entry.key == spec.cli_option:
+    if entry.origin.layer == "cli" and entry.key == resolved.schema._cli_name(spec):
         return
     message = spec.deprecated or (
         f"Configuration option {entry.key!r} is deprecated and will be "

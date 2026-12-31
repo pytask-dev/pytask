@@ -8,6 +8,7 @@ from click.testing import CliRunner
 from pluggy import PluginManager
 
 from _pytask import hookspecs
+from _pytask.config.compat import _LegacyOption
 from _pytask.config.schema import Option
 from _pytask.config.setup import build_schema
 from _pytask.config.setup import invalidate_schema
@@ -92,7 +93,7 @@ def test_default_cli_option_is_generated_on_all_commands():
     assert schema._frozen
     spec = schema._get("plugins.demo.level")
     assert spec is not None
-    assert spec.plugin == "demo"
+    assert spec._plugin == "demo"
     assert spec.commands == ("*",)
 
     for name in ("build", "clean", "lock accept"):
@@ -352,7 +353,7 @@ def test_build_schema_freezes_after_legacy_binding_and_cli_generation():
     assert schema._get("plugins.demo.modern") is not None
     legacy = schema._get("legacy")
     assert legacy is not None
-    assert legacy.source == "click"
+    assert isinstance(legacy, _LegacyOption)
 
     with pytest.raises(RuntimeError, match="frozen"):
         schema.register(Option[int]("late", default=1))

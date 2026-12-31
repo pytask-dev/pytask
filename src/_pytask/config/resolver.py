@@ -16,9 +16,10 @@ from _pytask.config.schema import REDACTED
 from _pytask.config.schema import UNSET
 from _pytask.config.schema import ConfigSchema
 from _pytask.config.schema import ConfigValue
-from _pytask.config.schema import OptionSpec
+from _pytask.config.schema import Option
 from _pytask.config.schema import Origin
 from _pytask.config.schema import ValidationIssue
+from _pytask.config.schema import _clone_config_value
 from _pytask.config.schema import _jsonable
 from _pytask.config.schema import is_unset
 from _pytask.exceptions import ConfigurationError
@@ -61,13 +62,15 @@ def _scrub_secret(text: str, secret_value: Any) -> str:
     return text
 
 
-def _is_mapping_option(spec: OptionSpec) -> bool:
+def _is_mapping_option(spec: Option[Any]) -> bool:
     if isinstance(spec.default, Mapping):
         return True
-    return spec.type_name.lower() in {"dict", "mapping", "table"}
+    return spec._type_name.lower() in {"dict", "mapping", "table"}
 
 
-def _mask_spec_error(spec: OptionSpec, error: ConfigurationError) -> ConfigurationError:
+def _mask_spec_error(
+    spec: Option[Any], error: ConfigurationError
+) -> ConfigurationError:
     if spec.secret:
         return ConfigurationError(
             f"Invalid value for secret configuration option {spec.key!r}: {REDACTED}"
@@ -75,16 +78,16 @@ def _mask_spec_error(spec: OptionSpec, error: ConfigurationError) -> Configurati
     return error
 
 
-def _convert_spec(spec: OptionSpec, value: Any, *, layer: str) -> Any:
+def _convert_spec(spec: Option[Any], value: Any, *, layer: str) -> Any:
     try:
-        return spec.convert(value, layer=layer)
+        return spec._convert(value, layer=layer)
     except ConfigurationError as e:
         raise _mask_spec_error(spec, e) from None
 
 
-def _validate_spec(spec: OptionSpec, value: Any) -> Any:
+def _validate_spec(spec: Option[Any], value: Any) -> Any:
     try:
-        return spec.validate(value)
+        return spec._validate(value)
     except ConfigurationError as e:
         raise _mask_spec_error(spec, e) from None
 
@@ -109,7 +112,7 @@ class ResolvedConfig:
     def redact_text(self, text: str) -> str:
         """Scrub resolved secret values from arbitrary diagnostic text."""
         schema = self.schema
-        for spec in schema._specs():
+        for spec in schema._iter_options():
             if not spec.secret:
                 continue
             config_value = self.values.get(spec.key)
@@ -183,14 +186,14 @@ def resolve_config(  # noqa: C901
 
     issues: list[ValidationIssue] = []
     # Defaults layer.
-    for spec in schema._specs():
+    for spec in schema._iter_options():
         origin = Origin(
             "default",
             "default",
-            detail=f"default from {spec.plugin or 'pytask'}",
+            detail=f"default from {spec._plugin or 'pytask'}",
         )
         try:
-            value = spec.default
+            value = _clone_config_value(spec.default)
             value = _convert_spec(spec, value, layer="default")
             value = _validate_spec(spec, value)
             resolved.values[spec.key] = ConfigValue(
@@ -333,13 +336,13 @@ def _parse_override(schema: ConfigSchema, token: str) -> RawEntry:
     return RawEntry(key, value, origin, append=sign == "+=", path=nested)
 
 
-def _parse_override_value(spec: OptionSpec, raw: str) -> Any:
+def _parse_override_value(spec: Option[Any], raw: str) -> Any:
     """Parse TOML literals, allowing unquoted strings except for boolean options."""
     text = raw.strip()
     try:
         return tomllib.loads(f"value = {text}")["value"]
     except tomllib.TOMLDecodeError:
-        if spec.type_name not in {"bool", "boolean"}:
+        if spec._type_name not in {"bool", "boolean"}:
             return text
         value = REDACTED if spec.secret else repr(raw)
         msg = f"{spec.key}: expected a TOML boolean (true/false), got {value}."
@@ -398,7 +401,9 @@ def _apply_entry(
 
 
 def _entry_value(
-    spec: OptionSpec, entry: RawEntry, existing: ConfigValue[Any] | None
+    spec: Option[Any],
+    entry: RawEntry,
+    existing: ConfigValue[Any] | None,
 ) -> Any:
     layer = entry.origin.layer
     if entry.path:
@@ -506,7 +511,7 @@ def _convert_paths(value: Any, layer: str, base_dir: Path | None) -> list[Path]:
         raise ConfigurationError(str(e)) from None
 
 
-def _resolve_relative_path_value(spec: OptionSpec, value: Any, base_dir: Path) -> Any:
+def _resolve_relative_path_value(spec: Option[Any], value: Any, base_dir: Path) -> Any:
     if spec.path_base and isinstance(value, str):
         p = Path(value)
         if not p.is_absolute():

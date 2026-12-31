@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import enum
 from dataclasses import dataclass
 from dataclasses import field
@@ -29,7 +30,6 @@ __all__ = [
     "ConfigSchema",
     "ConfigValue",
     "Option",
-    "OptionSpec",
     "Origin",
     "ValidationIssue",
     "is_unset",
@@ -132,6 +132,59 @@ class Option(Generic[T]):
     def __str__(self) -> str:
         return self.key
 
+    @property
+    def _plugin(self) -> str | None:
+        namespace, _, rest = self.key.partition(".")
+        return (
+            rest.partition(".")[0] if namespace == "plugins" and "." in rest else None
+        )
+
+    @property
+    def _type_name(self) -> str:
+        return _label(self._value_type)
+
+    def _convert_input(self, value: Any, _layer: str, /) -> Any:
+        return self.converter(value) if self.converter is not None else value
+
+    def _convert(
+        self,
+        value: Any,
+        *,
+        layer: str = "value",
+    ) -> Any:
+        try:
+            if layer == "default" and value is None:
+                result = value
+            else:
+                result = self._convert_input(value, layer)
+        except ConfigurationError:
+            raise
+        except click.ClickException as e:
+            msg = e.format_message()
+            raise ConfigurationError(msg) from None
+        except Exception as e:  # noqa: BLE001
+            msg = str(e)
+            raise ConfigurationError(msg) from None
+        return result
+
+    def _validate(self, value: Any) -> Any:
+        """Validate a value against the declared type and constraints."""
+        if self._value_type is Any:
+            return value
+        try:
+            return msgspec.convert(value, type=self._value_type, strict=True)
+        except msgspec.ValidationError as e:
+            msg = str(e)
+            if isinstance(self._value_type, type) and issubclass(
+                self._value_type, enum.Enum
+            ):
+                choices = ", ".join(repr(item.value) for item in self._value_type)
+                msg = f"{msg}. Choose one of {choices}."
+            raise ConfigurationError(msg) from None
+        except Exception as e:  # noqa: BLE001
+            msg = str(e)
+            raise ConfigurationError(msg) from None
+
 
 def _clone_config_value(value: Any) -> Any:
     """Clone nested configuration containers while preserving leaf objects."""
@@ -151,75 +204,6 @@ def _clone_config_value(value: Any) -> Any:
     return value
 
 
-@dataclass(frozen=True)
-class OptionSpec:
-    """Description of a single configuration option."""
-
-    key: str
-    _default: Any
-    expected: Any = Any
-    converter: Callable[[Any], Any] | None = None
-    _legacy_converter: Callable[[Any, str], Any] | None = None
-    help: str = ""
-    type_name: str = "value"
-    commands: tuple[str, ...] = ("*",)
-    cli_option: str | None = None
-    cli: click.Option | None = None
-    aliases: tuple[str, ...] = ()
-    secret: bool = False
-    plugin: str | None = None
-    path_base: bool = False
-    source: str = "core"
-    deprecated: str | None = None
-    alias_deprecation: bool = True
-
-    @property
-    def default(self) -> Any:
-        """Return a fresh container while retaining opaque Python objects."""
-        return _clone_config_value(self._default)
-
-    def convert(
-        self,
-        value: Any,
-        *,
-        layer: str = "value",
-    ) -> Any:
-        try:
-            if layer == "default" and value is None:
-                result = value
-            elif self._legacy_converter is not None:
-                result = self._legacy_converter(value, layer)
-            elif self.converter is not None:
-                result = self.converter(value)
-            else:
-                result = value
-        except ConfigurationError:
-            raise
-        except click.ClickException as e:
-            msg = e.format_message()
-            raise ConfigurationError(msg) from None
-        except Exception as e:  # noqa: BLE001
-            msg = str(e)
-            raise ConfigurationError(msg) from None
-        return result
-
-    def validate(self, value: Any) -> Any:
-        """Validate a value against the declared type and constraints."""
-        if self.expected is Any:
-            return value
-        try:
-            return msgspec.convert(value, type=self.expected, strict=True)
-        except msgspec.ValidationError as e:
-            msg = str(e)
-            if isinstance(self.expected, type) and issubclass(self.expected, enum.Enum):
-                choices = ", ".join(repr(item.value) for item in self.expected)
-                msg = f"{msg}. Choose one of {choices}."
-            raise ConfigurationError(msg) from None
-        except Exception as e:  # noqa: BLE001
-            msg = str(e)
-            raise ConfigurationError(msg) from None
-
-
 def _label(t: Any) -> str:
     if get_origin(t) is Annotated:
         t = get_args(t)[0]
@@ -231,6 +215,13 @@ def _label(t: Any) -> str:
     if isinstance(t, type) and issubclass(t, enum.Enum):
         return "choice"
     return getattr(t, "__name__", str(t))
+
+
+def _copy_cli_option(template: click.Option) -> click.Option:
+    option = copy.copy(template)
+    option.opts = list(template.opts)
+    option.secondary_opts = list(template.secondary_opts)
+    return option
 
 
 def _validate_cli_option(option: Option[Any]) -> str | None:
@@ -267,7 +258,7 @@ class ConfigSchema:
     """
 
     def __init__(self) -> None:
-        self._specs_by_key: dict[str, OptionSpec] = {}
+        self._options: dict[str, Option[Any]] = {}
         self._aliases: dict[str, str] = {}
         self._cli_keys: dict[str, str] = {}
         self._frozen = False
@@ -289,28 +280,23 @@ class ConfigSchema:
 
     def _register(self, option: Option[Any]) -> None:
         key = option.key
-        if key in self._specs_by_key or key in self._aliases:
-            if key in self._specs_by_key:
-                existing = self._specs_by_key[key]
-                owner = existing.plugin or "core"
+        if key in self._options or key in self._aliases:
+            if key in self._options:
+                existing = self._options[key]
+                owner = existing._plugin or "core"
                 detail = f"by {owner!r}"
             else:
                 detail = f"as alias of {self._aliases[key]!r}"
             msg = f"Configuration option {key!r} is already registered {detail}."
             raise ValueError(msg)
 
-        expected = option._value_type
         for alias in option.aliases:
-            if alias in self._specs_by_key or alias in self._aliases:
+            if alias in self._options or alias in self._aliases:
                 msg = (
                     f"Configuration alias {alias!r} for {key!r} is already registered."
                 )
                 raise ValueError(msg)
 
-        namespace, _, rest = key.partition(".")
-        plugin = (
-            rest.partition(".")[0] if namespace == "plugins" and "." in rest else None
-        )
         cli_name = _validate_cli_option(option)
         if cli_name is not None and cli_name in self._cli_keys:
             msg = (
@@ -319,50 +305,41 @@ class ConfigSchema:
             )
             raise ValueError(msg)
 
-        spec = OptionSpec(
-            key=key,
-            _default=_clone_config_value(option.default),
-            converter=option.converter,
-            expected=expected,
-            help=option.help,
-            type_name=_label(expected),
-            commands=option.commands,
-            cli_option=cli_name,
-            cli=option.cli,
-            aliases=option.aliases,
-            secret=option.secret,
-            plugin=plugin,
-            path_base=option.path_base,
-            source="plugin" if plugin else "core",
-            deprecated=option.deprecated,
-            alias_deprecation=option.alias_deprecation,
+        self._options[key] = replace(
+            option,
+            default=_clone_config_value(option.default),
+            cli=_copy_cli_option(option.cli) if option.cli is not None else None,
         )
-        self._specs_by_key[key] = spec
         if cli_name is not None:
             self._cli_keys[cli_name] = key
         for alias in option.aliases:
             self._aliases[alias] = key
 
-    def _bind_click(self, spec: OptionSpec, name: str, command: str) -> None:
+    def _bind_click(self, spec: Option[Any], name: str, command: str) -> None:
         """Bind an existing CLI parameter to its canonical option."""
         self._ensure_mutable()
         commands = spec.commands
         if "*" not in commands and command not in commands:
             commands = (*commands, command)
-        self._specs_by_key[spec.key] = replace(
-            spec, commands=commands, cli_option=spec.cli_option or name
-        )
+        self._options[spec.key] = replace(spec, commands=commands)
         self._cli_keys[name] = spec.key
 
-    def _get(self, key: str) -> OptionSpec | None:
-        """Get an option spec by canonical key or alias."""
-        return self._specs_by_key.get(self._canonical_key(key))
+    def _cli_name(self, spec: Option[Any]) -> str | None:
+        return (
+            spec.cli.name
+            if spec.cli
+            else next((n for n, k in self._cli_keys.items() if k == spec.key), None)
+        )
+
+    def _get(self, key: str) -> Option[Any] | None:
+        """Get an option by canonical key or alias."""
+        return self._options.get(self._canonical_key(key))
 
     def _canonical_key(self, key: str) -> str:
         """Resolve a declared alias, leaving unknown keys unchanged."""
         return self._aliases.get(key, key)
 
-    def _match_key(self, key: str) -> tuple[OptionSpec | None, tuple[str, ...]]:
+    def _match_key(self, key: str) -> tuple[Option[Any] | None, tuple[str, ...]]:
         """Find the longest registered key or alias and any remaining table path."""
         prefix = key
         while prefix:
@@ -377,13 +354,13 @@ class ConfigSchema:
         """Map a Click parameter name to its canonical configuration key."""
         return self._cli_keys.get(name, name)
 
-    def _specs(self) -> list[OptionSpec]:
-        """Return all specs sorted by key."""
-        return [self._specs_by_key[key] for key in sorted(self._specs_by_key)]
+    def _iter_options(self) -> list[Option[Any]]:
+        """Return all options sorted by key."""
+        return [self._options[key] for key in sorted(self._options)]
 
     def _keys(self) -> list[str]:
         """Return canonical keys."""
-        return sorted(self._specs_by_key)
+        return sorted(self._options)
 
     def _nearest(self, key: str) -> str | None:
         """Return a near-match suggestion for an unknown key."""
@@ -395,17 +372,17 @@ class ConfigSchema:
     def _as_dict(self, *, include_aliases: bool = True) -> dict[str, Any]:
         """Serialize registry metadata."""
         result: dict[str, Any] = {}
-        for spec in self._specs():
+        for spec in self._iter_options():
             entry = {
                 "key": spec.key,
-                "type": spec.type_name,
+                "type": spec._type_name,
                 "default": REDACTED if spec.secret else _jsonable(spec.default),
                 "help": spec.help,
                 "commands": list(spec.commands) if spec.commands else None,
-                "cli_option": spec.cli_option,
+                "cli_option": self._cli_name(spec),
                 "aliases": list(spec.aliases) if include_aliases else [],
                 "secret": spec.secret,
-                "plugin": spec.plugin,
+                "plugin": spec._plugin,
                 "deprecated": spec.deprecated,
             }
             result[spec.key] = entry

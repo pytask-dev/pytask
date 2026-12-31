@@ -14,8 +14,10 @@ if TYPE_CHECKING:
 
 
 @click.group()
-def config_cli() -> None:
+@click.pass_context
+def config_cli(ctx: click.Context) -> None:
     """Root CLI with the config command group for isolated tests."""
+    ctx.with_resource(pluginmanager_module.storage.scoped())
 
 
 pytask_extend_command_line_interface(config_cli)

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import copy
 import enum
 import weakref
 from collections.abc import Mapping
@@ -15,7 +14,8 @@ import click
 from _pytask.config.compat import bind_legacy_parameter
 from _pytask.config.schema import ConfigSchema
 from _pytask.config.schema import Option
-from _pytask.config.schema import OptionSpec
+from _pytask.config.schema import _clone_config_value
+from _pytask.config.schema import _copy_cli_option
 from _pytask.shared import parse_markers
 from _pytask.shared import to_list
 from _pytask.warnings_utils import parse_filterwarnings
@@ -110,7 +110,7 @@ def _stable_value(value: Any) -> Any:  # noqa: C901, PLR0911
     return ("repr", repr(value))
 
 
-def _option_signature(spec: OptionSpec, option: click.Option) -> tuple[Any, ...]:
+def _option_signature(spec: Option[Any], option: click.Option) -> tuple[Any, ...]:
     """Return a stable signature for a generated Click option."""
     attrs = tuple(
         (key, _stable_value(value))
@@ -138,7 +138,7 @@ def build_schema(pm: PluginManager, cli: click.Group | None = None) -> ConfigSch
         return _SCHEMAS[pm]
 
     schema = ConfigSchema()
-    _register_core_specs(schema)
+    _register_core_options(schema)
 
     try:
         pm.hook.pytask_config_schema(schema=schema)
@@ -169,8 +169,8 @@ def scan_legacy_click_options(schema: ConfigSchema, cli: click.Group) -> None:
 
 def apply_schema_cli(schema: ConfigSchema, cli: click.Group) -> None:
     """Generate Click parameters from schema CLI metadata and bind legacy ones."""
-    for spec in schema._specs():
-        _apply_spec_cli_option(cli, spec)
+    for spec in schema._iter_options():
+        _apply_cli_option(cli, spec)
     scan_legacy_click_options(schema, cli)
 
 
@@ -213,19 +213,17 @@ def _resolve_target_commands(  # noqa: C901
     return unique
 
 
-def _build_click_option(spec: OptionSpec, template: click.Option) -> click.Option:
-    option = copy.copy(template)
-    option.opts = list(template.opts)
-    option.secondary_opts = list(template.secondary_opts)
+def _build_click_option(spec: Option[Any], template: click.Option) -> click.Option:
+    option = _copy_cli_option(template)
     if option.help is None:
         option.help = spec.help
     if spec.secret:
         option.show_default = False
-    option._pytask_config_default = spec.default  # ty: ignore[missing-attribute]
+    option._pytask_config_default = _clone_config_value(spec.default)  # ty: ignore[missing-attribute]
     return option
 
 
-def _apply_spec_cli_option(cli: click.Group, spec: OptionSpec) -> None:
+def _apply_cli_option(cli: click.Group, spec: Option[Any]) -> None:
     if spec.cli is None:
         return
     command_keys = spec.commands
@@ -271,7 +269,7 @@ def _parse_markers(value: Any) -> dict[str, str]:
     return parse_markers(value)
 
 
-def _register_core_specs(schema: ConfigSchema) -> None:
+def _register_core_options(schema: ConfigSchema) -> None:
     schema.register(
         Option[dict[str, str]](
             "markers",

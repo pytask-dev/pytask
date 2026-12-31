@@ -49,7 +49,7 @@ def test_config_accessors_and_plugin_state(tmp_path, monkeypatch, pytestconfig):
     assert config.schema is not None
     spec = config.schema._get("plugins.demo.level")
     assert spec is not None
-    assert spec.plugin == "demo"
+    assert spec._plugin == "demo"
     assert spec.commands == ("*",)
     assert config.get_value("plugins.demo.level") == 2
     assert config.get_value("level") == 2

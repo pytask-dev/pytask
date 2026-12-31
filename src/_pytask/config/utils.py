@@ -10,6 +10,7 @@ from typing import Any
 
 import click
 
+from _pytask.config.compat import _LegacyOption
 from _pytask.config.compat import read_config_file
 from _pytask.config.runtime import build_bootstrap_state
 from _pytask.exceptions import ConfigurationError
@@ -61,7 +62,7 @@ def set_defaults_from_config(
             if spec is not None and spec.secret:
                 # Click's conversion errors would print the raw file value.
                 continue
-            name = spec.cli_option if spec and spec.cli_option else key
+            name = (schema._cli_name(spec) or key) if spec else key
             parameter = params.get(name)
             if parameter is None:
                 continue
@@ -71,7 +72,7 @@ def set_defaults_from_config(
                 else raw
             )
             help_defaults[name] = display_value
-            if spec is None or spec.source != "click":
+            if not isinstance(spec, _LegacyOption):
                 continue
             if context.default_map is None:
                 context.default_map = {}

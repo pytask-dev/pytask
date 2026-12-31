@@ -25,7 +25,6 @@ from _pytask.config.runtime import Settings
 from _pytask.config.schema import ConfigSchema
 from _pytask.config.schema import ConfigValue
 from _pytask.config.schema import Option
-from _pytask.config.schema import OptionSpec
 from _pytask.config.schema import Origin
 from _pytask.config.schema import ValidationIssue
 from _pytask.config.utils import is_experimental_execution
@@ -153,7 +152,6 @@ __all__ = [
     "NodeNotCollectedError",
     "NodeNotFoundError",
     "Option",
-    "OptionSpec",
     "Origin",
     "PNode",
     "PPathNode",

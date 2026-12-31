@@ -23,7 +23,7 @@ from _pytask.config.resolver import resolve_config
 from _pytask.config.runtime import create_legacy_config
 from _pytask.config.runtime import discover_config
 from _pytask.config.schema import REDACTED
-from _pytask.config.schema import OptionSpec
+from _pytask.config.schema import Option
 from _pytask.config.schema import _jsonable
 from _pytask.config.setup import build_schema
 from _pytask.config.validation import validate_config
@@ -265,11 +265,11 @@ def show_command(  # noqa: PLR0913, PLR0917
         _print_text_entries(resolved, entries, show_origin=show_origin)
 
 
-def _describe_matches_plugin(spec: OptionSpec, plugin: str) -> bool:
+def _describe_matches_plugin(spec: Option[Any], plugin: str) -> bool:
     if plugin == "core":
-        return spec.plugin is None
-    if spec.plugin is not None and (
-        spec.plugin == plugin or spec.plugin.startswith(plugin + ".")
+        return spec._plugin is None
+    if spec._plugin is not None and (
+        spec._plugin == plugin or spec._plugin.startswith(plugin + ".")
     ):
         return True
     return (
@@ -279,7 +279,7 @@ def _describe_matches_plugin(spec: OptionSpec, plugin: str) -> bool:
     )
 
 
-def _describe_matches_key(spec: OptionSpec, key: str) -> bool:
+def _describe_matches_key(spec: Option[Any], key: str) -> bool:
     needle = key.lower()
     candidates = [spec.key, *spec.aliases]
     return any(needle in candidate.lower() for candidate in candidates)
@@ -315,7 +315,7 @@ def describe_command(
         return
 
     metadata = schema._as_dict()
-    specs = schema._specs()
+    specs = schema._iter_options()
     if keys:
         specs = [
             spec
