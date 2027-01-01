@@ -397,7 +397,9 @@ def test_nested_override_requires_mapping_for_none_default(tmp_path):
         )
     message = str(exc_info.value)
     assert "Cannot override 'options.a' because 'options' is None." in message
-    assert "Assign a mapping first using -O 'options={a = 1}'." in message
+    assert (
+        "Assign a mapping to 'options' first, then apply nested overrides." in message
+    )
 
     resolved = resolve_config(
         schema,
@@ -432,4 +434,29 @@ def test_nested_override_requires_mapping_for_none_parent(tmp_path):
         "Cannot override 'settings.outer.inner' because 'settings.outer' is None."
         in message
     )
-    assert "Assign a mapping first using -O 'settings.outer={inner = 1}'." in message
+    assert (
+        "Assign a mapping to 'settings.outer' first, then apply nested overrides."
+        in message
+    )
+
+
+def test_none_mapping_error_does_not_suggest_partial_assignment(tmp_path):
+    schema = ConfigSchema()
+    schema.register(Option[dict[str, dict[str, str]] | None]("settings", default=None))
+    with pytest.raises(ConfigurationError) as exc_info:
+        resolve_config(
+            schema,
+            ConfigInvocation(
+                command="build",
+                overrides=["settings.outer.mode=fast"],
+                root=tmp_path,
+            ),
+        )
+    message = str(exc_info.value)
+    assert (
+        "Cannot override 'settings.outer.mode' because 'settings' is None." in message
+    )
+    assert (
+        "Assign a mapping to 'settings' first, then apply nested overrides." in message
+    )
+    assert "mode = 1" not in message

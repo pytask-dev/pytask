@@ -474,12 +474,10 @@ def _append_unique(current: list[Any], value: Any) -> list[Any]:
     return result
 
 
-def _none_mapping_error(
-    nested_key: str, parent_key: str, leaf: str
-) -> ConfigurationError:
+def _none_mapping_error(nested_key: str, parent_key: str) -> ConfigurationError:
     msg = (
         f"Cannot override {nested_key!r} because {parent_key!r} is None.\n"
-        f"Assign a mapping first using -O '{parent_key}={{{leaf} = 1}}'."
+        f"Assign a mapping to {parent_key!r} first, then apply nested overrides."
     )
     return ConfigurationError(msg)
 
@@ -491,7 +489,7 @@ def _update_mapping(
     original = existing.value if existing else {}
     nested_key = ".".join((key, *entry.path))
     if original is None:
-        raise _none_mapping_error(nested_key, key, entry.path[-1])
+        raise _none_mapping_error(nested_key, key)
     if not isinstance(original, Mapping):
         msg = f"Cannot override nested key {nested_key!r}: {key!r} is not a mapping."
         raise ConfigurationError(msg)
@@ -501,7 +499,7 @@ def _update_mapping(
         child = target.get(part, {})
         child_path = ".".join((key, *entry.path[: index + 1]))
         if child is None:
-            raise _none_mapping_error(nested_key, child_path, entry.path[-1])
+            raise _none_mapping_error(nested_key, child_path)
         if not isinstance(child, Mapping):
             msg = (
                 f"Cannot override nested key {nested_key!r}: "
