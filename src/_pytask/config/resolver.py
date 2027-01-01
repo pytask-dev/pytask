@@ -415,9 +415,8 @@ def _prepare_value(
     if option.key == "paths" and layer != "default":
         value = _convert_paths(value, layer, entry.base_dir)
     else:
-        if layer != "default":
-            base = entry.base_dir if layer == "file" and entry.base_dir else Path.cwd()
-            value = _resolve_relative_path_value(option, value, base)
+        if entry.base_dir is not None and layer == "file":
+            value = _resolve_relative_path_value(option, value, entry.base_dir)
         value = _convert_entry(option, value, entry, resolved)
 
     if existing is None or not entry.append:
@@ -438,7 +437,7 @@ def _convert_entry(
 ) -> Any:
     """Collect deprecations emitted directly by a converter."""
     if option.converter is None:
-        return value
+        return option._convert_input(value, entry.origin.layer)
     code = getattr(option.converter, "__code__", None)
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always", DeprecationWarning)

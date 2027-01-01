@@ -19,7 +19,7 @@ def test_experimental_registry_is_per_build(tmp_path):
     one = build(paths=tmp_path)
     two = build(paths=tmp_path)
     registry = one.config.stash[EXECUTOR_REGISTRY]
-    assert one.config["executors"] == {}
+    assert one.config.get_value("executors") == {}
     assert "executors" not in one.config
     assert isinstance(registry, ExecutorRegistry)
     factory = Mock()
