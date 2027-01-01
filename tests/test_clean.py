@@ -6,6 +6,7 @@ import textwrap
 
 import pytest
 
+from _pytask import git
 from _pytask.git import init_repo
 from pytask import ExitCode
 from pytask import cli
@@ -245,25 +246,21 @@ def test_clean_git_files_if_git_is_not_installed(monkeypatch, runner, git_projec
         lambda *x: False,  # noqa: ARG005
     )
 
-    result = runner.invoke(cli, ["clean", git_project.as_posix()])
+    result = runner.invoke(cli, ["clean", "--mode", "force", git_project.as_posix()])
 
-    assert result.exit_code == ExitCode.OK
-    assert "tracked.txt" in result.output
-    assert "in_tracked.txt" not in result.output
-    assert ".git" not in result.output
+    assert result.exit_code == ExitCode.FAILED
+    assert "Git is required" in result.output
+    assert (git_project / "tracked.txt").exists()
 
 
 def test_clean_git_files_if_git_is_installed_but_git_root_is_not_found(
-    monkeypatch, runner, git_project
+    runner, tmp_path
 ):
-    monkeypatch.setattr("_pytask.clean.get_root", lambda x: None)  # noqa: ARG005
-
-    result = runner.invoke(cli, ["clean", git_project.as_posix()])
+    (tmp_path / "unknown.txt").touch()
+    result = runner.invoke(cli, ["clean", "--mode", "force", tmp_path.as_posix()])
 
     assert result.exit_code == ExitCode.OK
-    assert "tracked.txt" in result.output
-    assert "in_tracked.txt" not in result.output
-    assert ".git" not in result.output
+    assert not (tmp_path / "unknown.txt").exists()
 
 
 def _create_directory_link(link, target):
@@ -396,3 +393,66 @@ def test_clean_keeps_link_used_by_task(runner, tmp_path, directory):
     assert result.exit_code == ExitCode.OK
     assert link.joinpath("in.txt").exists()
     assert shared.joinpath("other.txt").exists()
+
+
+@pytest.mark.parametrize("flags", [(), ("--directories",)])
+def test_clean_subproject_keeps_git_tracked_files(runner, tmp_path, flags):
+    init_repo(tmp_path)
+    project = tmp_path / "subproject"
+    project.mkdir()
+    (project / "pyproject.toml").write_text("[tool.pytask.ini_options]")
+    (project / "tracked.txt").touch()
+    (project / "unknown.txt").touch()
+    subprocess.run(("git", "add", "subproject/tracked.txt"), cwd=tmp_path, check=True)
+
+    result = runner.invoke(
+        cli, ["clean", "--mode", "force", *flags, project.as_posix()]
+    )
+
+    assert result.exit_code == ExitCode.OK
+    assert (project / "tracked.txt").exists()
+    assert not (project / "unknown.txt").exists()
+
+
+@pytest.mark.parametrize("flags", [(), ("--directories",)])
+@pytest.mark.parametrize("marker", ["directory", "file"])
+def test_clean_preserves_nested_git_repositories(runner, tmp_path, flags, marker):
+    init_repo(tmp_path)
+    parent = tmp_path / "unknown_parent"
+    nested = parent / "nested"
+    nested.mkdir(parents=True)
+    if marker == "directory":
+        init_repo(nested)
+    else:
+        (nested / ".git").write_text("gitdir: ../external-git")
+    (nested / "untracked.txt").touch()
+    (parent / "remove.txt").touch()
+
+    result = runner.invoke(
+        cli, ["clean", "--mode", "force", *flags, tmp_path.as_posix()]
+    )
+
+    assert result.exit_code == ExitCode.OK
+    assert (nested / ".git").exists()
+    assert (nested / "untracked.txt").exists()
+    assert not (parent / "remove.txt").exists()
+
+
+@pytest.mark.parametrize("command", ["rev-parse", "ls-files"])
+def test_clean_fails_closed_when_git_fails(runner, tmp_path, monkeypatch, command):
+    init_repo(tmp_path)
+    (tmp_path / "tracked.txt").touch()
+    subprocess.run(("git", "add", "tracked.txt"), cwd=tmp_path, check=True)
+    original = git.cmd_output
+
+    def failing_command(*args, **kwargs):
+        if args[1] == command:
+            return 1, "", "simulated Git failure"
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(git, "cmd_output", failing_command)
+    result = runner.invoke(cli, ["clean", "--mode", "force", tmp_path.as_posix()])
+
+    assert result.exit_code == ExitCode.FAILED
+    assert "simulated Git failure" in result.output
+    assert (tmp_path / "tracked.txt").exists()

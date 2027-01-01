@@ -19,6 +19,8 @@ from _pytask.console import console
 from _pytask.exceptions import CollectionError
 from _pytask.git import get_all_files
 from _pytask.git import get_root
+from _pytask.git import has_git_marker
+from _pytask.git import has_git_marker_at
 from _pytask.git import is_git_installed
 from _pytask.lockfile import get_lockfile_paths
 from _pytask.node_protocols import PPathNode
@@ -49,7 +51,7 @@ class _CleanMode(enum.Enum):
     INTERACTIVE = "interactive"
 
 
-_DEFAULT_EXCLUDE: list[str] = [".git/*"]
+_DEFAULT_EXCLUDE: list[str] = [".git", ".git/*"]
 
 
 _HELP_TEXT_MODE = (
@@ -124,10 +126,14 @@ def clean(**raw_config: Any) -> NoReturn:  # noqa: C901, PLR0912
             session.hook.pytask_log_session_header(session=session)
             session.hook.pytask_collect(session=session)
 
-            known_paths = _collect_all_paths_known_to_pytask(session)
-            include_directories = session.config["directories"]
+            known_paths, protected_directories, git_root = (
+                _collect_all_paths_known_to_pytask(session)
+            )
             unknown_paths = _find_all_unknown_paths(
-                session, known_paths, session.config["exclude"], include_directories
+                session,
+                known_paths,
+                protected_directories,
+                git_root,
             )
             common_ancestor = find_common_ancestor(
                 *unknown_paths, *session.config["paths"]
@@ -177,7 +183,9 @@ def clean(**raw_config: Any) -> NoReturn:  # noqa: C901, PLR0912
     sys.exit(session.exit_code)
 
 
-def _collect_all_paths_known_to_pytask(session: Session) -> set[Path]:
+def _collect_all_paths_known_to_pytask(
+    session: Session,
+) -> tuple[set[Path], set[Path], Path | None]:
     """Collect all paths from the session which are known to pytask.
 
     Paths belong to tasks and nodes and configuration values.
@@ -199,17 +207,25 @@ def _collect_all_paths_known_to_pytask(session: Session) -> set[Path]:
     known_paths.update(get_lockfile_paths(session.config["root"]))
 
     # Add files tracked by git.
+    git_root = None
+    protected_directories: set[Path] = set()
     if is_git_installed():
         git_root = get_root(session.config["root"])
         if git_root is not None:
-            paths_known_by_git = get_all_files(session.config["root"])
+            paths_known_by_git = get_all_files(git_root)
             absolute_paths_known_by_git = [
                 git_root.joinpath(p) for p in paths_known_by_git
             ]
             known_paths.update(absolute_paths_known_by_git)
+            protected_directories.update(
+                path for path in absolute_paths_known_by_git if path.is_dir()
+            )
             known_paths.add(git_root / ".git")
+    elif has_git_marker(session.config["root"]):
+        msg = "Git is required to clean a Git repository safely."
+        raise RuntimeError(msg)
 
-    return known_paths
+    return known_paths, protected_directories, git_root
 
 
 def _yield_paths_from_task(
@@ -235,8 +251,8 @@ def _yield_paths_from_task(
 def _find_all_unknown_paths(
     session: Session,
     known_paths: set[Path],
-    exclude: tuple[str, ...],
-    include_directories: bool,
+    protected_directories: set[Path],
+    git_root: Path | None,
 ) -> list[Path]:
     """Find all unknown paths.
 
@@ -245,13 +261,21 @@ def _find_all_unknown_paths(
 
     """
     recursive_nodes = [
-        _RecursivePathNode.from_path(path, known_paths, exclude)
+        _RecursivePathNode.from_path(
+            path,
+            known_paths,
+            session.config["exclude"],
+            protected_directories,
+            git_root,
+        )
         for path in session.config["paths"]
     ]
     return list(
         itertools.chain.from_iterable(
             [
-                _find_all_unknown_paths_per_recursive_node(node, include_directories)
+                _find_all_unknown_paths_per_recursive_node(
+                    node, session.config["directories"]
+                )
                 for node in recursive_nodes
             ]
         )
@@ -287,7 +311,12 @@ class _RecursivePathNode:
 
     @classmethod
     def from_path(
-        cls, path: Path, known_paths: Iterable[Path], exclude: tuple[str, ...]
+        cls,
+        path: Path,
+        known_paths: Iterable[Path],
+        exclude: tuple[str, ...],
+        protected_directories: set[Path],
+        git_root: Path | None,
     ) -> _RecursivePathNode:
         """Create a node from a path.
 
@@ -302,10 +331,20 @@ class _RecursivePathNode:
         is_dir = path.is_dir() and not is_link
         is_file = path.is_file() or (is_link and path.is_dir())
 
+        # A nested repository, worktree or submodule owns its contents. Never
+        # descend into it or remove a parent directory containing it.
+        if is_dir and (
+            path in protected_directories
+            or (path != git_root and has_git_marker_at(path))
+        ):
+            return cls(path, [], is_dir, is_file, False)
+
         # Spawn subnodes for a directory, but only if the directory is not excluded.
         sub_nodes = (
             [
-                _RecursivePathNode.from_path(p, known_paths, exclude)
+                _RecursivePathNode.from_path(
+                    p, known_paths, exclude, protected_directories, git_root
+                )
                 for p in path.iterdir()
             ]
             if is_dir
