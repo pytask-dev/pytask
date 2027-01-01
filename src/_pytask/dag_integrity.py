@@ -8,11 +8,11 @@ from typing import TYPE_CHECKING
 from typing import cast
 
 from _pytask.exceptions import ExecutionError
+from _pytask.lockfile import LOCKFILE_STATE
 from _pytask.lockfile import build_portable_task_id
 from _pytask.node_protocols import PProvisionalNode
 from _pytask.nodes import PathNode
 from _pytask.outcomes import TaskOutcome
-from _pytask.run_state import LOCKFILE_STATE
 from _pytask.tree_util import tree_leaves
 
 if TYPE_CHECKING:

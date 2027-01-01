@@ -11,8 +11,8 @@ import pytest
 
 from _pytask.dag_integrity import DAGIntegrity
 from _pytask.dag_integrity import invalidate_task_states
+from _pytask.lockfile import LOCKFILE_STATE
 from _pytask.lockfile import LockfileState
-from _pytask.run_state import LOCKFILE_STATE
 from pytask import ExitCode
 from pytask import PathNode
 from pytask import TaskOutcome

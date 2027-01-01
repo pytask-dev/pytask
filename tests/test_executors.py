@@ -4,7 +4,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from _pytask.run_state import EXECUTOR_REGISTRY
+from _pytask.executors import EXECUTOR_REGISTRY
 from pytask import Capacity
 from pytask import ExecutorRegistry
 from pytask import ExitCode

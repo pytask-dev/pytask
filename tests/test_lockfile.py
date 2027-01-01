@@ -5,6 +5,7 @@ import textwrap
 import pytest
 
 import _pytask.lockfile as lockfile_module
+from _pytask.lockfile import LOCKFILE_STATE
 from _pytask.lockfile import LockfileError
 from _pytask.lockfile import LockfileVersionError
 from _pytask.lockfile import build_portable_node_id
@@ -14,7 +15,6 @@ from _pytask.models import NodeInfo
 from _pytask.node_protocols import PNode
 from _pytask.nodes import PythonNode
 from _pytask.pluginmanager import get_plugin_manager
-from _pytask.run_state import LOCKFILE_STATE
 from _pytask.tree_util import tree_leaves
 from pytask import ExitCode
 from pytask import PathNode

@@ -6,13 +6,13 @@ from typing import TYPE_CHECKING
 
 from _pytask.config.utils import is_experimental_execution
 from _pytask.dag_utils import node_and_neighbors
+from _pytask.lockfile import LOCKFILE_STATE
 from _pytask.mark_utils import has_mark
 from _pytask.node_protocols import PProvisionalNode
 from _pytask.outcomes import Persisted
 from _pytask.outcomes import TaskOutcome
 from _pytask.pluginmanager import hookimpl
 from _pytask.provisional_utils import collect_provisional_products
-from _pytask.run_state import LOCKFILE_STATE
 
 if TYPE_CHECKING:
     from _pytask.config.runtime import Config

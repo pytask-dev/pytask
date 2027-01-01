@@ -5,9 +5,9 @@ import textwrap
 import cloudpickle
 import pytest
 
+from _pytask.lockfile import LOCKFILE_STATE
 from _pytask.node_protocols import PTask
 from _pytask.pluginmanager import get_plugin_manager
-from _pytask.run_state import LOCKFILE_STATE
 from _pytask.scheduler import SimpleScheduler
 from pytask import CollectionOutcome
 from pytask import ExitCode

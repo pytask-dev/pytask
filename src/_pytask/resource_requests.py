@@ -9,12 +9,17 @@ from difflib import get_close_matches
 from typing import TYPE_CHECKING
 from typing import Any
 
-from _pytask.run_state import RESOURCE_SETTINGS
-from _pytask.run_state import RESOURCE_WARNINGS
+from _pytask.stash import StashKey
 
 if TYPE_CHECKING:
     from _pytask.config.runtime import Config
     from _pytask.node_protocols import PTask
+
+
+RESOURCE_SETTINGS: StashKey[
+    dict[str, tuple[dict[str, int | float], dict[str, int | float]]]
+] = StashKey()
+RESOURCE_WARNINGS: StashKey[set[tuple[str, str]]] = StashKey()
 
 
 _ALIASES = {

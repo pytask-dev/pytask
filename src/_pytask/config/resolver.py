@@ -78,7 +78,6 @@ class ResolvedConfig:
         self.unknown: dict[str, RawEntry] = {}
         self.warnings: list[str] = []
         self.deprecated: list[str] = []
-        self.file_table = invocation.file_table
         self.config_path = invocation.file_path
         self.root = invocation.root or (
             self.config_path.parent if self.config_path else Path.cwd()

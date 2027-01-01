@@ -10,16 +10,16 @@ from typing import TYPE_CHECKING
 from typing import Any
 from typing import Protocol
 
+from _pytask.capture_utils import SHARED_CAPTURE
 from _pytask.config.utils import is_experimental_execution
 from _pytask.debugging import debug_result
 from _pytask.debugging import trace_task
+from _pytask.logging_utils import PROGRESS_ROUTES
 from _pytask.mark_utils import get_marks
+from _pytask.resource_requests import RESOURCE_SETTINGS
 from _pytask.resource_requests import normalize
 from _pytask.resource_requests import resolve_resources
-from _pytask.run_state import EXECUTOR_FACTORIES
-from _pytask.run_state import PROGRESS_ROUTES
-from _pytask.run_state import RESOURCE_SETTINGS
-from _pytask.run_state import SHARED_CAPTURE
+from _pytask.stash import StashKey
 from _pytask.task_worker import TaskWorker
 from _pytask.typing import is_task_generator
 
@@ -316,6 +316,10 @@ class ExecutorRegistry:
                     config.stash[SHARED_CAPTURE] = True
             factories[name] = partial(self.resolve(definition.kind), **options)
         return factories
+
+
+EXECUTOR_REGISTRY: StashKey[ExecutorRegistry] = StashKey()
+EXECUTOR_FACTORIES: StashKey[dict[str, Callable[..., Executor]]] = StashKey()
 
 
 def resolve_route(task: PTask, config: Config) -> None:

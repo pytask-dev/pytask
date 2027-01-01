@@ -20,13 +20,13 @@ from _pytask.config.utils import is_experimental_execution
 from _pytask.config.validation import validate_config
 from _pytask.console import console
 from _pytask.exceptions import ConfigurationError
+from _pytask.exclusive import GROUP_LIMITS
 from _pytask.exclusive import parse_group_limits
+from _pytask.executors import EXECUTOR_FACTORIES
+from _pytask.executors import EXECUTOR_REGISTRY
 from _pytask.executors import ExecutorRegistry
 from _pytask.executors import SequentialExecutor
 from _pytask.pluginmanager import hookimpl
-from _pytask.run_state import EXECUTOR_FACTORIES
-from _pytask.run_state import EXECUTOR_REGISTRY
-from _pytask.run_state import GROUP_LIMITS
 from _pytask.shared import parse_markers
 from _pytask.shared import to_list
 from _pytask.warnings_utils import PytaskWarning

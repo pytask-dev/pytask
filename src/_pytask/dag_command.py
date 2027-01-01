@@ -16,7 +16,7 @@ from _pytask.click import ColoredCommand
 from _pytask.click import EnumChoice
 from _pytask.compat import check_for_optional_program
 from _pytask.compat import import_optional_dependency
-from _pytask.config.converters import _resolve_source_path
+from _pytask.config.converters import resolve_source_path
 from _pytask.config.runtime import prepare_programmatic_invocation
 from _pytask.config.runtime import reset_active_invocation
 from _pytask.config.runtime import set_active_invocation
@@ -74,7 +74,7 @@ _HELP_TEXT_RANK_DIRECTION: str = (
 
 def _parse_output_path(value: Any, context: ConversionContext) -> Path:
     return Path(
-        click.Path(file_okay=True, dir_okay=False)(_resolve_source_path(value, context))
+        click.Path(file_okay=True, dir_okay=False)(resolve_source_path(value, context))
     )
 
 

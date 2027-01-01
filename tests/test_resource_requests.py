@@ -2,9 +2,9 @@ from __future__ import annotations
 
 import pytest
 
+from _pytask.resource_requests import RESOURCE_SETTINGS
 from _pytask.resource_requests import normalize
 from _pytask.resource_requests import resolve_resources
-from _pytask.run_state import RESOURCE_SETTINGS
 from pytask import Config
 from pytask import ExecutorRegistry
 from pytask import TaskWithoutPath

@@ -81,7 +81,7 @@ from _pytask.execute_utils import load_task_arguments, invoke_task, invoke_task_
 from _pytask.executors import Capacity
 from _pytask.executors import Executor
 from _pytask.executors import ExecutorRegistry
-from _pytask.run_state import EXECUTOR_REGISTRY
+from _pytask.executors import EXECUTOR_REGISTRY
 from _pytask.executors import Resources
 from _pytask.resource_requests import get_task_resources
 from _pytask.reports import ExecutionReport

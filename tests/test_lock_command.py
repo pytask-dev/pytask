@@ -4,8 +4,8 @@ import textwrap
 
 import pytest
 
+from _pytask.lockfile import LOCKFILE_STATE
 from _pytask.lockfile import read_lockfile
-from _pytask.run_state import LOCKFILE_STATE
 from pytask import ExitCode
 from pytask import build
 from pytask import cli

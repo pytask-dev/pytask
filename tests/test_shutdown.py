@@ -6,7 +6,7 @@ from unittest.mock import Mock
 import pytest
 
 from _pytask.execution import ExecutionLoop
-from _pytask.run_state import EXECUTOR_FACTORIES
+from _pytask.executors import EXECUTOR_FACTORIES
 from pytask import Config
 from pytask import ExecutionStateUnknownError
 from pytask import TaskResult

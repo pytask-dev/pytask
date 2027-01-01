@@ -14,9 +14,9 @@ from typing import Any
 from typing import NamedTuple
 from typing import cast
 
+from _pytask.capture_utils import SHARED_CAPTURE
 from _pytask.mark_utils import get_marks
 from _pytask.outcomes import Exit
-from _pytask.run_state import SHARED_CAPTURE
 
 if TYPE_CHECKING:
     from collections.abc import Generator

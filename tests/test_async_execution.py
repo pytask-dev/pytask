@@ -5,8 +5,8 @@ from unittest.mock import Mock
 
 import pytest
 
+from _pytask.executors import EXECUTOR_FACTORIES
 from _pytask.executors import resolve_route
-from _pytask.run_state import EXECUTOR_FACTORIES
 from pytask import Config
 from pytask import ExitCode
 from pytask import TaskWithoutPath

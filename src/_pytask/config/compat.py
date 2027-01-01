@@ -10,8 +10,8 @@ from typing import Any
 
 import click
 
-from _pytask.config.converters import _resolve_source_path
 from _pytask.config.converters import parse_bool
+from _pytask.config.converters import resolve_source_path
 from _pytask.config.schema import ConfigSchema
 from _pytask.config.schema import ConversionContext
 from _pytask.config.schema import Option
@@ -139,7 +139,7 @@ def _click_converter(  # noqa: C901
             and isinstance(value, (str, Path))
             and (layer == "file" or isinstance(value, Path))
         ):
-            value = _resolve_source_path(value, context)
+            value = resolve_source_path(value, context)
         # A legacy plugin may accept more than Click infers from its CLI default.
         # For example, pytask-parallel accepts both integers and "auto".
         if layer in {"file", "programmatic"}:
@@ -148,9 +148,7 @@ def _click_converter(  # noqa: C901
             return [convert_one(v, layer) for v in to_list(value)]
         result = convert_one(value, layer)
         return (
-            _resolve_source_path(result, context)
-            if isinstance(result, Path)
-            else result
+            resolve_source_path(result, context) if isinstance(result, Path) else result
         )
 
     def convert_one(value: Any, layer: str) -> Any:

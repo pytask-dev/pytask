@@ -26,6 +26,7 @@ from _pytask.console import create_summary_panel
 from _pytask.console import get_file
 from _pytask.exceptions import CollectionError
 from _pytask.exceptions import NodeNotCollectedError
+from _pytask.exclusive import GROUP_LIMITS
 from _pytask.exclusive import resolve_groups
 from _pytask.executors import resolve_route
 from _pytask.lockfile import validate_lockfile_ids
@@ -50,7 +51,6 @@ from _pytask.path import normalize_local_upath
 from _pytask.path import shorten_path
 from _pytask.pluginmanager import hookimpl
 from _pytask.reports import CollectionReport
-from _pytask.run_state import GROUP_LIMITS
 from _pytask.shared import find_duplicates
 from _pytask.shared import to_list
 from _pytask.shared import unwrap_task_function

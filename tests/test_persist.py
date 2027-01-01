@@ -5,12 +5,12 @@ from unittest.mock import Mock
 
 import pytest
 
+from _pytask.lockfile import LOCKFILE_STATE
 from _pytask.lockfile import build_portable_node_id
 from _pytask.lockfile import build_portable_task_id
 from _pytask.lockfile import read_lockfile
 from _pytask.node_protocols import PNode
 from _pytask.persist import pytask_execute_task_process_report
-from _pytask.run_state import LOCKFILE_STATE
 from _pytask.tree_util import tree_leaves
 from pytask import Config
 from pytask import ExitCode

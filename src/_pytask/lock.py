@@ -20,6 +20,7 @@ from _pytask.exceptions import ConfigurationError
 from _pytask.exceptions import ExecutionError
 from _pytask.exceptions import NodeNotFoundError
 from _pytask.exceptions import ResolvingDependenciesError
+from _pytask.lockfile import LOCKFILE_STATE
 from _pytask.lockfile import _build_task_entry
 from _pytask.lockfile import _TaskEntry
 from _pytask.lockfile import build_portable_task_id
@@ -32,7 +33,6 @@ from _pytask.node_protocols import PTask
 from _pytask.outcomes import ExitCode
 from _pytask.pluginmanager import hookimpl
 from _pytask.pluginmanager import storage
-from _pytask.run_state import LOCKFILE_STATE
 from _pytask.session import Session
 from _pytask.traceback import Traceback
 

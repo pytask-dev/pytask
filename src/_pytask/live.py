@@ -22,13 +22,13 @@ from rich.text import Text
 
 from _pytask.console import console
 from _pytask.console import format_task_name
+from _pytask.logging_utils import PROGRESS_ROUTES
 from _pytask.logging_utils import TaskExecutionStatus
 from _pytask.logging_utils import TaskProgress
 from _pytask.outcomes import CollectionOutcome
 from _pytask.outcomes import Exit
 from _pytask.outcomes import TaskOutcome
 from _pytask.pluginmanager import hookimpl
-from _pytask.run_state import PROGRESS_ROUTES
 
 if TYPE_CHECKING:
     from collections.abc import Generator

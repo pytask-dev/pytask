@@ -5,11 +5,15 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from _pytask.mark_utils import get_marks
+from _pytask.stash import StashKey
 
 if TYPE_CHECKING:
     from collections.abc import Collection
 
     from _pytask.node_protocols import PTask
+
+
+GROUP_LIMITS: StashKey[dict[tuple[str, str], int]] = StashKey()
 
 
 def _check_name(name: object) -> str:

@@ -3,6 +3,10 @@
 from dataclasses import dataclass
 from enum import Enum
 
+from _pytask.stash import StashKey
+
+PROGRESS_ROUTES: StashKey[set[str]] = StashKey()
+
 
 class TaskExecutionStatus(Enum):
     PENDING = "pending"

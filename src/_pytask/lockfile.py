@@ -20,7 +20,7 @@ from _pytask.node_protocols import PTask
 from _pytask.node_protocols import PTaskWithPath
 from _pytask.nodes import PythonNode
 from _pytask.pluginmanager import hookimpl
-from _pytask.run_state import LOCKFILE_STATE
+from _pytask.stash import StashKey
 from _pytask.tree_util import tree_leaves
 
 if TYPE_CHECKING:
@@ -417,6 +417,9 @@ class LockfileState:
         write_lockfile(self.path, lockfile)
         _journal(self.path).delete()
         self._dirty = False
+
+
+LOCKFILE_STATE: StashKey[LockfileState] = StashKey()
 
 
 @hookimpl

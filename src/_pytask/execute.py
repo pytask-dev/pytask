@@ -30,6 +30,7 @@ from _pytask.explain import ChangeReason
 from _pytask.explain import NodeType
 from _pytask.explain import TaskExplanation
 from _pytask.explain import create_change_reason
+from _pytask.lockfile import LOCKFILE_STATE
 from _pytask.node_protocols import PNode
 from _pytask.node_protocols import PPathNode
 from _pytask.node_protocols import PProvisionalNode
@@ -46,8 +47,7 @@ from _pytask.pluginmanager import hookimpl
 from _pytask.provisional import resolve_provisional_dependencies
 from _pytask.provisional_utils import collect_provisional_products
 from _pytask.reports import ExecutionReport
-from _pytask.run_state import LOCKFILE_STATE
-from _pytask.run_state import RESOURCE_SETTINGS
+from _pytask.resource_requests import RESOURCE_SETTINGS
 from _pytask.scheduler import SimpleScheduler
 from _pytask.skipping import check_skipping
 from _pytask.traceback import remove_traceback_from_exc_info
