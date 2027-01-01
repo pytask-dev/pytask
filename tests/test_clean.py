@@ -456,3 +456,30 @@ def test_clean_fails_closed_when_git_fails(runner, tmp_path, monkeypatch, comman
     assert result.exit_code == ExitCode.FAILED
     assert "simulated Git failure" in result.output
     assert (tmp_path / "tracked.txt").exists()
+
+
+@pytest.mark.parametrize("outer_git", [False, True])
+@pytest.mark.parametrize("flags", [(), ("--directories",)])
+def test_clean_preserves_explicit_path_inside_nested_repository(
+    runner, tmp_path, outer_git, flags
+):
+    (tmp_path / "pyproject.toml").write_text("[tool.pytask.ini_options]")
+    if outer_git:
+        init_repo(tmp_path)
+    nested = tmp_path / "nested"
+    nested.mkdir()
+    init_repo(nested)
+    selected = nested / "subdirectory"
+    selected.mkdir()
+    (selected / "tracked.txt").touch()
+    (selected / "untracked.txt").touch()
+    subprocess.run(("git", "add", "subdirectory/tracked.txt"), cwd=nested, check=True)
+
+    result = runner.invoke(
+        cli,
+        ["clean", "--mode", "force", *flags, tmp_path.as_posix(), selected.as_posix()],
+    )
+
+    assert result.exit_code == ExitCode.OK
+    assert (selected / "tracked.txt").exists()
+    assert (selected / "untracked.txt").exists()

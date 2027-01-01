@@ -269,6 +269,7 @@ def _find_all_unknown_paths(
             git_root,
         )
         for path in session.config["paths"]
+        if not _is_inside_other_git_repository(path, git_root)
     ]
     return list(
         itertools.chain.from_iterable(
@@ -280,6 +281,16 @@ def _find_all_unknown_paths(
             ]
         )
     )
+
+
+def _is_inside_other_git_repository(path: Path, git_root: Path | None) -> bool:
+    """Protect repositories even when a requested path starts inside one."""
+    for parent in (path, *path.parents):
+        if parent.name.lower() == ".git":
+            return True
+        if has_git_marker_at(parent):
+            return parent != git_root
+    return False
 
 
 def _is_link(path: Path) -> bool:
