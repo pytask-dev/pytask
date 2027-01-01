@@ -8,7 +8,7 @@ project. Start here if you are a new user.
 - [Write A Task](write_a_task.md)
 - [Defining Dependencies Products](defining_dependencies_products.md)
 - [Using A Data Catalog](using_a_data_catalog.md)
-- [Invoking Pytask](invoking_pytask.md)
+- [Invoking pytask](invoking_pytask.md)
 - [Configuration](configuration.md)
 - [Plugins](plugins.md)
 - [Debugging](debugging.md)

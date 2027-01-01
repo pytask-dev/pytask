@@ -108,7 +108,7 @@ projects can still use `timeout` during the 0.8 migration period. New projects s
 use the canonical name. Use `deprecated_aliases` for legacy names that should emit a
 deprecation warning; use `aliases` for permanent alternative names.
 
-Declare the resolved type explicitly with `Option[T]`. Pytask validates defaults and
+Declare the resolved type explicitly with `Option[T]`. pytask validates defaults and
 input values against `T` using strict `msgspec` validation. Use types that `msgspec`
 supports, such as `bool`, `list[str]` and `str | None`. Use `Annotated` with
 `msgspec.Meta` for constraints. In the example above, Click parses the argument as an
@@ -118,8 +118,8 @@ Mapping options that should accept nested overrides immediately should use `defa
 instead of `default=None`, because nested overrides modify an existing mapping and do
 not replace `None`.
 
-Supply `converter=` only when inputs need a transformation. Pytask validates its result.
-A converter can take the value alone or the value and a `ConversionContext`. Pytask
+Supply `converter=` only when inputs need a transformation. pytask validates its result.
+A converter can take the value alone or the value and a `ConversionContext`. pytask
 passes the context when both positional arguments are required. Optional arguments and
 `*args` do not request a context. A default of `None` skips the converter but still
 requires a nullable type. An explicit `None` from Python goes through the converter. A
@@ -128,7 +128,7 @@ converter must also accept the declared non-null default.
 The context provides the canonical key, origin, project root (`ctx.root`) and source
 directory (`ctx.base_dir`). `ctx.root` is the project root. `ctx.base_dir` is the
 configuration file's directory for file values and the project root for other sources.
-Use `ctx.deprecate` to report an obsolete input. Pytask includes the source and treats
+Use `ctx.deprecate` to report an obsolete input. pytask includes the source and treats
 the deprecation as an error in strict configuration mode.
 
 ```python
@@ -172,7 +172,7 @@ OUTPUT = Option[Path | None](
 )
 ```
 
-Pytask reports independent option errors together with their sources before execution.
+pytask reports independent option errors together with their sources before execution.
 Configuration-file values are parsed by pytask rather than Click defaults, so they are
 validated once and attributed to the configuration source. Values are converted and
 merged (for example with explicit `+=` overrides or nested mapping overrides) before the

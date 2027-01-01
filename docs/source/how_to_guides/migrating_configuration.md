@@ -94,7 +94,7 @@ def pytask_register_config_options(schema: ConfigSchema) -> None:
 Register CLI flags through `cli=click.Option(...)` so pytask derives the configuration
 binding from the Click declaration. The configuration `Option` owns the default and
 value converter, and supplies inherited help and command scope; the `click.Option` owns
-CLI parsing and presentation. Specify the resolved type in `Option[T]`. Pytask converts
+CLI parsing and presentation. Specify the resolved type in `Option[T]`. pytask converts
 each input and validates the merged result against that type using strict `msgspec`
 validation. For example, write `false` instead of `"false"` in TOML for a boolean
 setting. Existing `pytask_extend_command_line_interface` options are still ingested for

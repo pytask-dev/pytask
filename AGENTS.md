@@ -34,3 +34,7 @@ Guidance for coding agents working in this repository.
 For targeted tests, prefer:
 
 - `uv run --group test pytest tests/path/to/test_file.py -k "pattern"`
+
+## Writing
+
+- Write `pytask` in lowercase, including at the start of sentences.

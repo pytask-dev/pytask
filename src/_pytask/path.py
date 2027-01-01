@@ -229,8 +229,8 @@ def _get_cached_module(module_name: str, path: Path) -> ModuleType | None:
     imported_path = "<unknown>" if module_file is None else str(module_file)
     msg = (
         f"Module {module_name!r} was already imported from:\n{imported_path}\n\n"
-        f"Pytask is trying to collect:\n{path}\n\n"
-        "Pytask will not reuse a module from a different path.\n\n"
+        f"pytask is trying to collect:\n{path}\n\n"
+        "pytask will not reuse a module from a different path.\n\n"
         "Use a unique package or module name, or start the build in a fresh process "
         "or notebook kernel."
     )
