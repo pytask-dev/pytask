@@ -80,7 +80,7 @@ TIMEOUT = Option[Annotated[int, Meta(ge=1, le=300)]](
     "plugins.example.timeout",
     default=30,
     help="Timeout in seconds.",
-    aliases=("timeout",),
+    deprecated_aliases=("timeout",),
     commands=("build",),
     cli=click.Option(["--timeout"], type=int, metavar="SECONDS"),
 )
@@ -93,12 +93,12 @@ def pytask_register_config_options(schema: ConfigSchema) -> None:
 
 Register CLI flags through `cli=click.Option(...)` so pytask derives the configuration
 binding from the Click declaration. The configuration `Option` owns the default and
-single-argument converter, and supplies inherited help and command scope; the
-`click.Option` owns CLI parsing and presentation. Specify the resolved type in
-`Option[T]`. Pytask converts each input and validates the merged result against that
-type using strict `msgspec` validation. For example, write `false` instead of `"false"`
-in TOML for a boolean setting. Existing `pytask_extend_command_line_interface` options
-are still ingested for backward compatibility during the transition.
+value converter, and supplies inherited help and command scope; the `click.Option` owns
+CLI parsing and presentation. Specify the resolved type in `Option[T]`. Pytask converts
+each input and validates the merged result against that type using strict `msgspec`
+validation. For example, write `false` instead of `"false"` in TOML for a boolean
+setting. Existing `pytask_extend_command_line_interface` options are still ingested for
+backward compatibility during the transition.
 
 Existing `pytask_extend_command_line_interface`, `pytask_parse_config` and
 `pytask_post_parse` hooks continue to work for backward compatibility. They receive a
@@ -107,9 +107,10 @@ typed process-local derived runtime state. Plugins can adopt the schema hook in 
 separate release; until then their flat config keys continue to be accepted in 0.8 and
 removed from runtime resolution in 0.9.
 
-Plugins that define flat aliases should keep the alias metadata available through the
-migration window so `pytask config migrate` can still map old keys while the migration
-command remains supported.
+Plugins that define flat aliases should keep their `deprecated_aliases` metadata
+available through the migration window so `pytask config migrate` can still map old keys
+while the migration command remains supported. Permanent alternative names belong in
+`aliases`.
 
 Configuration inspection uses registered options and validation hooks. It never runs
 `pytask_parse_config` to discover undeclared keys. A legacy plugin can still read its

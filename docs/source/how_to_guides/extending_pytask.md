@@ -90,7 +90,7 @@ TIMEOUT = Option[Annotated[int, Meta(ge=1, le=300)]](
     "plugins.my_plugin.timeout",
     default=30,
     help="Timeout in seconds.",
-    aliases=("timeout",),
+    deprecated_aliases=("timeout",),
     commands=("build",),
     cli=click.Option(["--timeout"], type=int, metavar="SECONDS"),
 )
@@ -105,7 +105,8 @@ The declaration carries the type through registration, reads, and writes
 (`config[TIMEOUT]` returns a typed value). `TIMEOUT.key` is the canonical string
 `plugins.my_plugin.timeout`. The schema infers the plugin owner from this key. Existing
 projects can still use `timeout` during the 0.8 migration period. New projects should
-use the canonical name.
+use the canonical name. Use `deprecated_aliases` for legacy names that should emit a
+deprecation warning; use `aliases` for permanent alternative names.
 
 Declare the resolved type explicitly with `Option[T]`. Pytask validates defaults and
 input values against `T` using strict `msgspec` validation. Use types that `msgspec`

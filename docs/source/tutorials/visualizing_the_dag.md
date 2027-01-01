@@ -28,7 +28,7 @@ You can quickly create a visualization with this command.
 $ pytask dag
 ```
 
-It generates a `dag.pdf` in the current working directory.
+It generates a `dag.pdf` in the project root.
 
 If you do not want to generate a PDF, use
 [`pytask dag --output-path`](../reference_guides/commands.md#pytask-dag--output-path)
