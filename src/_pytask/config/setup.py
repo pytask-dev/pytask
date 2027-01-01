@@ -12,6 +12,7 @@ from typing import Any
 import click
 
 from _pytask.config.compat import bind_legacy_parameter
+from _pytask.config.converters import resolve_path
 from _pytask.config.schema import ConfigSchema
 from _pytask.config.schema import Option
 from _pytask.config.schema import _clone_config_value
@@ -332,8 +333,7 @@ def _register_core_options(schema: ConfigSchema) -> None:
         Option[Path | None](
             "lockfile_path",
             default=None,
-            converter=lambda v: None if v is None else Path(v),
-            resolve_path=True,
+            converter=resolve_path,
             help="Path to lockfile.",
         ),
     )
@@ -343,7 +343,6 @@ def _register_core_options(schema: ConfigSchema) -> None:
             "paths",
             default=[],
             help="Paths to collect tasks from.",
-            resolve_path=True,
         )
     )
 

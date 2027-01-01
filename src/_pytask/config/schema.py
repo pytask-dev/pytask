@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import enum
+import inspect
 from dataclasses import dataclass
 from dataclasses import field
 from dataclasses import replace
@@ -18,6 +19,7 @@ from typing import Generic
 from typing import Literal
 from typing import TypeVar
 from typing import Union
+from typing import cast
 from typing import get_args
 from typing import get_origin
 
@@ -29,6 +31,7 @@ if TYPE_CHECKING:
 __all__ = [
     "ConfigEntry",
     "ConfigSchema",
+    "ConversionContext",
     "Option",
     "Origin",
     "ValidationIssue",
@@ -69,6 +72,29 @@ class Origin:
 
 
 @dataclass(frozen=True)
+class ConversionContext:
+    """Source information for one option conversion.
+
+    ``base_dir`` is the configuration file's directory for file values and the
+    project root for other sources. ``deprecate`` reports an obsolete input.
+    """
+
+    key: str
+    origin: Origin
+    root: Path
+    base_dir: Path
+    _deprecations: list[str] = field(default_factory=list, repr=False, compare=False)
+    _secret: bool = field(default=False, repr=False, compare=False)
+
+    def deprecate(self, message: str) -> None:
+        """Report a deprecation for this option and source."""
+        detail = REDACTED if self._secret else message
+        diagnostic = f"Configuration option {self.key!r}: {detail} (from {self.origin})"
+        if diagnostic not in self._deprecations:
+            self._deprecations.append(diagnostic)
+
+
+@dataclass(frozen=True)
 class ValidationIssue:
     """A configuration validation error with its source and optional option key."""
 
@@ -105,19 +131,19 @@ class Option(Generic[T]):
 
     key: str = field(kw_only=False)
     default: T
-    converter: Callable[[Any], T] | None = None
+    converter: Callable[[Any], T] | Callable[[Any, ConversionContext], T] | None = None
     help: str = ""
     aliases: tuple[str, ...] = ()
     deprecated_aliases: tuple[str, ...] = ()
     commands: tuple[str, ...] = ("*",)
     cli: click.Option | None = None
     secret: bool = False
-    resolve_path: bool = False
     deprecated: str | None = None
 
     # Store T as an init field so dataclasses.replace preserves it. A frozen
     # instance cannot receive __orig_class__ after construction.
     _value_type: Any = field(default=UNSET, repr=False)
+    _takes_context: bool = field(default=False, init=False, repr=False, compare=False)
 
     if not TYPE_CHECKING:
 
@@ -128,6 +154,12 @@ class Option(Generic[T]):
         if self._value_type is UNSET:
             msg = f"Use Option[T] for {self.key}"
             raise TypeError(msg)
+        if self.converter is not None:
+            object.__setattr__(
+                self,
+                "_takes_context",
+                _converter_takes_context(self.key, self.converter),
+            )
 
     def __str__(self) -> str:
         return self.key
@@ -143,8 +175,38 @@ class Option(Generic[T]):
     def _type_name(self) -> str:
         return _label(self._value_type)
 
-    def _convert_input(self, value: Any, _layer: str, /) -> Any:
-        return self.converter(value) if self.converter is not None else value
+    def _convert_input(self, value: Any, context: ConversionContext, /) -> Any:
+        if self.converter is None:
+            return value
+        if self._takes_context:
+            return cast("Callable[[Any, ConversionContext], T]", self.converter)(
+                value, context
+            )
+        return cast("Callable[[Any], T]", self.converter)(value)
+
+
+def _converter_takes_context(key: str, converter: Callable[..., Any]) -> bool:
+    """Inspect once and validate the call shape without invoking the converter."""
+    try:
+        signature = inspect.signature(converter)
+    except (TypeError, ValueError):
+        return False
+    required = [
+        p
+        for p in signature.parameters.values()
+        if p.kind in (p.POSITIONAL_ONLY, p.POSITIONAL_OR_KEYWORD)
+        and p.default is p.empty
+    ]
+    takes_context = len(required) == 2  # noqa: PLR2004
+    try:
+        signature.bind(*([None, None] if takes_context else [None]))
+    except TypeError as e:
+        msg = (
+            f"Converter for option {key!r} must accept a value or a value and "
+            f"ConversionContext: {e}"
+        )
+        raise TypeError(msg) from None
+    return takes_context
 
 
 def _clone_config_value(value: Any) -> Any:

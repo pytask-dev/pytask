@@ -1,7 +1,7 @@
 from __future__ import annotations
 
-import warnings
 from enum import Enum
+from typing import TYPE_CHECKING
 from typing import Any
 from typing import cast
 
@@ -20,7 +20,9 @@ from _pytask.exceptions import ConfigurationError
 from _pytask.session import Session
 from _pytask.stash import Stash
 from _pytask.stash import StashKey
-from pytask import PytaskDeprecationWarning
+
+if TYPE_CHECKING:
+    from pytask import ConversionContext
 
 
 def _make_schema():
@@ -397,9 +399,9 @@ def test_strict_unknown_keys_are_scoped_to_the_plugin(tmp_path):
 
 
 def test_alias_and_converter_deprecations(tmp_path):
-    def convert(value):
+    def convert(value, ctx: ConversionContext):
         if value == "old":
-            warnings.warn("Use new", PytaskDeprecationWarning, stacklevel=1)
+            ctx.deprecate("Use new")
         return value
 
     schema = ConfigSchema()

@@ -16,6 +16,7 @@ from _pytask.click import ColoredCommand
 from _pytask.click import EnumChoice
 from _pytask.compat import check_for_optional_program
 from _pytask.compat import import_optional_dependency
+from _pytask.config.converters import resolve_path
 from _pytask.config.runtime import prepare_programmatic_invocation
 from _pytask.config.runtime import reset_active_invocation
 from _pytask.config.runtime import set_active_invocation
@@ -36,6 +37,7 @@ if TYPE_CHECKING:
     import networkx as nx
 
     from _pytask.config.schema import ConfigSchema
+    from _pytask.config.schema import ConversionContext
     from _pytask.dag_graph import DAG
 
 
@@ -70,6 +72,12 @@ _HELP_TEXT_RANK_DIRECTION: str = (
 )
 
 
+def _parse_output_path(value: Any, context: ConversionContext) -> Path:
+    return Path(
+        click.Path(file_okay=True, dir_okay=False)(resolve_path(value, context))
+    )
+
+
 @hookimpl
 def pytask_register_config_options(schema: ConfigSchema) -> None:
     """Register DAG configuration options."""
@@ -86,12 +94,9 @@ def pytask_register_config_options(schema: ConfigSchema) -> None:
         Option[Path](
             "output_path",
             default=Path("dag.pdf"),
-            converter=lambda v: Path(
-                click.Path(file_okay=True, dir_okay=False, resolve_path=True)(v)
-            ),
+            converter=_parse_output_path,
             help=_HELP_TEXT_OUTPUT,
             commands=("dag",),
-            resolve_path=True,
             cli=click.Option(["-o", "--output-path"]),
         ),
         Option[_RankDirection](

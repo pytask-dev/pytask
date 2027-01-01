@@ -21,7 +21,9 @@ from _pytask.collect_utils import parse_products_from_task_function
 from _pytask.compat import check_for_optional_program
 from _pytask.compat import import_optional_dependency
 from _pytask.config.runtime import Config
+from _pytask.config.converters import resolve_path
 from _pytask.config.schema import ConfigSchema
+from _pytask.config.schema import ConversionContext
 from _pytask.config.schema import ConfigEntry
 from _pytask.config.schema import Option
 from _pytask.config.schema import Origin
@@ -98,7 +100,6 @@ from _pytask.typing import Product
 from _pytask.typing import TaskFunction
 from _pytask.typing import is_task_function
 from _pytask.warnings_utils import WarningReport
-from _pytask.warnings_utils import PytaskDeprecationWarning
 from _pytask.warnings_utils import PytaskWarning
 from _pytask.warnings_utils import parse_warning_filter
 from _pytask.warnings_utils import warning_record_to_str
@@ -132,6 +133,7 @@ __all__ = [
     "ConfigEntry",
     "ConfigSchema",
     "ConfigurationError",
+    "ConversionContext",
     "DagReport",
     "DataCatalog",
     "DirectoryNode",
@@ -162,7 +164,6 @@ __all__ = [
     "Persisted",
     "PickleNode",
     "Product",
-    "PytaskDeprecationWarning",
     "PytaskError",
     "PytaskWarning",
     "PythonNode",
@@ -214,6 +215,7 @@ __all__ = [
     "parse_products_from_task_function",
     "parse_warning_filter",
     "remove_marks",
+    "resolve_path",
     "set_marks",
     "storage",
     "task",

@@ -24,9 +24,12 @@ from _pytask.exceptions import ConfigurationError
 from _pytask.pluginmanager import hookimpl
 
 if TYPE_CHECKING:
+    from pathlib import Path
     from typing import assert_type
 
     from _pytask.config.runtime import Config
+    from pytask import ConversionContext
+    from pytask import resolve_path
 
     def _check_types(config: Config) -> None:
         count = Option[int]("plugins.typed.count", default=3)
@@ -38,6 +41,17 @@ if TYPE_CHECKING:
 
         def convert_count(value: Any) -> int:
             return int(value)
+
+        def contextual_count(value: Any, ctx: ConversionContext) -> int:
+            assert_type(ctx.key, str)
+            assert_type(resolve_path("file", ctx), Path)
+            assert_type(resolve_path(None, ctx), None)
+            return int(value)
+
+        contextual = Option[int](
+            "plugins.typed.contextual", default=1, converter=contextual_count
+        )
+        assert_type(config[contextual], int)
 
         converted = Option[int](
             "plugins.typed.converted", default=3, converter=convert_count

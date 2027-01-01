@@ -4,13 +4,16 @@ from __future__ import annotations
 
 import tomllib
 from dataclasses import dataclass
+from pathlib import Path
 from typing import TYPE_CHECKING
 from typing import Any
 
 import click
 
 from _pytask.config.converters import parse_bool
+from _pytask.config.converters import resolve_path
 from _pytask.config.schema import ConfigSchema
+from _pytask.config.schema import ConversionContext
 from _pytask.config.schema import Option
 from _pytask.config.schema import _clone_config_value
 from _pytask.config.schema import is_unset
@@ -20,7 +23,6 @@ from _pytask.shared import to_list
 if TYPE_CHECKING:
     from collections.abc import Callable
     from collections.abc import Collection
-    from pathlib import Path
 
     from _pytask.config.resolver import RawEntry
     from _pytask.config.resolver import ResolvedConfig
@@ -70,15 +72,15 @@ def read_config_file(
 
 @dataclass(frozen=True, kw_only=True)
 class _LegacyOption(Option[Any]):
-    legacy_converter: Callable[[Any, str], Any]
+    legacy_converter: Callable[[Any, ConversionContext], Any]
     label: str
 
     @property
     def _type_name(self) -> str:
         return self.label
 
-    def _convert_input(self, value: Any, layer: str, /) -> Any:
-        return self.legacy_converter(value, layer)
+    def _convert_input(self, value: Any, context: ConversionContext, /) -> Any:
+        return self.legacy_converter(value, context)
 
 
 def bind_legacy_parameter(
@@ -109,7 +111,6 @@ def bind_legacy_parameter(
             default=_clone_config_value(default),
             help=getattr(param, "help", "") or "",
             commands=(command,),
-            resolve_path=isinstance(param.type, click.Path),
         )
     schema._bind_click(option, name, command)
 
@@ -131,18 +132,26 @@ def _describe_click_type(param: click.Parameter) -> str:
 
 def _click_converter(  # noqa: C901
     param: click.Parameter, *, multiple: bool
-) -> Callable[[Any, str], Any]:
+) -> Callable[[Any, ConversionContext], Any]:
     param_type = getattr(param, "type", None)
     is_bool_flag = bool(getattr(param, "is_flag", False))
 
-    def convert(value: Any, layer: str) -> Any:
+    def convert(value: Any, context: ConversionContext) -> Any:
+        layer = context.origin.layer
+        if (
+            isinstance(param_type, click.Path)
+            and isinstance(value, (str, Path))
+            and (layer == "file" or isinstance(value, Path))
+        ):
+            value = resolve_path(value, context)
         # A legacy plugin may accept more than Click infers from its CLI default.
         # For example, pytask-parallel accepts both integers and "auto".
         if layer in {"file", "programmatic"}:
             return value
         if multiple:
             return [convert_one(v, layer) for v in to_list(value)]
-        return convert_one(value, layer)
+        result = convert_one(value, layer)
+        return resolve_path(result, context) if isinstance(result, Path) else result
 
     def convert_one(value: Any, layer: str) -> Any:
         if layer == "cli" and not isinstance(value, str):

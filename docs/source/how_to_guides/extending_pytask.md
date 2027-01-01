@@ -113,15 +113,35 @@ supports, such as `bool`, `list[str]` and `str | None`. Use `Annotated` with
 `msgspec.Meta` for constraints. In the example above, Click parses the argument as an
 integer and pytask enforces the range for every source.
 
-Supply `converter=` only when inputs need a transformation. Pytask calls it with one
-argument and validates the result. A default of `None` skips the converter but still
+Supply `converter=` only when inputs need a transformation. Pytask validates its result.
+A converter can take the value alone or the value and a `ConversionContext`. Pytask
+passes the context when both positional arguments are required. Optional arguments and
+`*args` do not request a context. A default of `None` skips the converter but still
 requires a nullable type. An explicit `None` from Python goes through the converter. A
 converter must also accept the declared non-null default.
 
-To deprecate an input spelling in a converter, emit
-`warnings.warn("Use the new spelling instead.", pytask.PytaskDeprecationWarning, stacklevel=2)`.
-Pytask reports the option and its source, and treats the deprecation as an error in
-strict configuration mode. Avoid including secrets in warning messages.
+The context provides the canonical key, origin, project root and source directory. Use
+`ctx.deprecate` to report an obsolete input. Pytask includes the source and treats the
+deprecation as an error in strict configuration mode.
+
+```python
+from pytask import ConversionContext
+from pytask import Option
+
+
+def parse_mode(value: str, ctx: ConversionContext) -> str:
+    if value == "legacy":
+        ctx.deprecate("Use 'standard' instead.")
+        return "standard"
+    return value
+
+
+MODE = Option[str]("plugins.demo.mode", default="standard", converter=parse_mode)
+```
+
+Use `pytask.resolve_path` as a converter for paths. It resolves file values relative to
+the configuration file and other values relative to the project root, and preserves
+`None`. The context is available to helper functions as well.
 
 Pytask reports independent option errors together with their sources before execution.
 Configuration-file values are parsed by pytask rather than Click defaults, so they are

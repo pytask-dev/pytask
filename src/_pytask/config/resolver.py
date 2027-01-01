@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import enum
 import tomllib
-import warnings
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -21,6 +20,7 @@ from _pytask.config.schema import REDACTED
 from _pytask.config.schema import UNSET
 from _pytask.config.schema import ConfigEntry
 from _pytask.config.schema import ConfigSchema
+from _pytask.config.schema import ConversionContext
 from _pytask.config.schema import Option
 from _pytask.config.schema import Origin
 from _pytask.config.schema import ValidationIssue
@@ -30,7 +30,6 @@ from _pytask.config.schema import is_unset
 from _pytask.exceptions import ConfigurationError
 from _pytask.shared import parse_paths
 from _pytask.shared import to_list
-from _pytask.warnings_utils import PytaskDeprecationWarning
 
 if TYPE_CHECKING:
     from _pytask.config.runtime import ConfigInvocation
@@ -232,10 +231,9 @@ def resolve_config(  # noqa: C901
             )
             for issue in issues
         ]
-        raise ConfigurationError(
-            format_validation_issues(redacted_issues),
-            issues=redacted_issues,
-        )
+        message = format_validation_issues(redacted_issues)
+        message += "".join(f"\n{resolved.redact_text(m)}" for m in resolved.deprecated)
+        raise ConfigurationError(message, issues=redacted_issues)
 
     _finalize_paths(resolved, fallback_paths=invocation.fallback_paths)
 
@@ -416,8 +414,6 @@ def _prepare_value(
     if option.key == "paths" and layer != "default":
         value = _convert_paths(value, layer, entry.base_dir)
     else:
-        if entry.base_dir is not None and layer == "file":
-            value = _resolve_relative_path_value(option, value, entry.base_dir)
         value = _convert_entry(option, value, entry, resolved)
 
     if existing is None or not entry.append:
@@ -436,36 +432,16 @@ def _prepare_value(
 def _convert_entry(
     option: Option[Any], value: Any, entry: RawEntry, resolved: ResolvedConfig
 ) -> Any:
-    """Collect pytask deprecations emitted while converting an option."""
-    if option.converter is None:
-        return option._convert_input(value, entry.origin.layer)
-    caught: list[warnings.WarningMessage] = []
-    try:
-        with warnings.catch_warnings(record=True) as caught:
-            warnings.simplefilter("always", PytaskDeprecationWarning)
-            return option._convert_input(value, entry.origin.layer)
-    finally:
-        for warning in caught:
-            if issubclass(warning.category, PytaskDeprecationWarning):
-                message = REDACTED if option.secret else str(warning.message)
-                resolved.deprecated.append(
-                    f"Configuration option {option.key!r}: {message} "
-                    f"(from {entry.origin})"
-                )
-            else:
-                # The original filters already decided to show this warning.
-                message = str(warning.message)
-                if option.secret:
-                    message = _scrub_secret(message, value)
-                message = resolved.redact_text(message)
-                warnings.showwarning(
-                    message,
-                    warning.category,
-                    warning.filename,
-                    warning.lineno,
-                    file=warning.file,
-                    line=warning.line,
-                )
+    """Convert a value with its source context."""
+    context = ConversionContext(
+        key=option.key,
+        origin=entry.origin,
+        root=resolved.root,
+        base_dir=entry.base_dir or resolved.root,
+        _deprecations=resolved.deprecated,
+        _secret=option.secret,
+    )
+    return option._convert_input(value, context)
 
 
 def _append_unique(current: list[Any], value: Any) -> list[Any]:
@@ -545,16 +521,6 @@ def _convert_paths(value: Any, layer: str, base_dir: Path | None) -> list[Path]:
         raise ConfigurationError(str(e)) from None
 
 
-def _resolve_relative_path_value(
-    option: Option[Any], value: Any, base_dir: Path
-) -> Any:
-    if option.resolve_path and isinstance(value, (str, Path)):
-        p = Path(value)
-        if not p.is_absolute():
-            return base_dir / p
-    return value
-
-
 def _finalize_paths(
     resolved: ResolvedConfig,
     *,
@@ -569,23 +535,4 @@ def _finalize_paths(
             value=parse_paths(fallback),
             origin=Origin("default", "paths"),
             shadowed=paths_value.shadowed if paths_value else [],
-        )
-    _finalize_resolve_path_values(resolved)
-
-
-def _finalize_resolve_path_values(resolved: ResolvedConfig) -> None:
-    """Anchor relative path options at the configuration root."""
-    for key, config_value in list(resolved.values.items()):
-        option = resolved.schema._get(key)
-        if option is None or not option.resolve_path:
-            continue
-        value = config_value.value
-        if not isinstance(value, Path):
-            continue
-        path = value if value.is_absolute() else resolved.root / value
-        resolved.values[key] = ConfigEntry(
-            key=key,
-            value=path.resolve(),
-            origin=config_value.origin,
-            shadowed=list(config_value.shadowed),
         )

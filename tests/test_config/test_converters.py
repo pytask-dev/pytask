@@ -193,12 +193,15 @@ def test_converter_runs_once_per_resolution_layer(tmp_path):
     ]
 
 
-def test_two_argument_converter_is_not_introspected(tmp_path):
+def test_two_argument_converter_receives_context(tmp_path):
     schema = _schema_with(
-        Option[int]("count", default=1, converter=lambda value, layer: (value, layer))
+        Option[int](
+            "count",
+            default=1,
+            converter=lambda value, ctx: value + (ctx.origin.layer == "default"),
+        )
     )
-    with pytest.raises(ConfigurationError, match="count"):
-        _resolve(schema, tmp_path)
+    assert _resolve(schema, tmp_path).values["count"].value == 2
 
 
 def test_unhashable_callable_converter_is_supported(tmp_path):

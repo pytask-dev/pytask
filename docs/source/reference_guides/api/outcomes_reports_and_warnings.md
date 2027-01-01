@@ -26,8 +26,6 @@
 
 ## Warnings
 
-::: pytask.PytaskDeprecationWarning
-
 ::: pytask.WarningReport
 ::: pytask.parse_warning_filter
 ::: pytask.warning_record_to_str
