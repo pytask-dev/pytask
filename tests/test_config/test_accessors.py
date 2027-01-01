@@ -16,13 +16,13 @@ DEMO_STATE = StashKey[dict[str, int]]()
 
 class DemoPlugin:
     @hookimpl
-    def pytask_config_schema(self, schema):
+    def pytask_register_config_options(self, schema):
         schema.register(
             Option[int](
                 "plugins.demo.level",
                 default=1,
                 help="Demo level.",
-                aliases=("level",),
+                deprecated_aliases=("level",),
             )
         )
 
@@ -58,7 +58,7 @@ def test_config_accessors_and_plugin_state(tmp_path, monkeypatch, pytestconfig):
     assert origin is not None
     assert origin.layer == "file"
 
-    config_value = config.get_config_value("level")
+    config_value = config.get_entry("level")
     assert config_value.key == "plugins.demo.level"
     assert config_value.value == 2
     assert config_value.origin.layer == "file"
@@ -67,13 +67,13 @@ def test_config_accessors_and_plugin_state(tmp_path, monkeypatch, pytestconfig):
     assert not hasattr(session, "settings")
     assert not hasattr(session, "stash")
     assert not hasattr(session, "runtime")
-    assert session.config.settings.get_value("level") == 2
-    assert session.config.settings.get_value("plugins.demo.level") == 2
-    assert "plugins.demo.level" in session.config.settings
+    assert session.config._settings.get_value("level") == 2
+    assert session.config._settings.get_value("plugins.demo.level") == 2
+    assert "plugins.demo.level" in session.config._settings
 
     # Defaults for config-only and omitted keys remain accessible.
     assert config.get_origin("experimental") is not None
-    assert session.config.settings["experimental"] == {}
+    assert session.config._settings["experimental"] == {}
     enabled = pytestconfig.getoption("--experimental-execution")
     assert config.get_value("experimental") == (
         {"execution-engine": True} if enabled else {}

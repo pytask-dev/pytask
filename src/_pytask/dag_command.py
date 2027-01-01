@@ -71,7 +71,7 @@ _HELP_TEXT_RANK_DIRECTION: str = (
 
 
 @hookimpl
-def pytask_config_schema(schema: ConfigSchema) -> None:
+def pytask_register_config_options(schema: ConfigSchema) -> None:
     """Register DAG configuration options."""
     from _pytask.config.schema import Option  # noqa: PLC0415
 
@@ -91,7 +91,7 @@ def pytask_config_schema(schema: ConfigSchema) -> None:
             ),
             help=_HELP_TEXT_OUTPUT,
             commands=("dag",),
-            path_base=True,
+            resolve_path=True,
             cli=click.Option(["-o", "--output-path"]),
         ),
         Option[_RankDirection](

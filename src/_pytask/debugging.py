@@ -41,7 +41,7 @@ if TYPE_CHECKING:
 
 
 @hookimpl
-def pytask_config_schema(schema: ConfigSchema) -> None:
+def pytask_register_config_options(schema: ConfigSchema) -> None:
     """Register debugger configuration options."""
     from _pytask.config.schema import Option  # noqa: PLC0415
 
@@ -70,7 +70,6 @@ def pytask_config_schema(schema: ConfigSchema) -> None:
             ),
             commands=("build",),
             aliases=("pdb_cls",),
-            alias_deprecation=False,
             cli=click.Option(
                 ["--pdbcls"],
                 metavar="module_name:class_name",

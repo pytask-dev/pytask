@@ -17,8 +17,8 @@ from typing import TypeVar
 from typing import overload
 
 from _pytask.config.compat import read_config_file
+from _pytask.config.schema import ConfigEntry
 from _pytask.config.schema import ConfigSchema
-from _pytask.config.schema import ConfigValue
 from _pytask.config.schema import Option
 from _pytask.config.schema import Origin
 from _pytask.config.schema import T
@@ -107,7 +107,7 @@ class _SchemaLookup:
     """Shared schema-aware, read-only configuration lookup."""
 
     def __init__(
-        self, schema: ConfigSchema | None, entries: dict[str, ConfigValue[Any]]
+        self, schema: ConfigSchema | None, entries: dict[str, ConfigEntry[Any]]
     ) -> None:
         self.schema = schema
         self._entries = entries
@@ -135,15 +135,15 @@ class _SchemaLookup:
         raise KeyError(msg)
 
     @overload
-    def get_config_value(self, key: Option[T]) -> ConfigValue[T]: ...
+    def get_entry(self, key: Option[T]) -> ConfigEntry[T]: ...
 
     @overload
-    def get_config_value(self, key: str) -> ConfigValue[Any]: ...
+    def get_entry(self, key: str) -> ConfigEntry[Any]: ...
 
-    def get_config_value(self, key: str | Option[Any]) -> ConfigValue[Any]:
+    def get_entry(self, key: str | Option[Any]) -> ConfigEntry[Any]:
         """Return an isolated value and provenance for a configuration key."""
         entry = self._entries[self._canonical(key)]
-        return ConfigValue(
+        return ConfigEntry(
             entry.key,
             _clone_config_value(entry.value),
             entry.origin,
@@ -167,12 +167,12 @@ class Config(_SchemaLookup, MutableMapping[str, Any]):
         self,
         resolved: ResolvedConfig | Mapping[str, Any] | None = None,
     ) -> None:
-        self.settings = Settings(resolved)
+        self._settings = Settings(resolved)
         self.stash = Stash()
         self._touched: set[str] = set()
         super().__init__(
-            self.settings.schema,
-            {key: self.settings.get_config_value(key) for key in self.settings},
+            self._settings.schema,
+            {key: self._settings.get_entry(key) for key in self._settings},
         )
 
     def _canonical(self, key: str | Option[Any]) -> str:
@@ -234,6 +234,7 @@ class Config(_SchemaLookup, MutableMapping[str, Any]):
             yield key
             if self.schema and (option := self.schema._get(key)):
                 yield from option.aliases
+                yield from option.deprecated_aliases
 
     def __len__(self) -> int:
         return sum(1 for _ in self)
@@ -258,12 +259,12 @@ class Config(_SchemaLookup, MutableMapping[str, Any]):
         """Set a legacy effective value without changing resolved settings."""
         canonical = self._canonical(key)
         previous = self._entries.get(canonical)
-        if previous is None and self.settings.get_origin(canonical) is not None:
-            previous = self.settings.get_config_value(canonical)
+        if previous is None and self._settings.get_origin(canonical) is not None:
+            previous = self._settings.get_entry(canonical)
             self._entries[canonical] = previous
         if previous is None:
             origin = origin or Origin("legacy", "config")
-            self._entries[canonical] = ConfigValue(canonical, value, origin)
+            self._entries[canonical] = ConfigEntry(canonical, value, origin)
         else:
             if origin is not None and previous.origin != origin:
                 previous.shadowed.append(previous.origin)
@@ -283,7 +284,7 @@ class Settings(_SchemaLookup, Mapping[str, Any]):
             super().__init__(
                 None,
                 {
-                    key: ConfigValue(key, _clone_config_value(value), origin)
+                    key: ConfigEntry(key, _clone_config_value(value), origin)
                     for key, value in (resolved or {}).items()
                 },
             )
@@ -291,7 +292,7 @@ class Settings(_SchemaLookup, Mapping[str, Any]):
             entries = resolved.values.copy()
             entries.update(
                 {
-                    key: ConfigValue(key, raw.value, raw.origin)
+                    key: ConfigEntry(key, raw.value, raw.origin)
                     for key, raw in resolved.unknown.items()
                 }
             )

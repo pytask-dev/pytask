@@ -109,7 +109,7 @@ def bind_legacy_parameter(
             default=_clone_config_value(default),
             help=getattr(param, "help", "") or "",
             commands=(command,),
-            path_base=isinstance(param.type, click.Path),
+            resolve_path=isinstance(param.type, click.Path),
         )
     schema._bind_click(option, name, command)
 
@@ -206,7 +206,7 @@ def overlay_raw_config(
             value, invocation.click_defaults[key]
         ):
             continue
-        origin = config.settings.get_origin(key)
+        origin = config.get_origin(key)
         if origin is not None and origin.layer == "override":
             continue
         option = schema._get(key)
@@ -234,12 +234,11 @@ def unknown_messages(
     return messages
 
 
-def warn_alias(resolved: ResolvedConfig, option: Option[Any], entry: RawEntry) -> None:
+def warn_alias(
+    resolved: ResolvedConfig, option: Option[Any], entry: RawEntry, key: str
+) -> None:
     """Warn for old input names while keeping declared CLI spellings valid."""
-    if not option.alias_deprecation:
+    if key not in option.deprecated_aliases:
         return
-    message = option.deprecated or (
-        f"Configuration option {entry.key!r} is deprecated and will be "
-        f"removed in pytask 0.9; use {option.key!r}."
-    )
+    message = f"Configuration option {key!r} is deprecated; use {option.key!r}."
     resolved.deprecated.append(f"{message} (from {entry.origin})")

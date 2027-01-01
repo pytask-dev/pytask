@@ -116,7 +116,7 @@ def pytask_configure(pm: PluginManager, raw_config: dict[str, Any]) -> Config:
             "Run only members of this group together on the same executor."
         )
         registry = ExecutorRegistry()
-        registry.instances = config.settings.get_value("executors", {})
+        registry.instances = config.get_value("executors", {})
         registry.register("sequential", SequentialExecutor)
         config.stash[EXECUTOR_REGISTRY] = registry
 

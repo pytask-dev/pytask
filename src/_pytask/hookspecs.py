@@ -58,7 +58,7 @@ def pytask_extend_command_line_interface(cli: click.Group) -> None:
     commands or adding options and arguments to existing commands.
 
     - Add commands via ``cli.add_command``.
-    - New options should be registered through :func:`pytask_config_schema` with
+    - Register new options through :func:`pytask_register_config_options` with
       ``cli=click.Option(...)`` metadata so CLI and configuration stay in sync.
     - Legacy plugins can still add Click options and arguments by extending
       ``cli.params`` or ``cli.commands["<name>"].params``. Those Click parameters are
@@ -81,7 +81,7 @@ def pytask_configure(pm: PluginManager, raw_config: dict[str, Any]) -> Config:
 
 
 @hookspec
-def pytask_config_schema(schema: ConfigSchema) -> None:
+def pytask_register_config_options(schema: ConfigSchema) -> None:
     """Register typed configuration options and namespaces.
 
     Pass typed options to ``schema.register(*options)``. The canonical key
@@ -108,7 +108,7 @@ def pytask_parse_config(config: Config) -> None:
     """Parse legacy configuration from CLI or file.
 
     Deprecated: new plugins should register options through
-    :func:`pytask_config_schema` instead.
+    :func:`pytask_register_config_options` instead.
     """
 
 

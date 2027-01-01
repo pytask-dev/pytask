@@ -29,7 +29,7 @@ def _secret_schema() -> ConfigSchema:
         Option[str](
             "api_token",
             default="default-token",
-            aliases=("token",),
+            deprecated_aliases=("token",),
             secret=True,
         ),
         Option[bool]("socket_secret", default=False, secret=True),
@@ -45,7 +45,9 @@ def _secret_schema() -> ConfigSchema:
 def test_migration_keeps_secret_values_out_of_diffs(tmp_path, runner, monkeypatch):
     schema = ConfigSchema()
     schema.register(
-        Option[str]("plugins.demo.token", default="", aliases=("token",), secret=True)
+        Option[str](
+            "plugins.demo.token", default="", deprecated_aliases=("token",), secret=True
+        )
     )
     monkeypatch.setattr(config_command, "build_schema", lambda _pm: schema)
     path = write_config(
@@ -65,11 +67,11 @@ def test_migration_keeps_secret_values_out_of_diffs(tmp_path, runner, monkeypatc
 def test_flat_dict_is_derived_from_canonical_values(tmp_path):
     schema = ConfigSchema()
     schema.register(
-        Option[int]("plugins.demo.level", default=1, aliases=("level",)),
+        Option[int]("plugins.demo.level", default=1, deprecated_aliases=("level",)),
         Option[str](
             "plugins.demo.token",
             default="default-token",
-            aliases=("token",),
+            deprecated_aliases=("token",),
             secret=True,
         ),
     )
@@ -350,13 +352,13 @@ def _synthetic_security_schema() -> ConfigSchema:
         Option[str](
             "api_token",
             default=_FAKE_SECRET_DEFAULT,
-            aliases=("token",),
+            deprecated_aliases=("token",),
             secret=True,
         ),
         Option[dict[str, object]](
             "credentials",
             default={"password": _FAKE_NESTED_SECRET_DEFAULT},
-            aliases=("auth",),
+            deprecated_aliases=("auth",),
             secret=True,
         ),
         Option[bool]("socket_secret", default=False, secret=True),
@@ -623,7 +625,7 @@ def test_invalid_secret_values_and_defaults_are_redacted_on_all_streams(
 def test_generated_cli_help_redacts_secret_defaults(runner):
     class SecretCliPlugin:
         @hookimpl
-        def pytask_config_schema(self, schema):
+        def pytask_register_config_options(self, schema):
             schema.register(
                 Option[str](
                     "ordinary_option",

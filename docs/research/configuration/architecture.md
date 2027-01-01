@@ -1,7 +1,7 @@
 # Configuration decisions
 
-Plugins declare `Option[T]` once and register it in `pytask_config_schema`. The
-canonical string identifies the option across processes and config files. The
+Plugins declare `Option[T]` once and register it in `pytask_register_config_options`.
+The canonical string identifies the option across processes and config files. The
 declaration gives the type checker the value type at each read and write. A
 single-argument converter returns that value type. Scalar `str`, `int`, `float` and
 `bool` defaults infer a converter (booleans use strict parsing); other defaults require

@@ -67,7 +67,7 @@ validate configuration in CI.
 ## Plugin authors
 
 New plugins should register typed configuration options through the
-`pytask_config_schema` hook:
+`pytask_register_config_options` hook:
 
 ```python
 from typing import Annotated
@@ -87,7 +87,7 @@ TIMEOUT = Option[Annotated[int, Meta(ge=1, le=300)]](
 
 
 @hookimpl
-def pytask_config_schema(schema: ConfigSchema) -> None:
+def pytask_register_config_options(schema: ConfigSchema) -> None:
     schema.register(TIMEOUT)
 ```
 
@@ -114,8 +114,8 @@ command remains supported.
 
 Configuration inspection uses registered options and validation hooks. It never runs
 `pytask_parse_config` to discover undeclared keys. A legacy plugin can still read its
-own undeclared key during a build. Register the key in `pytask_config_schema` to make it
-available to strict validation and inspection.
+own undeclared key during a build. Register the key in `pytask_register_config_options`
+to make it available to strict validation and inspection.
 
 The `pytask config` commands discover installed plugins. They do not import a project's
 local `hook_module` files. If only a local hook declares an option, inspection can

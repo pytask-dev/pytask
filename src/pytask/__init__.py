@@ -23,7 +23,7 @@ from _pytask.compat import import_optional_dependency
 from _pytask.config.runtime import Config
 from _pytask.config.runtime import Settings
 from _pytask.config.schema import ConfigSchema
-from _pytask.config.schema import ConfigValue
+from _pytask.config.schema import ConfigEntry
 from _pytask.config.schema import Option
 from _pytask.config.schema import Origin
 from _pytask.config.schema import ValidationIssue
@@ -129,8 +129,8 @@ __all__ = [
     "ColoredCommand",
     "ColoredGroup",
     "Config",
+    "ConfigEntry",
     "ConfigSchema",
-    "ConfigValue",
     "ConfigurationError",
     "DagReport",
     "DataCatalog",

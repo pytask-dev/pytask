@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import enum
 import tomllib
+import warnings
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -18,8 +19,8 @@ from _pytask.config.diagnostics import file_origin
 from _pytask.config.diagnostics import format_validation_issues
 from _pytask.config.schema import REDACTED
 from _pytask.config.schema import UNSET
+from _pytask.config.schema import ConfigEntry
 from _pytask.config.schema import ConfigSchema
-from _pytask.config.schema import ConfigValue
 from _pytask.config.schema import Option
 from _pytask.config.schema import Origin
 from _pytask.config.schema import ValidationIssue
@@ -70,7 +71,7 @@ class ResolvedConfig:
     """Resolved configuration with provenance."""
 
     def __init__(self, schema: ConfigSchema, invocation: ConfigInvocation) -> None:
-        self.values: dict[str, ConfigValue[Any]] = {}
+        self.values: dict[str, ConfigEntry[Any]] = {}
         self.unknown: dict[str, RawEntry] = {}
         self.warnings: list[str] = []
         self.deprecated: list[str] = []
@@ -168,9 +169,9 @@ def resolve_config(  # noqa: C901
         )
         try:
             value = _entry_value(
-                option, RawEntry(option.key, option.default, origin), None
+                option, RawEntry(option.key, option.default, origin), None, resolved
             )
-            resolved.values[option.key] = ConfigValue(
+            resolved.values[option.key] = ConfigEntry(
                 key=option.key,
                 value=value,
                 origin=origin,
@@ -335,7 +336,7 @@ def _apply_entry(
 
     canonical = option.key
     if lookup_key != canonical:
-        warn_alias(resolved, option, entry)
+        warn_alias(resolved, option, entry, lookup_key)
 
     if option.deprecated:
         resolved.deprecated.append(f"{option.deprecated} ({origin})")
@@ -354,8 +355,8 @@ def _apply_entry(
         raise ConfigurationError(msg)
 
     existing = resolved.values.get(canonical)
-    value = _entry_value(option, entry, existing)
-    resolved.values[canonical] = ConfigValue(
+    value = _entry_value(option, entry, existing, resolved)
+    resolved.values[canonical] = ConfigEntry(
         key=canonical,
         value=value,
         origin=origin,
@@ -366,12 +367,13 @@ def _apply_entry(
 def _entry_value(
     option: Option[Any],
     entry: RawEntry,
-    existing: ConfigValue[Any] | None,
+    existing: ConfigEntry[Any] | None,
+    resolved: ResolvedConfig,
 ) -> Any:
     """Convert, merge, then validate each source with the same error handling."""
     expected = option._value_type
     try:
-        value = _prepare_value(option, entry, existing)
+        value = _prepare_value(option, entry, existing, resolved)
         if expected is Any:
             return value
         return msgspec.convert(value, type=expected, strict=True)
@@ -396,13 +398,16 @@ def _entry_value(
 
 
 def _prepare_value(
-    option: Option[Any], entry: RawEntry, existing: ConfigValue[Any] | None
+    option: Option[Any],
+    entry: RawEntry,
+    existing: ConfigEntry[Any] | None,
+    resolved: ResolvedConfig,
 ) -> Any:
     layer = entry.origin.layer
     if entry.path:
         # A mapping converter sees the entire updated table exactly once.
         mapping = _update_mapping(option.key, entry, existing)
-        return option._convert_input(_clone_config_value(mapping), layer)
+        return _convert_entry(option, _clone_config_value(mapping), entry, resolved)
 
     value = _clone_config_value(entry.value)
     if layer == "default" and value is None:
@@ -410,9 +415,10 @@ def _prepare_value(
     if option.key == "paths" and layer != "default":
         value = _convert_paths(value, layer, entry.base_dir)
     else:
-        if entry.base_dir is not None and layer == "file":
-            value = _resolve_relative_path_value(option, value, entry.base_dir)
-        value = option._convert_input(value, layer)
+        if layer != "default":
+            base = entry.base_dir if layer == "file" and entry.base_dir else Path.cwd()
+            value = _resolve_relative_path_value(option, value, base)
+        value = _convert_entry(option, value, entry, resolved)
 
     if existing is None or not entry.append:
         return value
@@ -427,6 +433,33 @@ def _prepare_value(
     raise ConfigurationError(msg)
 
 
+def _convert_entry(
+    option: Option[Any], value: Any, entry: RawEntry, resolved: ResolvedConfig
+) -> Any:
+    """Collect deprecations emitted directly by a converter."""
+    if option.converter is None:
+        return value
+    code = getattr(option.converter, "__code__", None)
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always", DeprecationWarning)
+        result = option._convert_input(value, entry.origin.layer)
+    for warning in caught:
+        if (
+            code is not None
+            and warning.filename == code.co_filename
+            and issubclass(warning.category, DeprecationWarning)
+        ):
+            message = REDACTED if option.secret else str(warning.message)
+            resolved.deprecated.append(
+                f"Configuration option {option.key!r}: {message} (from {entry.origin})"
+            )
+        else:
+            warnings.warn_explicit(
+                warning.message, warning.category, warning.filename, warning.lineno
+            )
+    return result
+
+
 def _append_unique(current: list[Any], value: Any) -> list[Any]:
     result = current.copy()
     for item in to_list(value):
@@ -436,7 +469,7 @@ def _append_unique(current: list[Any], value: Any) -> list[Any]:
 
 
 def _update_mapping(
-    key: str, entry: RawEntry, existing: ConfigValue[Any] | None
+    key: str, entry: RawEntry, existing: ConfigEntry[Any] | None
 ) -> dict[str, Any]:
     """Copy only the path being updated, leaving the previous layer untouched."""
     original = existing.value if existing else {}
@@ -507,7 +540,7 @@ def _convert_paths(value: Any, layer: str, base_dir: Path | None) -> list[Path]:
 def _resolve_relative_path_value(
     option: Option[Any], value: Any, base_dir: Path
 ) -> Any:
-    if option.path_base and isinstance(value, str):
+    if option.resolve_path and isinstance(value, (str, Path)):
         p = Path(value)
         if not p.is_absolute():
             return base_dir / p
@@ -523,26 +556,26 @@ def _finalize_paths(
     if paths_value is None or not paths_value.value:
         # If no paths were explicitly set, fall back to the configured default.
         fallback = fallback_paths if fallback_paths is not None else [Path.cwd()]
-        resolved.values["paths"] = ConfigValue(
+        resolved.values["paths"] = ConfigEntry(
             key="paths",
             value=parse_paths(fallback),
             origin=Origin("default", "paths"),
             shadowed=paths_value.shadowed if paths_value else [],
         )
-    _finalize_path_base_values(resolved)
+    _finalize_resolve_path_values(resolved)
 
 
-def _finalize_path_base_values(resolved: ResolvedConfig) -> None:
+def _finalize_resolve_path_values(resolved: ResolvedConfig) -> None:
     """Anchor relative path options at the configuration root."""
     for key, config_value in list(resolved.values.items()):
         option = resolved.schema._get(key)
-        if option is None or not option.path_base:
+        if option is None or not option.resolve_path:
             continue
         value = config_value.value
         if not isinstance(value, Path):
             continue
         path = value if value.is_absolute() else resolved.root / value
-        resolved.values[key] = ConfigValue(
+        resolved.values[key] = ConfigEntry(
             key=key,
             value=path.resolve(),
             origin=config_value.origin,

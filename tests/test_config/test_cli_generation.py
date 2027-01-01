@@ -54,7 +54,7 @@ class SchemaPlugin:
         self._configure = configure
 
     @hookimpl
-    def pytask_config_schema(self, schema):
+    def pytask_register_config_options(self, schema):
         self._configure(schema)
 
 
@@ -368,7 +368,7 @@ def test_invalidate_schema_reuses_generated_options_and_adds_new_ones():
 
     class DynamicPlugin:
         @hookimpl
-        def pytask_config_schema(self, schema):
+        def pytask_register_config_options(self, schema):
             schema.register(
                 Option[int](
                     "plugins.demo.first",
@@ -411,7 +411,7 @@ def test_changed_generated_option_metadata_is_not_silently_reused():
 
     class ChangingPlugin:
         @hookimpl
-        def pytask_config_schema(self, schema):
+        def pytask_register_config_options(self, schema):
             schema.register(
                 Option[bool](
                     "plugins.demo.switch",
@@ -446,7 +446,7 @@ def test_schema_generated_cli_option_integrates_with_config_precedence(
 
 
             @hookimpl
-            def pytask_config_schema(schema):
+            def pytask_register_config_options(schema):
                 schema.register(Option[int](
                     "plugins.demo.level",
                     default=1,
@@ -457,7 +457,7 @@ def test_schema_generated_cli_option_integrates_with_config_precedence(
 
             @hookimpl
             def pytask_parse_config(config):
-                value = config.get_config_value("plugins.demo.level")
+                value = config.get_entry("plugins.demo.level")
                 Path({str(output)!r}).write_text(
                     f"{{value.value}}|{{value.origin.layer}}"
                 )

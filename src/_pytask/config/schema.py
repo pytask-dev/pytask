@@ -27,8 +27,8 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
 __all__ = [
+    "ConfigEntry",
     "ConfigSchema",
-    "ConfigValue",
     "Option",
     "Origin",
     "ValidationIssue",
@@ -78,7 +78,7 @@ class ValidationIssue:
 
 
 @dataclass
-class ConfigValue(Generic[T]):
+class ConfigEntry(Generic[T]):
     """A resolved value and its provenance."""
 
     key: str
@@ -108,12 +108,12 @@ class Option(Generic[T]):
     converter: Callable[[Any], T] | None = None
     help: str = ""
     aliases: tuple[str, ...] = ()
+    deprecated_aliases: tuple[str, ...] = ()
     commands: tuple[str, ...] = ("*",)
     cli: click.Option | None = None
     secret: bool = False
-    path_base: bool = False
+    resolve_path: bool = False
     deprecated: str | None = None
-    alias_deprecation: bool = True
 
     # Store T as an init field so dataclasses.replace preserves it. A frozen
     # instance cannot receive __orig_class__ after construction.
@@ -218,7 +218,8 @@ def _validate_cli_option(option: Option[Any]) -> str | None:
 class ConfigSchema:
     """Registry of all configuration options known to pytask and its plugins.
 
-    Plugins receive this object in ``pytask_config_schema`` and call :meth:`register`.
+    Plugins receive this object in ``pytask_register_config_options``.
+    They call :meth:`register` to declare options.
     Other methods are internal implementation details.
     """
 
@@ -255,7 +256,7 @@ class ConfigSchema:
             msg = f"Configuration option {key!r} is already registered {detail}."
             raise ValueError(msg)
 
-        for alias in option.aliases:
+        for alias in (*option.aliases, *option.deprecated_aliases):
             if alias in self._options or alias in self._aliases:
                 msg = (
                     f"Configuration alias {alias!r} for {key!r} is already registered."
@@ -277,7 +278,7 @@ class ConfigSchema:
         )
         if cli_name is not None:
             self._cli_keys[cli_name] = key
-        for alias in option.aliases:
+        for alias in (*option.aliases, *option.deprecated_aliases):
             self._aliases[alias] = key
 
     def _bind_click(self, option: Option[Any], name: str, command: str) -> None:
@@ -293,7 +294,7 @@ class ConfigSchema:
         if option.cli is not None:
             return option.cli.name
         # A legacy parameter can bind the canonical name or a declared alias.
-        for name in (option.key, *option.aliases):
+        for name in (option.key, *option.aliases, *option.deprecated_aliases):
             if self._cli_keys.get(name) == option.key:
                 return name
         return None
@@ -348,6 +349,9 @@ class ConfigSchema:
                 "commands": list(option.commands) if option.commands else None,
                 "cli_option": self._cli_name(option),
                 "aliases": list(option.aliases) if include_aliases else [],
+                "deprecated_aliases": list(option.deprecated_aliases)
+                if include_aliases
+                else [],
                 "secret": option.secret,
                 "plugin": option._plugin,
                 "deprecated": option.deprecated,

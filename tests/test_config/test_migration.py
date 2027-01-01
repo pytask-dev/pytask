@@ -16,17 +16,17 @@ def _r_plugin_schema() -> ConfigSchema:
         Option[str](
             "plugins.r.serializer",
             default="json",
-            aliases=("r_serializer",),
+            deprecated_aliases=("r_serializer",),
         ),
         Option[str](
             "plugins.r.serializer_fallback",
             default="pickle",
-            aliases=("r_serializer_fallback",),
+            deprecated_aliases=("r_serializer_fallback",),
         ),
         Option[str](
             "plugins.r.cache_dir",
             default=".cache",
-            aliases=("r_cache_dir",),
+            deprecated_aliases=("r_cache_dir",),
         ),
     )
     return schema

@@ -245,12 +245,12 @@ def test_hook_module_schema_and_cli_options(tmp_path, runner):
             from pytask import Option, hookimpl
 
             @hookimpl
-            def pytask_config_schema(schema):
+            def pytask_register_config_options(schema):
                 schema.register(Option[int](
                     "plugins.demo.level",
                     default=1,
                     help="Demo level.",
-                    aliases=("level",),
+                    deprecated_aliases=("level",),
                     commands=("build",),
                 ))
 
@@ -289,7 +289,7 @@ def test_canonical_plugin_table_is_resolved_and_overridable(tmp_path, runner):
             from pytask import Option, hookimpl
 
             @hookimpl
-            def pytask_config_schema(schema):
+            def pytask_register_config_options(schema):
                 schema.register(Option[int](
                     "plugins.demo.level",
                     default=1,
@@ -446,13 +446,13 @@ def test_hook_module_schema_cli_metadata_generates_option(tmp_path, runner):
 
 
             @hookimpl
-            def pytask_config_schema(schema):
+            def pytask_register_config_options(schema):
                 schema.register(Option[int](
                     "plugins.demo.level",
                     default=1,
                     converter=click.IntRange(1, 5),
                     help="Demo level.",
-                    aliases=("level",),
+                    deprecated_aliases=("level",),
                     commands=("build",),
                     cli=click.Option(["--demo-level"], type=click.IntRange(1, 5)),
                 ))
@@ -516,7 +516,7 @@ def test_schema_cli_metadata_supports_flags_multiple_and_count(tmp_path, runner)
 
 
             @hookimpl
-            def pytask_config_schema(schema):
+            def pytask_register_config_options(schema):
                 schema.register(Option[bool](
                     "plugins.demo.flag",
                     default=False,
@@ -639,7 +639,7 @@ def test_log_levels_are_normalized_during_resolution(tmp_path, key, value, expec
     session = build(paths=tmp_path, **{key: value})
     assert session.exit_code == ExitCode.OK
     assert session.config[key] == expected
-    assert session.config.settings.get_value(key) == expected
+    assert session.config._settings.get_value(key) == expected
 
 
 @pytest.mark.parametrize("command", ["build", "config"])

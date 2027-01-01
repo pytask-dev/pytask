@@ -360,7 +360,7 @@ def test_migrate_alias_key_moves_into_plugins_table(runner, tmp_path, monkeypatc
         Option[int](
             "plugins.parallel.n_workers",
             default=1,
-            aliases=("n_workers",),
+            deprecated_aliases=("n_workers",),
         ),
     )
     monkeypatch.setattr(config_command, "build_schema", lambda _pm: schema)
@@ -640,7 +640,7 @@ def test_migrate_inserts_plugin_table_before_following_section(
         Option[int](
             "plugins.parallel.n_workers",
             default=1,
-            aliases=("n_workers",),
+            deprecated_aliases=("n_workers",),
         ),
     )
     monkeypatch.setattr(config_command, "build_schema", lambda _pm: schema)
@@ -679,7 +679,9 @@ def test_migrate_inserts_new_plugin_table_after_existing_plugins(
 ):
     schema = ConfigSchema()
     schema.register(
-        Option[int]("plugins.parallel.n_workers", default=1, aliases=("n_workers",)),
+        Option[int](
+            "plugins.parallel.n_workers", default=1, deprecated_aliases=("n_workers",)
+        ),
         Option[str]("plugins.existing.foo", default=""),
     )
     monkeypatch.setattr(config_command, "build_schema", lambda _pm: schema)
@@ -731,7 +733,9 @@ def test_migrate_maps_plugin_aliases_to_canonical_namespaces_and_is_idempotent(
             alias = key if key == "n_workers" else f"{plugin}_{key}"
             schema.register(
                 Option[str | int | bool](
-                    f"plugins.{plugin}.{key}", default=default, aliases=(alias,)
+                    f"plugins.{plugin}.{key}",
+                    default=default,
+                    deprecated_aliases=(alias,),
                 )
             )
     monkeypatch.setattr(config_command, "build_schema", lambda _pm: schema)

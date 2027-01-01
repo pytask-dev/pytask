@@ -314,7 +314,7 @@ def build(  # noqa: PLR0913
 
 
 @hookimpl
-def pytask_config_schema(schema: ConfigSchema) -> None:
+def pytask_register_config_options(schema: ConfigSchema) -> None:
     """Register build configuration options."""
     from _pytask.config.schema import Option  # noqa: PLC0415
 

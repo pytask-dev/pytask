@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import warnings
 from enum import Enum
 from typing import Any
 from typing import cast
@@ -33,7 +34,7 @@ def _make_schema():
         Option[int](
             "plugins.demo.level",
             default=1,
-            aliases=("level",),
+            deprecated_aliases=("level",),
             help="Demo level.",
         )
     )
@@ -42,7 +43,7 @@ def _make_schema():
         Option[str](
             "plugins.other.path",
             default="default",
-            aliases=("other_path",),
+            deprecated_aliases=("other_path",),
         )
     )
     return schema, key, other_key
@@ -90,7 +91,7 @@ def test_typed_lookup_through_config_and_settings(tmp_path):
     assert config["level"] == 4
     assert key in config
 
-    config_value = config.get_config_value(key)
+    config_value = config.get_entry(key)
     assert config_value.key == "plugins.demo.level"
     assert config_value.value == 4
     assert config_value.origin.layer == "file"
@@ -121,12 +122,12 @@ def test_runtime_adapter_updates_canonical_values_and_aliases(tmp_path):
     assert resolved.values["plugins.demo.level"].value == 4
     assert "level" not in resolved.values
 
-    config_value = config.get_config_value("level")
+    config_value = config.get_entry("level")
     assert config_value.key == "plugins.demo.level"
     assert config_value.value == 7
     assert config_value.origin.layer == "legacy"
     assert config.get_origin("plugins.demo.level") == config_value.origin
-    assert config.get_config_value("plugins.demo.level").origin == config_value.origin
+    assert config.get_entry("plugins.demo.level").origin == config_value.origin
 
     config, resolved = _config_with_level(schema, tmp_path)
     config.set_value("level", 9)
@@ -174,7 +175,7 @@ def test_runtime_adapter_pop_and_deletion_do_not_resurrect_values(tmp_path):
     with pytest.raises(KeyError):
         config.get_value("level")
     with pytest.raises(KeyError):
-        config.get_config_value("plugins.demo.level")
+        config.get_entry("plugins.demo.level")
     with pytest.raises(KeyError):
         config.pop("level")
 
@@ -241,7 +242,7 @@ def test_config_stash_is_separate_from_settings_and_preserves_origin(tmp_path):
 
     # Stash state is not a user setting or a mapping key.
     assert config.get_value(key) == 4
-    assert config.get_config_value(key).origin.layer == "file"
+    assert config.get_entry(key).origin.layer == "file"
     assert config.get_origin("level") == config.get_origin("plugins.demo.level")
     assert "effective_level" not in config
     assert "effective_level" not in resolved.values
@@ -295,7 +296,7 @@ def test_runtime_adapter_mapping_operations_agree(tmp_path):
         or resolved.values["plugins.demo.level"].value == 4
     )
     base = resolved.values["plugins.demo.level"]
-    assert config.get_config_value("level").shadowed == [*base.shadowed, base.origin]
+    assert config.get_entry("level").shadowed == [*base.shadowed, base.origin]
 
 
 def test_runtime_adapter_isolates_nested_mutable_settings(tmp_path):
@@ -323,7 +324,7 @@ def test_runtime_adapter_isolates_nested_mutable_settings(tmp_path):
     assert resolved.values["nested"].value == {"lists": [{"items": ["b"]}]}
     assert settings.get_value("nested") == {"lists": [{"items": ["b"]}]}
 
-    snapshot = settings.get_config_value("nested")
+    snapshot = settings.get_entry("nested")
     snapshot.value["lists"][0]["items"].append("mutated")
     assert settings.get_value("nested") == {"lists": [{"items": ["b"]}]}
 
@@ -348,20 +349,20 @@ def test_session_settings_and_config_stash_for_early_and_manual_sessions(tmp_pat
     session.config.stash[state_key] = "derived"
     assert session.config.stash[state_key] == "derived"
     assert not hasattr(session, "stash")
-    assert session.config.settings.get_value("level") == 3
-    assert session.config.settings.get_config_value("level").origin.layer == "file"
-    assert session.config.settings["plugins.demo.level"] == 3
+    assert session.config._settings.get_value("level") == 3
+    assert session.config._settings.get_entry("level").origin.layer == "file"
+    assert session.config._settings["plugins.demo.level"] == 3
 
     early = Session()
     assert isinstance(early.config.stash, Stash)
-    assert early.config.settings.get_value("missing", "fallback") == "fallback"
-    assert dict(early.config.settings) == {}
+    assert early.config._settings.get_value("missing", "fallback") == "fallback"
+    assert dict(early.config._settings) == {}
 
     manual = Session(config={"force": True})
     assert isinstance(manual.config, Config)
     assert isinstance(manual.config.stash, Stash)
-    assert manual.config.settings.get_value("force") is True
-    assert manual.config.settings.get_origin("force") == Origin("legacy", "config")
+    assert manual.config._settings.get_value("force") is True
+    assert manual.config._settings.get_origin("force") == Origin("legacy", "config")
 
 
 def test_api_values_are_never_override_instructions(tmp_path):
@@ -392,3 +393,30 @@ def test_strict_unknown_keys_are_scoped_to_the_plugin(tmp_path):
     repr(config)
     with pytest.raises(ConfigurationError, match=r"plugins\.b\.level"):
         _warn_unknown_keys(resolved, config, strict=True)
+
+
+def test_alias_and_converter_deprecations(tmp_path):
+    def convert(value):
+        if value == "old":
+            warnings.warn("Use new", DeprecationWarning, stacklevel=1)
+        return value
+
+    schema = ConfigSchema()
+    schema.register(
+        Option[str](
+            "plugins.demo.mode",
+            default="new",
+            converter=convert,
+            aliases=("permanent",),
+            deprecated_aliases=("obsolete",),
+        )
+    )
+    resolved = _resolve(schema, tmp_path, api_values={"permanent": "old"})
+    assert len(resolved.deprecated) == 1
+    assert "plugins.demo.mode" in resolved.deprecated[0]
+    assert "programmatic" in resolved.deprecated[0]
+    with pytest.raises(ConfigurationError, match="strict"):
+        _resolve(schema, tmp_path, api_values={"obsolete": "old"}, strict=True)
+    resolved = _resolve(schema, tmp_path, api_values={"obsolete": "new"})
+    assert len(resolved.deprecated) == 1
+    assert "obsolete" in resolved.deprecated[0]

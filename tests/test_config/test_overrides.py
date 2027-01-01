@@ -180,7 +180,7 @@ def test_override_alias_warns_and_strict_rejects_it(runner, monkeypatch):
         Option[int](
             "plugins.contract.level",
             default=2,
-            aliases=("contract_level",),
+            deprecated_aliases=("contract_level",),
         )
     )
     monkeypatch.setattr(config_command, "build_schema", lambda _pm: schema)
@@ -248,7 +248,7 @@ def test_nested_mapping_alias_override_merges_and_warns(tmp_path):
         Option[dict[str, object]](
             "plugins.contract.settings",
             default={"a": 1},
-            aliases=("contract_settings",),
+            deprecated_aliases=("contract_settings",),
         )
     )
 

@@ -18,7 +18,7 @@ exceptions which are handled and stored in a report.
 
 ## Configuration
 
-::: _pytask.hookspecs.pytask_config_schema
+::: _pytask.hookspecs.pytask_register_config_options
 ::: _pytask.hookspecs.pytask_configure
 ::: _pytask.hookspecs.pytask_parse_config
 ::: _pytask.hookspecs.pytask_post_parse

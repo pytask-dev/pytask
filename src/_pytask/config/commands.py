@@ -281,7 +281,7 @@ def _describe_matches_plugin(option: Option[Any], plugin: str) -> bool:
 
 def _describe_matches_key(option: Option[Any], key: str) -> bool:
     needle = key.lower()
-    candidates = [option.key, *option.aliases]
+    candidates = [option.key, *option.aliases, *option.deprecated_aliases]
     return any(needle in candidate.lower() for candidate in candidates)
 
 

@@ -7,19 +7,22 @@ releases are available on [PyPI](https://pypi.org/project/pytask) and
 
 ## 0.8.0 - Unreleased
 
+- Refine the configuration registration API and distinguish permanent aliases from
+  deprecated aliases. [#1156](https://github.com/pytask-dev/pytask/pull/1156)
+
 - Make the typed configuration schema the single source of truth for command-line
   options. `schema.register(Option(..., cli=CliOption(...)))` now generates Click options,
   including flags, ranges, multiple values, and repeatable counts, while
   `pytask_extend_command_line_interface` remains supported for legacy plugins and
   CLI-only control parameters.
 - Declare plugin options with `Option[T]` and `schema.register(...)`. Hooks can read
-  typed values from `config[option]` and inspect their origins. `session.config.settings`
-  retains the initial values and `config.stash` stores process-local plugin runtime
+  typed values from `config[option]` and inspect their origins. `config.get_entry(option)`
+  exposes values and their provenance and `config.stash` stores process-local plugin runtime
   state.
 - Add a typed process-local `Stash` and `StashKey[T]` API for plugin-owned runtime
   state. Stash entries are isolated from configuration and are not serialized to worker
   processes.
-- Add a typed configuration schema with plugin registration via `pytask_config_schema`,
+- Add a typed configuration schema with plugin registration via `pytask_register_config_options`,
   plugin namespaces under `[tool.pytask.plugins.<namespace>]`, canonical
   `[tool.pytask]` configuration, `-O/--override`, `--strict-config` and `--no-config`. Deprecate `[tool.pytask.ini_options]` and flat plugin aliases while
   keeping them readable in 0.8; runtime support will be removed in pytask 0.9.

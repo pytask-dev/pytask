@@ -84,7 +84,7 @@ def pytask_extend_command_line_interface(cli: click.Group) -> None:
 
 
 @hookimpl
-def pytask_config_schema(schema: ConfigSchema) -> None:
+def pytask_register_config_options(schema: ConfigSchema) -> None:
     """Register marker and expression configuration options."""
     from _pytask.config.schema import Option  # noqa: PLC0415
 

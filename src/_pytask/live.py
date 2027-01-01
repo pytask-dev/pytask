@@ -45,7 +45,7 @@ _LIVE_DISPLAY_OWNER: LiveManager | None = None
 
 
 @hookimpl
-def pytask_config_schema(schema: ConfigSchema) -> None:
+def pytask_register_config_options(schema: ConfigSchema) -> None:
     """Register live table configuration options."""
     from _pytask.config.schema import Option  # noqa: PLC0415
 

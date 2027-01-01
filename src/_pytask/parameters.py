@@ -248,7 +248,7 @@ def _parse_ignore(value: Any) -> list[str]:
 
 
 @hookimpl
-def pytask_config_schema(schema: ConfigSchema) -> None:
+def pytask_register_config_options(schema: ConfigSchema) -> None:
     """Register common CLI and configuration options."""
     from _pytask.config.schema import Option  # noqa: PLC0415
 

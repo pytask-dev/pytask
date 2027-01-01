@@ -303,7 +303,7 @@ def _run_lock_command(
 
 
 @hookimpl
-def pytask_config_schema(schema: ConfigSchema) -> None:
+def pytask_register_config_options(schema: ConfigSchema) -> None:
     """Register lock command configuration options."""
     from _pytask.config.schema import Option  # noqa: PLC0415
 

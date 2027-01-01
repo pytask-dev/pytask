@@ -41,10 +41,10 @@ def test_session_settings_snapshot_is_isolated_from_legacy_hooks(tmp_path, monke
     session = build(paths=tmp_path)
     assert session.exit_code == ExitCode.OK
 
-    settings = session.config.settings
-    assert settings is session.config.settings
+    settings = session.config._settings
+    assert settings is session.config._settings
     assert not hasattr(settings, "resolved")
-    task_files = settings.get_config_value("task_files")
+    task_files = settings.get_entry("task_files")
     assert task_files.value == ["jobs*.py"]
     assert task_files.origin.layer == "file"
     assert str(pyproject) in task_files.origin.ref
@@ -70,29 +70,29 @@ def test_session_settings_snapshot_is_isolated_from_legacy_hooks(tmp_path, monke
     # A second invocation must not observe mutations from the first session.
     second = build(paths=tmp_path)
     assert second.exit_code == ExitCode.OK
-    assert second.config.settings.get_value("task_files") == ["jobs*.py"]
-    assert second.config.settings.get_value("markers") == {}
-    assert second.config.settings.get_value("ignore") == []
-    assert second.config.settings.get_value("pdbcls") == ("pdb", "Pdb")
-    assert second.config.settings.get_value("experimental") == {
+    assert second.config._settings.get_value("task_files") == ["jobs*.py"]
+    assert second.config._settings.get_value("markers") == {}
+    assert second.config._settings.get_value("ignore") == []
+    assert second.config._settings.get_value("pdbcls") == ("pdb", "Pdb")
+    assert second.config._settings.get_value("experimental") == {
         "execution-engine": True
     }
-    assert second.config.settings.get_value("executors") == {}
+    assert second.config._settings.get_value("executors") == {}
 
 
 class NestedLegacyPlugin:
     @hookimpl
-    def pytask_config_schema(self, schema):
+    def pytask_register_config_options(self, schema):
         schema.register(
             Option[dict[str, object]](
                 "plugins.nested.payload",
                 default={"outer": {"inner": []}},
-                aliases=("payload",),
+                deprecated_aliases=("payload",),
             ),
             Option[str](
                 "plugins.nested.removable",
                 default="default",
-                aliases=("removable_alias",),
+                deprecated_aliases=("removable_alias",),
             ),
         )
 
@@ -136,13 +136,13 @@ def test_legacy_nested_mutations_and_deleted_alias_stay_out_of_snapshot(
     assert session.config["payload"]["outer"]["inner"] == ["from-file", "old-hook"]
     assert "removable" not in session.config
 
-    settings = session.config.settings
-    payload = settings.get_config_value("payload")
+    settings = session.config._settings
+    payload = settings.get_entry("payload")
     assert payload.value == {"outer": {"inner": ["from-file"]}}
     assert payload.origin.layer == "file"
     assert str(pyproject) in payload.origin.ref
     assert [origin.layer for origin in payload.shadowed] == ["default"]
-    removable = settings.get_config_value("removable_alias")
+    removable = settings.get_entry("removable_alias")
     assert removable.key == "plugins.nested.removable"
     assert removable.value == "set"
     assert removable.origin.layer == "file"
@@ -169,15 +169,13 @@ def test_stop_after_first_failure_precedence_keeps_original_snapshot(tmp_path):
     assert session.config.get_origin("max_failures") == session.config.get_origin(
         "stop_after_first_failure"
     )
-    assert session.config.settings.get_value("max_failures") == 5
-    assert (
-        session.config.settings.get_config_value("max_failures").origin.layer == "file"
-    )
-    assert session.config.settings.get_value("stop_after_first_failure") is True
+    assert session.config._settings.get_value("max_failures") == 5
+    assert session.config._settings.get_entry("max_failures").origin.layer == "file"
+    assert session.config._settings.get_value("stop_after_first_failure") is True
 
     explicit = build(paths=tmp_path, max_failures=5)
     assert explicit.exit_code == ExitCode.OK
     assert explicit.config["max_failures"] == 5
-    assert explicit.config.settings.get_config_value("max_failures").origin.layer == (
+    assert explicit.config._settings.get_entry("max_failures").origin.layer == (
         "programmatic"
     )

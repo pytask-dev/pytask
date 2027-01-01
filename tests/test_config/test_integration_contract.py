@@ -35,13 +35,13 @@ def _write_hook_plugin(tmp_path, record_path):
 
 
             @hookimpl
-            def pytask_config_schema(schema):
+            def pytask_register_config_options(schema):
                 schema.register(Option[int](
                     "plugins.contract.level",
                     converter=click.IntRange(1, 10),
                     default=2,
                     help="Contract level.",
-                    aliases=("contract_level",),
+                    deprecated_aliases=("contract_level",),
                     cli=click.Option(["--contract-level"], callback=report_level),
                 ))
 
@@ -64,14 +64,14 @@ class ContractPlugin:
         self.validated = []
 
     @hookimpl
-    def pytask_config_schema(self, schema):
+    def pytask_register_config_options(self, schema):
         schema.register(
             Option[int](
                 "plugins.contract.level",
                 converter=click.IntRange(1, 10),
                 default=2,
                 help="Contract level.",
-                aliases=("contract_level",),
+                deprecated_aliases=("contract_level",),
                 cli=click.Option(["--contract-level"], help="Contract level."),
             )
         )
@@ -90,12 +90,12 @@ class ValidationPlugin:
         self.events = []
 
     @hookimpl
-    def pytask_config_schema(self, schema):
+    def pytask_register_config_options(self, schema):
         schema.register(
             Option[int](
                 "plugins.check.limit",
                 default=1,
-                aliases=("check_limit",),
+                deprecated_aliases=("check_limit",),
             )
         )
 
@@ -168,14 +168,12 @@ def test_precedence_defaults_file_override_cli_and_python(
     session = build(paths=tmp_path)
     assert session.exit_code == ExitCode.OK
     assert session.config.get_value("plugins.contract.level") == 3
-    assert session.config.get_config_value("plugins.contract.level").origin.layer == (
-        "file"
-    )
+    assert session.config.get_entry("plugins.contract.level").origin.layer == ("file")
 
     session = build(paths=tmp_path, **{"plugins.contract.level": 5})
     assert session.exit_code == ExitCode.OK
     assert session.config.get_value("plugins.contract.level") == 5
-    assert session.config.get_config_value("plugins.contract.level").origin.layer == (
+    assert session.config.get_entry("plugins.contract.level").origin.layer == (
         "programmatic"
     )
     assert plugin.validated[-1] == 5

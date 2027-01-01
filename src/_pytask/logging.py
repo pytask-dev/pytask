@@ -69,7 +69,7 @@ class _TimeUnit(NamedTuple):
 
 
 @hookimpl
-def pytask_config_schema(schema: ConfigSchema) -> None:
+def pytask_register_config_options(schema: ConfigSchema) -> None:
     """Register logging configuration options."""
     from _pytask.config.schema import Option  # noqa: PLC0415
 
@@ -139,7 +139,7 @@ def pytask_config_schema(schema: ConfigSchema) -> None:
             "log_file",
             default=None,
             converter=lambda value: None if value is None else Path(value),
-            path_base=True,
+            resolve_path=True,
             help="Path to a file where logging will be written.",
             commands=("build",),
             cli=click.Option(["--log-file"]),

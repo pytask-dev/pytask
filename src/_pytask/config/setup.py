@@ -141,7 +141,7 @@ def build_schema(pm: PluginManager, cli: click.Group | None = None) -> ConfigSch
     _register_core_options(schema)
 
     try:
-        pm.hook.pytask_config_schema(schema=schema)
+        pm.hook.pytask_register_config_options(schema=schema)
     except Exception as e:
         msg = f"Error while collecting config schema: {e}"
         from _pytask.exceptions import ConfigurationError  # noqa: PLC0415
@@ -333,7 +333,7 @@ def _register_core_options(schema: ConfigSchema) -> None:
             "lockfile_path",
             default=None,
             converter=lambda v: None if v is None else Path(v),
-            path_base=True,
+            resolve_path=True,
             help="Path to lockfile.",
         ),
     )
@@ -343,7 +343,7 @@ def _register_core_options(schema: ConfigSchema) -> None:
             "paths",
             default=[],
             help="Paths to collect tasks from.",
-            path_base=True,
+            resolve_path=True,
         )
     )
 

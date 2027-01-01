@@ -74,10 +74,10 @@ def pytask_extend_command_line_interface(cli):
 
 ## Adding configuration options
 
-Plugins should register typed configuration options through the `pytask_config_schema`
-hook. Options are namespaced under `[tool.pytask.plugins.<namespace>]` and automatically
-participate in validation, `-O/--override`, `pytask config show/describe` and
-`pytask config migrate`.
+Plugins should register typed configuration options through the
+`pytask_register_config_options` hook. Options are namespaced under
+`[tool.pytask.plugins.<namespace>]` and automatically participate in validation,
+`-O/--override`, `pytask config show/describe` and `pytask config migrate`.
 
 ```py title="my_plugin.py"
 from typing import Annotated
@@ -97,7 +97,7 @@ TIMEOUT = Option[Annotated[int, Meta(ge=1, le=300)]](
 
 
 @hookimpl
-def pytask_config_schema(schema: ConfigSchema) -> None:
+def pytask_register_config_options(schema: ConfigSchema) -> None:
     schema.register(TIMEOUT)
 ```
 
@@ -158,10 +158,10 @@ schema.register(
 
 For backward compatibility, Click options added through
 `pytask_extend_command_line_interface` are still turned into configuration options
-automatically. New plugins should use `pytask_config_schema` with `cli=` metadata so
-there is one source of truth. The explicit Click hook remains necessary for CLI-only
-plumbing such as control flags (`--config`, `--no-config`, `--strict-config`, `-O`,
-`--help`) and positional arguments.
+automatically. New plugins should use `pytask_register_config_options` with `cli=`
+metadata so there is one source of truth. The explicit Click hook remains necessary for
+CLI-only plumbing such as control flags (`--config`, `--no-config`, `--strict-config`,
+`-O`, `--help`) and positional arguments.
 
 Plugins can read their options through the schema-aware config accessors. Aliases are
 resolved automatically and values expose provenance:

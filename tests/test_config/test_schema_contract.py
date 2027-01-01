@@ -34,7 +34,7 @@ if TYPE_CHECKING:
         assert_type(config[count], int)
         assert_type(settings[count], int)
         assert_type(config.get_value(count, None), int | None)
-        assert_type(settings.get_config_value(count).value, int)
+        assert_type(settings.get_entry(count).value, int)
         config[count] = 4
         config.set_value(count, 5)
 
@@ -145,12 +145,12 @@ def test_freeze_preserves_legacy_click_binding_and_cli_generation():
 
     class BindingPlugin:
         @hookimpl
-        def pytask_config_schema(self, schema):
+        def pytask_register_config_options(self, schema):
             schema.register(
                 Option[int](
                     "plugins.demo.level",
                     default=1,
-                    aliases=("level",),
+                    deprecated_aliases=("level",),
                     commands=("clean",),
                 ),
                 Option[int](
@@ -204,14 +204,16 @@ def test_freeze_preserves_legacy_click_binding_and_cli_generation():
 
 def test_register_compiles_typed_declarations_under_canonical_keys():
     schema = ConfigSchema()
-    timeout = Option[int]("plugins.demo.timeout", default=5, aliases=("timeout",))
+    timeout = Option[int](
+        "plugins.demo.timeout", default=5, deprecated_aliases=("timeout",)
+    )
     count = Option[int]("count", default=1)
     schema.register(timeout, count)
     option = schema._get(timeout.key)
     assert option is not None
     assert option._plugin == "demo"
     assert option.default == 5
-    assert option.aliases == ("timeout",)
+    assert option.deprecated_aliases == ("timeout",)
     assert resolve_config(schema, ConfigInvocation("build")).values["count"].value == 1
     with pytest.raises(ConfigurationError, match="Expected `int`"):
         resolve_config(schema, ConfigInvocation("build", api_values={"count": "2"}))
