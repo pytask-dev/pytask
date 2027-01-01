@@ -4,8 +4,6 @@ from __future__ import annotations
 
 import functools
 import inspect
-import io
-import sys
 from contextlib import suppress
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -52,8 +50,8 @@ __all__ = [
     "format_strings_as_flat_tree",
     "format_task_name",
     "get_file",
+    "get_icon",
     "render_to_string",
-    "replace_unencodable_characters_in_output",
     "unify_styles",
 ]
 
@@ -68,9 +66,34 @@ function.
 """
 
 ARROW_DOWN_ICON = "⬇"
+ARROW_RIGHT_ICON = "↳"
+BULLET_ICON = "•"
+CHECK_MARK_ICON = "✓"
+ELLIPSIS_ICON = "…"
 FILE_ICON = "📄 "
+HEART_ICON = "♥"
+LINE_ICON = "───"
 PYTHON_ICON = "🐍 "
+SEPARATOR_ICON = "·"
 TASK_ICON = "📝 "
+VERTICAL_ELLIPSIS_ICON = "⋮"
+
+
+_ASCII_FALLBACKS = {
+    ARROW_DOWN_ICON: "v",
+    ARROW_RIGHT_ICON: "->",
+    BULLET_ICON: "*",
+    CHECK_MARK_ICON: "+",
+    ELLIPSIS_ICON: "...",
+    FILE_ICON: "",
+    HEART_ICON: "<3",
+    LINE_ICON: "---",
+    PYTHON_ICON: "",
+    SEPARATOR_ICON: "-",
+    TASK_ICON: "",
+    VERTICAL_ELLIPSIS_ICON: ":",
+}
+"""Dict[str, str]: ASCII fallbacks for outputs which are not encoded in UTF-8."""
 
 
 _EDITOR_URL_SCHEMES: dict[str, str] = {
@@ -126,20 +149,9 @@ class _Console(Console):
 console: Console = _Console(theme=theme)
 
 
-def replace_unencodable_characters_in_output() -> None:
-    """Print a question mark for characters which the output cannot encode.
-
-    Redirected output on Windows is usually not encoded in UTF-8. Then, icons or the
-    names of tasks would abort a command with an ``UnicodeEncodeError``.
-
-    """
-    for stream in (sys.stdout, sys.stderr):
-        if (
-            isinstance(stream, io.TextIOWrapper)
-            and stream.errors in ("strict", "surrogateescape")
-            and not stream.encoding.lower().startswith("utf")
-        ):
-            stream.reconfigure(errors="replace")
+def get_icon(icon: str) -> str:
+    """Return the icon or its ASCII fallback if the output is not encoded in UTF-8."""
+    return _ASCII_FALLBACKS[icon] if console.options.ascii_only else icon
 
 
 def render_to_string(

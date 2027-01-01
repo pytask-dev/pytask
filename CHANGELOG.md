@@ -9,7 +9,8 @@ releases are available on [PyPI](https://pypi.org/project/pytask) and
 
 - [#1176](https://github.com/pytask-dev/pytask/pull/1176) fixes an `UnicodeEncodeError`
   when the output is not encoded in UTF-8, for example, when redirecting it to a file on
-  Windows. Successful builds exited with code 1 and did not write `pytask.lock`.
+  Windows. Successful builds exited with code 1 and did not write `pytask.lock`. Lines
+  and icons now have ASCII fallbacks.
 
 - [#1090](https://github.com/pytask-dev/pytask/pull/1090) and
   [#1091](https://github.com/pytask-dev/pytask/pull/1091) make `pytask --explain`

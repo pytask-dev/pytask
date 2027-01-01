@@ -17,6 +17,7 @@ from _pytask.console import TASK_ICON
 from _pytask.console import console
 from _pytask.console import format_node_name
 from _pytask.console import format_task_name
+from _pytask.console import get_icon
 from _pytask.console import render_to_string
 from _pytask.dag_graph import DAG
 from _pytask.dag_graph import NoCycleError
@@ -201,7 +202,7 @@ def _format_cycles(dag: DAG, cycles: list[tuple[str, str]]) -> str:
             short_name = format_task_name(node, editor_url_scheme="no_link").plain
         elif isinstance(node, (PNode, PProvisionalNode)):
             short_name = node.name
-        lines.extend((short_name, "     " + ARROW_DOWN_ICON))
+        lines.extend((short_name, "     " + get_icon(ARROW_DOWN_ICON)))
     return "\n".join(lines[:-1])
 
 
@@ -210,9 +211,9 @@ def _format_dictionary_to_tree(dict_: dict[str, list[str]], title: str) -> str:
     tree = Tree(title)
 
     for node, tasks in dict_.items():
-        branch = tree.add(Text.assemble(FILE_ICON, node))
+        branch = tree.add(Text.assemble(get_icon(FILE_ICON), node))
         for task in tasks:
-            branch.add(Text.assemble(TASK_ICON, task))
+            branch.add(Text.assemble(get_icon(TASK_ICON), task))
 
     return render_to_string(tree, console=console, strip_styles=True)
 

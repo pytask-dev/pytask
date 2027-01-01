@@ -20,6 +20,7 @@ from _pytask.console import console
 from _pytask.console import create_url_style_for_path
 from _pytask.console import format_node_name
 from _pytask.console import format_task_name
+from _pytask.console import get_icon
 from _pytask.dag import create_dag
 from _pytask.exceptions import CollectionError
 from _pytask.exceptions import ConfigurationError
@@ -200,7 +201,10 @@ def _print_collected_tasks(
         url_style = create_url_style_for_path(module, editor_url_scheme)
         module_branch = tree.add(
             Text.assemble(
-                PYTHON_ICON, "<Module ", Text(str(reduced_module), style=url_style), ">"
+                get_icon(PYTHON_ICON),
+                "<Module ",
+                Text(str(reduced_module), style=url_style),
+                ">",
             )
         )
 
@@ -209,7 +213,9 @@ def _print_collected_tasks(
                 task, editor_url_scheme=editor_url_scheme
             )
             task_branch = module_branch.add(
-                Text.assemble(TASK_ICON, "<Function ", reduced_task_name, ">"),
+                Text.assemble(
+                    get_icon(TASK_ICON), "<Function ", reduced_task_name, ">"
+                ),
             )
 
             if show_nodes:
@@ -223,7 +229,9 @@ def _print_collected_tasks(
                     ),
                 ):
                     text = format_node_name(node, (common_ancestor,))
-                    task_branch.add(Text.assemble(FILE_ICON, "<Dependency ", text, ">"))
+                    task_branch.add(
+                        Text.assemble(get_icon(FILE_ICON), "<Dependency ", text, ">")
+                    )
 
                 products: list[Any] = list(tree_leaves(task.produces))
                 for node in sorted(
@@ -233,6 +241,8 @@ def _print_collected_tasks(
                     ),
                 ):
                     text = format_node_name(node, (common_ancestor,))
-                    task_branch.add(Text.assemble(FILE_ICON, "<Product ", text, ">"))
+                    task_branch.add(
+                        Text.assemble(get_icon(FILE_ICON), "<Product ", text, ">")
+                    )
 
     console.print(tree)

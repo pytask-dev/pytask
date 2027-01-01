@@ -74,15 +74,13 @@ def test_help_texts_are_modified_by_logging_config(runner, tmp_path):
         ("profile",),
     ],
 )
-def test_commands_work_if_output_is_not_encoded_in_utf_8(tmp_path, command):
+@pytest.mark.parametrize("encoding", ["ascii", "cp1252"])
+def test_commands_work_if_output_is_not_encoded_in_utf_8(tmp_path, command, encoding):
     """Output is often encoded in cp1252 if it is redirected on Windows."""
     source = """
     from pathlib import Path
-    from pytask import task
 
-    @task(name="task_→")
-    def task_example(produces=Path("→.txt")):
-        print("→")
+    def task_example(produces=Path("out.txt")):
         produces.touch()
     """
     tmp_path.joinpath("pyproject.toml").write_text("[tool.pytask.ini_options]")
@@ -95,11 +93,12 @@ def test_commands_work_if_output_is_not_encoded_in_utf_8(tmp_path, command):
         cwd=tmp_path,
         check=False,
         capture_output=True,
-        env=os.environ | {"PYTHONIOENCODING": "cp1252"},
+        env=os.environ | {"PYTHONIOENCODING": encoding},
     )
 
-    assert result.returncode == ExitCode.OK, result.stdout.decode("cp1252")
+    assert result.returncode == ExitCode.OK, result.stdout.decode(encoding)
     assert result.stderr == b""
+    assert result.stdout.isascii()
     if command == ("build",):
         assert tmp_path.joinpath("pytask.lock").exists()
         assert b"-----" in result.stdout

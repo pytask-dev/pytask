@@ -7,6 +7,8 @@ from itertools import count
 from typing import TYPE_CHECKING
 from typing import cast
 
+from _pytask.console import ELLIPSIS_ICON
+from _pytask.console import get_icon
 from _pytask.exceptions import ExecutionError
 from _pytask.lockfile import build_portable_task_id
 from _pytask.node_protocols import PProvisionalNode
@@ -126,7 +128,8 @@ class DAGIntegrity:
                 assert node.root_dir is not None
                 names = [str(path.relative_to(node.root_dir)) for path in paths[:10]]
                 if len(paths) > len(names):
-                    names.append(f"… and {len(paths) - len(names)} more")
+                    n_more = len(paths) - len(names)
+                    names.append(f"{get_icon(ELLIPSIS_ICON)} and {n_more} more")
                 listing = "\n    ".join(names)
                 self.errors[key].append(
                     f"{label} {change} {len(paths)} {noun} during the build."
