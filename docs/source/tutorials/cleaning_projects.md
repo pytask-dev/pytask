@@ -25,6 +25,10 @@ If you want to delete complete folders instead of single files, use
 
 pytask excludes files that are under version control with git.
 
+`pytask.lock`, the contents of linked directories, and files that currently match a
+[`pytask.DirectoryNode`](../reference_guides/api/nodes_and_tasks.md#pytask.DirectoryNode)
+of a task are not removed either.
+
 Use the
 [`pytask clean --exclude`](../reference_guides/commands.md#pytask-clean--exclude) option
 or the `exclude` key in the configuration file to exclude files and directories.

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import subprocess
+import sys
 import textwrap
 
 import pytest
@@ -263,3 +264,135 @@ def test_clean_git_files_if_git_is_installed_but_git_root_is_not_found(
     assert "tracked.txt" in result.output
     assert "in_tracked.txt" not in result.output
     assert ".git" not in result.output
+
+
+def _create_directory_link(link, target):
+    """Create a link to a directory, a junction on Windows."""
+    if sys.platform == "win32":
+        import _winapi  # noqa: PLC0415
+
+        _winapi.CreateJunction(str(target), str(link))
+    else:
+        link.symlink_to(target, target_is_directory=True)
+
+
+@pytest.mark.parametrize("flags", [(), ("--directories",)])
+def test_clean_keeps_files_of_provisional_dependency(runner, tmp_path, flags):
+    source = """
+    from pathlib import Path
+    from typing import Annotated
+    from pytask import DirectoryNode
+
+    def task_merge(
+        paths: Annotated[
+            list[Path], DirectoryNode(root_dir=Path("data"), pattern="*.txt")
+        ],
+        produces=Path("out.txt"),
+    ):
+        produces.write_text("".join(path.read_text() for path in paths))
+    """
+    tmp_path.joinpath("task_module.py").write_text(textwrap.dedent(source))
+    data = tmp_path / "data"
+    data.mkdir()
+    for name in ("a.txt", "b.txt", "unknown.csv"):
+        data.joinpath(name).touch()
+
+    result = runner.invoke(
+        cli, ["clean", "--mode", "force", *flags, tmp_path.as_posix()]
+    )
+
+    assert result.exit_code == ExitCode.OK
+    assert sorted(path.name for path in data.iterdir()) == ["a.txt", "b.txt"]
+
+
+def test_clean_keeps_files_of_provisional_product(runner, tmp_path):
+    source = """
+    from pathlib import Path
+    from typing import Annotated
+    from pytask import DirectoryNode, Product
+
+    def task_create(
+        path: Annotated[
+            Path, DirectoryNode(root_dir=Path("data"), pattern="*.txt"), Product
+        ],
+    ):
+        path.joinpath("a.txt").touch()
+    """
+    tmp_path.joinpath("task_module.py").write_text(textwrap.dedent(source))
+    result = runner.invoke(cli, ["build", tmp_path.as_posix()])
+    assert result.exit_code == ExitCode.OK
+
+    result = runner.invoke(cli, ["clean", "--mode", "force", tmp_path.as_posix()])
+
+    assert result.exit_code == ExitCode.OK
+    assert tmp_path.joinpath("data", "a.txt").exists()
+
+
+def test_clean_keeps_lockfile_and_journal(project, runner):
+    project.joinpath("pyproject.toml").write_text("[tool.pytask.ini_options]")
+    result = runner.invoke(cli, ["build", project.as_posix()])
+    assert result.exit_code == ExitCode.OK
+    project.joinpath("pytask.lock.journal").touch()
+
+    result = runner.invoke(cli, ["clean", "--mode", "force", project.as_posix()])
+
+    assert result.exit_code == ExitCode.OK
+    assert not project.joinpath("to_be_deleted_file_1.txt").exists()
+    assert project.joinpath("pytask.lock").exists()
+    assert project.joinpath("pytask.lock.journal").exists()
+
+
+@pytest.mark.skipif(
+    sys.platform == "win32" and sys.version_info < (3, 12),
+    reason="Junctions are only detected with Python 3.12 or later.",
+)
+@pytest.mark.parametrize("flags", [(), ("--directories",)])
+def test_clean_removes_link_but_not_its_target(runner, tmp_path, flags):
+    shared = tmp_path / "shared"
+    shared.mkdir()
+    shared.joinpath("data.txt").touch()
+    project = tmp_path / "project"
+    project.mkdir()
+    link = project / "link"
+    _create_directory_link(link, shared)
+
+    result = runner.invoke(
+        cli, ["clean", "--mode", "force", *flags, project.as_posix()]
+    )
+
+    assert result.exit_code == ExitCode.OK
+    assert not link.exists()
+    assert shared.joinpath("data.txt").exists()
+
+
+@pytest.mark.skipif(
+    sys.platform == "win32" and sys.version_info < (3, 12),
+    reason="Junctions are only detected with Python 3.12 or later.",
+)
+@pytest.mark.parametrize("directory", ["link", "../shared"])
+def test_clean_keeps_link_used_by_task(runner, tmp_path, directory):
+    shared = tmp_path / "shared"
+    shared.mkdir()
+    shared.joinpath("in.txt").touch()
+    shared.joinpath("other.txt").touch()
+    project = tmp_path / "project"
+    project.mkdir()
+    # The check on Windows resolves links and rejects paths which contain them.
+    project.joinpath("pyproject.toml").write_text(
+        "[tool.pytask.ini_options]\ncheck_casing_of_paths = false"
+    )
+    link = project / "link"
+    _create_directory_link(link, shared)
+    source = f"""
+    from pathlib import Path
+
+    def task_example(path=Path("{directory}/in.txt"), produces=Path("out.txt")):
+        produces.touch()
+    """
+    project.joinpath("task_module.py").write_text(textwrap.dedent(source))
+
+    result = runner.invoke(cli, ["clean", "--mode", "force", project.as_posix()])
+
+    assert result.exit_code == ExitCode.OK
+    assert link.joinpath("in.txt").exists()
+    assert shared.joinpath("other.txt").exists()

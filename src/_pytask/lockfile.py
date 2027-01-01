@@ -117,6 +117,12 @@ def _journal(path: Path) -> JsonlJournal[_JournalEntry]:
     )
 
 
+def get_lockfile_paths(root: Path) -> tuple[Path, Path]:
+    """Return the paths of the lockfile and its journal."""
+    path = root / "pytask.lock"
+    return path, _journal(path).path
+
+
 def _read_journal_entries(journal: JsonlJournal[_JournalEntry]) -> list[_JournalEntry]:
     entries = journal.read()
     current_version = Version(CURRENT_LOCKFILE_VERSION)
@@ -423,7 +429,7 @@ def pytask_post_parse(config: dict[str, Any]) -> None:
     """Initialize the lockfile state."""
     if not _should_initialize_lockfile_state(config.get("command")):
         return
-    path = config["root"] / "pytask.lock"
+    path, _ = get_lockfile_paths(config["root"])
     config["lockfile_path"] = path
     config["lockfile_state"] = LockfileState.from_path(path, config["root"])
 
