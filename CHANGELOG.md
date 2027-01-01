@@ -7,44 +7,13 @@ releases are available on [PyPI](https://pypi.org/project/pytask) and
 
 ## 0.8.0 - Unreleased
 
-- Keep resolved settings snapshots private and support source-aware converters through
-  `ConversionContext`.
-  [#1156](https://github.com/pytask-dev/pytask/pull/1156)
+- Add a typed configuration schema and resolution layer for configuration files,
+  `-O/--override`, CLI options, and programmatic arguments, with `Option[T]`
+  validation, plugin namespaces, aliases, provenance-aware errors, source-aware
+  `ConversionContext` converters, and `pytask config show/describe/validate/migrate`.
+  Deprecate legacy configuration tables and flat plugin aliases while keeping legacy
+  hooks supported. [#1156](https://github.com/pytask-dev/pytask/pull/1156)
 
-- Refine the configuration registration API and distinguish permanent aliases from
-  deprecated aliases. [#1156](https://github.com/pytask-dev/pytask/pull/1156)
-
-- Nested `-O/--override` paths modify existing mappings; assigning a mapping is required
-  before nested overrides when a mapping option defaults to `None`.
-  [#1156](https://github.com/pytask-dev/pytask/pull/1156)
-
-- Make the typed configuration schema the single source of truth for command-line
-  options. `schema.register(Option(..., cli=CliOption(...)))` now generates Click options,
-  including flags, ranges, multiple values, and repeatable counts, while
-  `pytask_extend_command_line_interface` remains supported for legacy plugins and
-  CLI-only control parameters.
-- Declare plugin options with `Option[T]` and `schema.register(...)`. Hooks can read
-  typed values from `config[option]` and inspect their origins. `config.get_entry(option)`
-  exposes values and their provenance and `config.stash` stores process-local plugin runtime
-  state.
-- Add a typed process-local `Stash` and `StashKey[T]` API for plugin-owned runtime
-  state. Stash entries are isolated from configuration and are not serialized to worker
-  processes.
-- Add a typed configuration schema with plugin registration via `pytask_register_config_options`,
-  plugin namespaces under `[tool.pytask.plugins.<namespace>]`, canonical
-  `[tool.pytask]` configuration, `-O/--override`, `--strict-config` and `--no-config`.
-  Deprecate `[tool.pytask.ini_options]` and flat plugin aliases. Support for the
-  legacy table will be removed in pytask 0.9. Plugins control their alias lifetimes.
-- Add `pytask config show`, `describe`, `validate` and `migrate` commands. `migrate`
-  converts legacy tables and known flat plugin keys while preserving comments and
-  formatting, validates the result before writing, and keeps the original file as
-  `<name>.bak`. It remains available in pytask 0.9 and is planned to be removed in
-  pytask 0.10 unless still needed for another reason.
-- Fix configuration precedence so explicit programmatic arguments, CLI flags and paths
-  always override configuration files, validate configuration consistently across
-  commands, and stop masking configuration errors during cleanup.
-- Add warnings for unknown configuration keys and support deduplicated provenance-aware
-  configuration resolution. Legacy plugin hooks continue to work unchanged.
 - [#1090](https://github.com/pytask-dev/pytask/pull/1090) and
   [#1091](https://github.com/pytask-dev/pytask/pull/1091) make `pytask --explain`
   trace affected tasks back through all their upstream producers that would run.
