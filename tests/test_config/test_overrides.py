@@ -385,3 +385,51 @@ def test_nested_override_uses_resolved_mapping(option):
         "a": 1,
         "b": 2,
     }
+
+
+def test_nested_override_requires_mapping_for_none_default(tmp_path):
+    schema = ConfigSchema()
+    schema.register(Option[dict[str, int] | None]("options", default=None))
+    with pytest.raises(ConfigurationError) as exc_info:
+        resolve_config(
+            schema,
+            ConfigInvocation(command="build", overrides=["options.a=1"], root=tmp_path),
+        )
+    message = str(exc_info.value)
+    assert "Cannot override 'options.a' because 'options' is None." in message
+    assert "Assign a mapping first using -O 'options={a = 1}'." in message
+
+    resolved = resolve_config(
+        schema,
+        ConfigInvocation(
+            command="build",
+            overrides=["options={a = 1}", "options.b=2"],
+            root=tmp_path,
+        ),
+    )
+    assert resolved.values["options"].value == {"a": 1, "b": 2}
+
+
+def test_nested_override_requires_mapping_for_none_parent(tmp_path):
+    schema = ConfigSchema()
+    schema.register(
+        Option[dict[str, dict[str, int] | None]](
+            "settings",
+            default={"outer": None},
+        )
+    )
+    with pytest.raises(ConfigurationError) as exc_info:
+        resolve_config(
+            schema,
+            ConfigInvocation(
+                command="build",
+                overrides=["settings.outer.inner=1"],
+                root=tmp_path,
+            ),
+        )
+    message = str(exc_info.value)
+    assert (
+        "Cannot override 'settings.outer.inner' because 'settings.outer' is None."
+        in message
+    )
+    assert "Assign a mapping first using -O 'settings.outer={inner = 1}'." in message

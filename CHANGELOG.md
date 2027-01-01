@@ -14,6 +14,10 @@ releases are available on [PyPI](https://pypi.org/project/pytask) and
 - Refine the configuration registration API and distinguish permanent aliases from
   deprecated aliases. [#1156](https://github.com/pytask-dev/pytask/pull/1156)
 
+- Nested `-O/--override` paths modify existing mappings; assigning a mapping is required
+  before nested overrides when a mapping option defaults to `None`.
+  [#1156](https://github.com/pytask-dev/pytask/pull/1156)
+
 - Make the typed configuration schema the single source of truth for command-line
   options. `schema.register(Option(..., cli=CliOption(...)))` now generates Click options,
   including flags, ranges, multiple values, and repeatable counts, while

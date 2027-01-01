@@ -474,12 +474,24 @@ def _append_unique(current: list[Any], value: Any) -> list[Any]:
     return result
 
 
+def _none_mapping_error(
+    nested_key: str, parent_key: str, leaf: str
+) -> ConfigurationError:
+    msg = (
+        f"Cannot override {nested_key!r} because {parent_key!r} is None.\n"
+        f"Assign a mapping first using -O '{parent_key}={{{leaf} = 1}}'."
+    )
+    return ConfigurationError(msg)
+
+
 def _update_mapping(
     key: str, entry: RawEntry, existing: ConfigEntry[Any] | None
 ) -> dict[str, Any]:
     """Copy only the path being updated, leaving the previous layer untouched."""
     original = existing.value if existing else {}
     nested_key = ".".join((key, *entry.path))
+    if original is None:
+        raise _none_mapping_error(nested_key, key, entry.path[-1])
     if not isinstance(original, Mapping):
         msg = f"Cannot override nested key {nested_key!r}: {key!r} is not a mapping."
         raise ConfigurationError(msg)
@@ -487,8 +499,10 @@ def _update_mapping(
     target = result
     for index, part in enumerate(entry.path[:-1]):
         child = target.get(part, {})
+        child_path = ".".join((key, *entry.path[: index + 1]))
+        if child is None:
+            raise _none_mapping_error(nested_key, child_path, entry.path[-1])
         if not isinstance(child, Mapping):
-            child_path = ".".join((key, *entry.path[: index + 1]))
             msg = (
                 f"Cannot override nested key {nested_key!r}: "
                 f"{child_path!r} is a scalar value, not a mapping."

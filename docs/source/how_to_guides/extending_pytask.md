@@ -114,6 +114,10 @@ supports, such as `bool`, `list[str]` and `str | None`. Use `Annotated` with
 `msgspec.Meta` for constraints. In the example above, Click parses the argument as an
 integer and pytask enforces the range for every source.
 
+Mapping options that should accept nested overrides immediately should use `default={}`
+instead of `default=None`, because nested overrides modify an existing mapping and do
+not replace `None`.
+
 Supply `converter=` only when inputs need a transformation. Pytask validates its result.
 A converter can take the value alone or the value and a `ConversionContext`. Pytask
 passes the context when both positional arguments are required. Optional arguments and

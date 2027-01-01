@@ -46,6 +46,14 @@ $ pytask build -O ignore+='["generated/*"]'
 $ pytask build -O markers.slow='"Slow tests"'
 ```
 
+Assigning an option replaces its value, while nested overrides modify an existing
+mapping. `None` is distinct from an empty mapping. To initialize a mapping option whose
+default is `None`, assign a mapping before using nested overrides:
+
+```console
+$ pytask build -O 'options={a = 1}' -O options.b=2
+```
+
 Dedicated flags beat `-O` for the same option. Unknown override keys are errors. Unknown
 keys in configuration files warn by default; pass `--strict-config` to turn
 configuration warnings into errors. Use `--no-config` to ignore configuration files
