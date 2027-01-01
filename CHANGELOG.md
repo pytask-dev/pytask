@@ -24,8 +24,9 @@ releases are available on [PyPI](https://pypi.org/project/pytask) and
   processes.
 - Add a typed configuration schema with plugin registration via `pytask_register_config_options`,
   plugin namespaces under `[tool.pytask.plugins.<namespace>]`, canonical
-  `[tool.pytask]` configuration, `-O/--override`, `--strict-config` and `--no-config`. Deprecate `[tool.pytask.ini_options]` and flat plugin aliases while
-  keeping them readable in 0.8; runtime support will be removed in pytask 0.9.
+  `[tool.pytask]` configuration, `-O/--override`, `--strict-config` and `--no-config`.
+  Deprecate `[tool.pytask.ini_options]` and flat plugin aliases. Support for the
+  legacy table will be removed in pytask 0.9. Plugins control their alias lifetimes.
 - Add `pytask config show`, `describe`, `validate` and `migrate` commands. `migrate`
   converts legacy tables and known flat plugin keys while preserving comments and
   formatting, validates the result before writing, and keeps the original file as

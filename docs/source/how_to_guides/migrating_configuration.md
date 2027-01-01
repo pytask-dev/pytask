@@ -16,14 +16,14 @@ $ pytask config migrate
 
 - **pytask 0.8**: legacy `[tool.pytask.ini_options]` tables and flat plugin aliases are
     supported with deprecation warnings.
-- **pytask 0.9**: runtime support for legacy `[tool.pytask.ini_options]` tables and flat
-    plugin aliases is removed. `pytask config migrate` remains available in this release
-    so projects can still migrate old files after upgrading to pytask 0.9.
+- **pytask 0.9**: runtime support for legacy `[tool.pytask.ini_options]` tables is
+    removed. Plugins control the lifetime of their flat aliases. `pytask config migrate`
+    remains available so projects can migrate old files after upgrading.
 - **pytask 0.10**: `pytask config migrate` is planned to be removed in pytask 0.10
     unless it is still needed for another reason.
 
-Migrate before upgrading to pytask 0.10 and run `pytask config migrate --check` in CI
-before upgrading to pytask 0.9.
+Migrate before upgrading to pytask 0.10 and run `pytask config migrate --check` in CI.
+Migrate legacy tables before upgrading to pytask 0.9.
 
 `pytask config migrate` converts `[tool.pytask.ini_options]` into `[tool.pytask]` and
 moves recognized flat plugin keys into `[tool.pytask.plugins.<namespace>]`. It preserves
