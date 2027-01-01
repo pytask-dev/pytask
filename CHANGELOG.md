@@ -7,9 +7,9 @@ releases are available on [PyPI](https://pypi.org/project/pytask) and
 
 ## 0.8.0 - Unreleased
 
-- `pytask clean` preserves tracked files in Git subprojects and skips nested Git
-  repositories, worktrees, and submodules. Cleaning stops if Git cannot be queried
-  safely.
+- [#1177](https://github.com/pytask-dev/pytask/pull/1177) makes `pytask clean`
+  preserve tracked files in Git subprojects and skip nested Git repositories, worktrees,
+  and submodules. Cleaning stops if Git cannot be queried safely.
 
 - [#1175](https://github.com/pytask-dev/pytask/pull/1175) fixes `pytask clean`, which
   removed files matched by a `DirectoryNode`, `pytask.lock`, and, by following symbolic
