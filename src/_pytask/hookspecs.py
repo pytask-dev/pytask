@@ -18,6 +18,8 @@ if TYPE_CHECKING:
     import click
     from pluggy import PluginManager
 
+    from _pytask.config.runtime import Config
+    from _pytask.config.schema import ConfigSchema
     from _pytask.models import NodeInfo
     from _pytask.node_protocols import PNode
     from _pytask.node_protocols import PProvisionalNode
@@ -56,9 +58,11 @@ def pytask_extend_command_line_interface(cli: click.Group) -> None:
     commands or adding options and arguments to existing commands.
 
     - Add commands via ``cli.add_command``.
-    - Add options and arguments by extending ``cli.params`` or
-      ``cli.commands["<name>"].params`` if the parameters only apply to a certain
-      command.
+    - Register new options through :func:`pytask_register_config_options` with
+      ``cli=click.Option(...)`` metadata so CLI and configuration stay in sync.
+    - Legacy plugins can still add Click options and arguments by extending
+      ``cli.params`` or ``cli.commands["<name>"].params``. Those Click parameters are
+      still converted into configuration options for backward compatibility.
 
     """
 
@@ -67,7 +71,7 @@ def pytask_extend_command_line_interface(cli: click.Group) -> None:
 
 
 @hookspec(firstresult=True)
-def pytask_configure(pm: PluginManager, raw_config: dict[str, Any]) -> dict[str, Any]:  # type: ignore[invalid-return-type]
+def pytask_configure(pm: PluginManager, raw_config: dict[str, Any]) -> Config:
     """Configure pytask.
 
     The main hook implementation which controls the configuration and calls subordinated
@@ -77,12 +81,39 @@ def pytask_configure(pm: PluginManager, raw_config: dict[str, Any]) -> dict[str,
 
 
 @hookspec
-def pytask_parse_config(config: dict[str, Any]) -> None:
-    """Parse configuration that is from CLI or file."""
+def pytask_register_config_options(schema: ConfigSchema) -> None:
+    """Register typed configuration options and namespaces.
+
+    Pass typed options to ``schema.register(*options)``. The canonical key
+    determines plugin ownership. With ``cli=click.Option(...)``, pytask uses the same
+    declaration for configuration files, ``-O`` overrides, programmatic arguments and
+    the CLI.
+    """
+    _ = schema
 
 
 @hookspec
-def pytask_post_parse(config: dict[str, Any]) -> None:
+def pytask_validate_config(config: Config) -> None:
+    """Validate cross-option configuration without side effects.
+
+    Implementations are pure: they must not initialize backends, register plugins
+    or mutate the configuration. They run both during ``pytask config validate``
+    and before configuration execution.
+    """
+    _ = config
+
+
+@hookspec
+def pytask_parse_config(config: Config) -> None:
+    """Parse legacy configuration from CLI or file.
+
+    Deprecated: new plugins should register options through
+    :func:`pytask_register_config_options` instead.
+    """
+
+
+@hookspec
+def pytask_post_parse(config: Config) -> None:
     """Post parsing.
 
     This hook allows to consolidate the configuration in case some plugins might be

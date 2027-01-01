@@ -14,6 +14,7 @@ from typing import Any
 from typing import NamedTuple
 from typing import cast
 
+from _pytask.capture_utils import SHARED_CAPTURE
 from _pytask.mark_utils import get_marks
 from _pytask.outcomes import Exit
 
@@ -153,11 +154,14 @@ def warning_record_to_str(warning_message: warnings.WarningMessage) -> str:
 
 
 def parse_filterwarnings(x: str | list[str] | None) -> list[str]:
-    """Parse filterwarnings."""
+    """Parse and validate configured warning filters."""
     if x is None:
         return []
     if isinstance(x, (list, tuple)):
-        return [i.strip() for i in x]
+        filters = [i.strip() for i in x]
+        for item in filters:
+            parse_warning_filter(item, escape=False)
+        return filters
     msg = "'filterwarnings' must be a str, list[str] or None."
     raise TypeError(msg)
 
@@ -229,7 +233,7 @@ def catch_warnings_for_item(
     ``item`` can be None if we are not in the context of an item execution.
 
     """
-    if task is not None and session.config.get("_shared_capture"):
+    if task is not None and session.config.stash.get(SHARED_CAPTURE, None):
         # Inline generators can overlap pool workers in the same process.
         with capture_task_warnings(
             task,

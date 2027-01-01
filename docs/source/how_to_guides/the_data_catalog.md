@@ -38,8 +38,8 @@ uses cloudpickle instead of the normal `pickle` module.
 ## Changing the name and the default path
 
 By default, data catalogs store their data in a directory `.pytask/data_catalogs`. If
-you use a `pyproject.toml` with a `[tool.pytask.ini_options]` section, then the
-`.pytask` folder is in the same folder as the configuration file.
+you use a `pyproject.toml` with a `[tool.pytask]` section, then the `.pytask` folder is
+in the same folder as the configuration file.
 
 The default name for a catalog is `"default"` and so you will find its data in
 `.pytask/data_catalogs/default`. If you assign a different name like

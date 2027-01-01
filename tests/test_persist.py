@@ -5,12 +5,14 @@ from unittest.mock import Mock
 
 import pytest
 
+from _pytask.lockfile import LOCKFILE_STATE
 from _pytask.lockfile import build_portable_node_id
 from _pytask.lockfile import build_portable_task_id
 from _pytask.lockfile import read_lockfile
 from _pytask.node_protocols import PNode
 from _pytask.persist import pytask_execute_task_process_report
 from _pytask.tree_util import tree_leaves
+from pytask import Config
 from pytask import ExitCode
 from pytask import Persisted
 from pytask import SkippedUnchanged
@@ -124,7 +126,8 @@ def test_migrating_a_whole_task_with_persist(tmp_path):
 def test_pytask_execute_task_process_report(exc_info, expected):
     lockfile = Mock()
     task = Mock(name=None, signature="id")
-    session = Mock(config={"lockfile_state": lockfile})
+    session = Mock(config=Config())
+    session.config.stash[LOCKFILE_STATE] = lockfile
     report = Mock(exc_info=exc_info, task=task)
 
     result = pytask_execute_task_process_report(session, report)

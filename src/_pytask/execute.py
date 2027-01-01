@@ -12,7 +12,7 @@ from typing import cast
 from rich.text import Text
 
 from _pytask.config import IS_FILE_SYSTEM_CASE_SENSITIVE
-from _pytask.config_utils import is_experimental_execution
+from _pytask.config.utils import is_experimental_execution
 from _pytask.console import console
 from _pytask.console import create_summary_panel
 from _pytask.console import create_url_style_for_task
@@ -30,6 +30,7 @@ from _pytask.explain import ChangeReason
 from _pytask.explain import NodeType
 from _pytask.explain import TaskExplanation
 from _pytask.explain import create_change_reason
+from _pytask.lockfile import LOCKFILE_STATE
 from _pytask.node_protocols import PNode
 from _pytask.node_protocols import PPathNode
 from _pytask.node_protocols import PProvisionalNode
@@ -46,6 +47,7 @@ from _pytask.pluginmanager import hookimpl
 from _pytask.provisional import resolve_provisional_dependencies
 from _pytask.provisional_utils import collect_provisional_products
 from _pytask.reports import ExecutionReport
+from _pytask.resource_requests import RESOURCE_SETTINGS
 from _pytask.scheduler import SimpleScheduler
 from _pytask.skipping import check_skipping
 from _pytask.traceback import remove_traceback_from_exc_info
@@ -55,11 +57,12 @@ from _pytask.typing import is_task_generator
 if TYPE_CHECKING:
     from collections.abc import Generator
 
+    from _pytask.config.runtime import Config
     from _pytask.session import Session
 
 
 @hookimpl
-def pytask_post_parse(config: dict[str, Any]) -> None:
+def pytask_post_parse(config: Config) -> None:
     """Adjust the configuration after intermediate values have been parsed."""
     if config["show_errors_immediately"]:
         config["pm"].register(ShowErrorsImmediatelyPlugin)
@@ -82,7 +85,7 @@ def pytask_execute(session: Session) -> None:
     session.hook.pytask_execute_log_start(session=session)
     limits = {
         name: settings[0]
-        for name, settings in session.config.get("_resource_settings", {}).items()
+        for name, settings in session.config.stash.get(RESOURCE_SETTINGS, {}).items()
     }
     session.scheduler = SimpleScheduler.from_dag(session.dag, resource_limits=limits)
     if is_experimental_execution(session.config):
@@ -262,7 +265,9 @@ def check_freshness(session: Session, task: PTask) -> None:  # noqa: C901, PLR09
                     )
                 raise NodeNotFoundError(msg)
 
-            previous = session.config["lockfile_state"].get_recorded_state(task, node)
+            previous = session.config.stash[LOCKFILE_STATE].get_recorded_state(
+                task, node
+            )
             if node_state is not None and node_state == previous:
                 continue
 
@@ -291,7 +296,7 @@ def check_freshness(session: Session, task: PTask) -> None:  # noqa: C901, PLR09
         if session._dag_integrity:
             session._dag_integrity.snapshot(task, "product", known)
         if not session.config["dry_run"] and not session.config["explain"]:
-            session.config["lockfile_state"].update_task(session, task)
+            session.config.stash[LOCKFILE_STATE].update_task(session, task)
         # The skip traceback retains this frame on the execution report.
         known.clear()
         raise SkippedUnchanged
@@ -387,7 +392,7 @@ def pytask_execute_task_process_report(
     task = report.task
 
     if report.outcome == TaskOutcome.SUCCESS:
-        session.config["lockfile_state"].update_task(session, task)
+        session.config.stash[LOCKFILE_STATE].update_task(session, task)
     elif report.exc_info and isinstance(report.exc_info[1], WouldBeExecuted):
         report.outcome = TaskOutcome.WOULD_BE_EXECUTED
 

@@ -7,7 +7,6 @@ from dataclasses import dataclass
 from itertools import chain
 from typing import TYPE_CHECKING
 from typing import Any
-from typing import cast
 
 import click
 
@@ -21,6 +20,7 @@ from _pytask.exceptions import ConfigurationError
 from _pytask.exceptions import ExecutionError
 from _pytask.exceptions import NodeNotFoundError
 from _pytask.exceptions import ResolvingDependenciesError
+from _pytask.lockfile import LOCKFILE_STATE
 from _pytask.lockfile import _build_task_entry
 from _pytask.lockfile import _TaskEntry
 from _pytask.lockfile import build_portable_task_id
@@ -39,6 +39,7 @@ from _pytask.traceback import Traceback
 if TYPE_CHECKING:
     from collections.abc import Callable
 
+    from _pytask.config.schema import ConfigSchema
     from _pytask.lockfile import LockfileState
 
 
@@ -172,7 +173,7 @@ def _plan_accept_changes(session: Session) -> list[_PlannedChange]:
             msg = f"{task_id!r} has no state and cannot be accepted."
             raise ExecutionError(msg)
 
-        existing = session.config["lockfile_state"].get_task_entry(entry.id)
+        existing = session.config.stash[LOCKFILE_STATE].get_task_entry(entry.id)
         if existing != entry:
             planned_changes.append(_PlannedChange(task_id=entry.id, entry=entry))
 
@@ -185,14 +186,14 @@ def _plan_reset_changes(session: Session) -> list[_PlannedChange]:
 
     for task in _select_tasks_exact(session):
         task_id = build_portable_task_id(task, root)
-        if session.config["lockfile_state"].get_task_entry(task_id) is not None:
+        if session.config.stash[LOCKFILE_STATE].get_task_entry(task_id) is not None:
             planned_changes.append(_PlannedChange(task_id=task_id))
 
     return planned_changes
 
 
 def _plan_clean_changes(session: Session) -> list[_PlannedChange]:
-    state: LockfileState = session.config["lockfile_state"]
+    state: LockfileState = session.config.stash[LOCKFILE_STATE]
     current_task_ids = {
         build_portable_task_id(task, session.config["root"]) for task in session.tasks
     }
@@ -222,7 +223,7 @@ def _apply_changes(
     if not accepted:
         return []
 
-    state: LockfileState = session.config["lockfile_state"]
+    state: LockfileState = session.config.stash[LOCKFILE_STATE]
     entries = [change.entry for change in accepted if change.entry is not None]
     if entries:
         state.set_task_entries(entries)
@@ -250,9 +251,6 @@ def _run_lock_command(
 ) -> int:
     _validate_confirmation_options(raw_config)
     pm = storage.get()
-    from _pytask.cli import DEFAULTS_FROM_CLI  # noqa: PLC0415
-
-    raw_config = cast("dict[str, Any]", DEFAULTS_FROM_CLI) | raw_config
     raw_config["command"] = "lock"
 
     try:
@@ -279,7 +277,7 @@ def _run_lock_command(
             # has no net changes. Flush it so replayed entries are persisted and the
             # journal is removed.
             if not session.config["dry_run"]:
-                session.config["lockfile_state"].flush()
+                session.config.stash[LOCKFILE_STATE].flush()
 
             console.print()
             console.rule(style="default")
@@ -304,25 +302,20 @@ def _run_lock_command(
 # Command line interface.
 
 
-def _add_lock_command_options(
-    *, dry_run_help: str
-) -> Callable[[Callable[..., None]], Callable[..., None]]:
-    def decorator(func: Callable[..., None]) -> Callable[..., None]:
-        func = click.option(
-            "--dry-run",
-            is_flag=True,
-            default=False,
-            help=dry_run_help,
-        )(func)
-        return click.option(
-            "-y",
-            "--yes",
-            is_flag=True,
+@hookimpl
+def pytask_register_config_options(schema: ConfigSchema) -> None:
+    """Register lock command configuration options."""
+    from _pytask.config.schema import Option  # noqa: PLC0415
+
+    schema.register(
+        Option[bool](
+            "yes",
             default=False,
             help="Apply the changes without prompting for confirmation.",
-        )(func)
-
-    return decorator
+            commands=("lock",),
+            cli=click.Option(["-y", "--yes"], is_flag=True),
+        )
+    )
 
 
 @hookimpl(tryfirst=True)
@@ -337,9 +330,6 @@ def lock() -> None:
 
 
 @lock.command(cls=ColoredCommand)
-@_add_lock_command_options(
-    dry_run_help="Show which recorded states would be updated without writing changes."
-)
 def accept(**raw_config: Any) -> None:
     """Accept the current state for selected tasks and their ancestors."""
     sys.exit(
@@ -352,9 +342,6 @@ def accept(**raw_config: Any) -> None:
 
 
 @lock.command(cls=ColoredCommand)
-@_add_lock_command_options(
-    dry_run_help="Show which recorded states would be removed without writing changes."
-)
 def reset(**raw_config: Any) -> None:
     """Remove recorded state for selected tasks."""
     sys.exit(
@@ -367,9 +354,6 @@ def reset(**raw_config: Any) -> None:
 
 
 @lock.command(cls=ColoredCommand)
-@_add_lock_command_options(
-    dry_run_help="Show which stale entries would be removed without writing changes."
-)
 def clean(**raw_config: Any) -> None:
     """Remove stale lockfile entries which no longer correspond to collected tasks."""
     sys.exit(

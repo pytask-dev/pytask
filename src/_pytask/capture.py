@@ -52,7 +52,6 @@ from _pytask.capture_utils import CaptureMethod
 from _pytask.capture_utils import ShowCapture
 from _pytask.click import EnumChoice
 from _pytask.pluginmanager import hookimpl
-from _pytask.shared import convert_to_enum
 
 if TYPE_CHECKING:
     from collections.abc import Generator
@@ -60,47 +59,50 @@ if TYPE_CHECKING:
     from collections.abc import Iterator
     from types import TracebackType
 
+    from _pytask.config.runtime import Config
+    from _pytask.config.schema import ConfigSchema
     from _pytask.node_protocols import PTask
     from _pytask.session import Session
 
 
 @hookimpl
-def pytask_extend_command_line_interface(cli: click.Group) -> None:
-    """Add CLI options for capturing output."""
-    additional_parameters = [
-        click.Option(
-            ["--capture"],
-            type=EnumChoice(CaptureMethod),
+def pytask_register_config_options(schema: ConfigSchema) -> None:
+    """Register capture configuration options."""
+    from _pytask.config.schema import Option  # noqa: PLC0415
+
+    schema.register(
+        Option[CaptureMethod](
+            "capture",
             default=CaptureMethod.FD,
             help="Per task capturing method.",
+            commands=("build",),
+            cli=click.Option(["--capture"], type=EnumChoice(CaptureMethod)),
         ),
-        click.Option(
-            ["-s"],
-            is_flag=True,
+        Option[bool](
+            "s",
             default=False,
             help="Shortcut for --capture=no.",
+            commands=("build",),
+            cli=click.Option(["-s"], is_flag=True),
         ),
-        click.Option(
-            ["--show-capture"],
-            type=EnumChoice(ShowCapture),
+        Option[ShowCapture](
+            "show_capture",
             default=ShowCapture.ALL,
             help="Choose which captured output should be shown for failed tasks.",
+            commands=("build",),
+            cli=click.Option(["--show-capture"], type=EnumChoice(ShowCapture)),
         ),
-    ]
-    cli.commands["build"].params.extend(additional_parameters)
+    )
 
 
 @hookimpl
-def pytask_parse_config(config: dict[str, Any]) -> None:
+def pytask_parse_config(config: Config) -> None:
     """Parse configuration.
 
     Note that, ``-s`` is a shortcut for ``--capture=no``.
 
     """
-    config["capture"] = convert_to_enum(config["capture"], CaptureMethod)
-    if config["s"]:
-        config["capture"] = CaptureMethod.NO
-    config["show_capture"] = convert_to_enum(config["show_capture"], ShowCapture)
+    config._apply_shortcut("s", "capture", CaptureMethod.NO)
 
 
 def _readline_workaround() -> None:
@@ -115,7 +117,7 @@ def _readline_workaround() -> None:
 
 
 @hookimpl
-def pytask_post_parse(config: dict[str, Any]) -> None:
+def pytask_post_parse(config: Config) -> None:
     """Initialize the CaptureManager."""
     _readline_workaround()
     pluginmanager = config["pm"]

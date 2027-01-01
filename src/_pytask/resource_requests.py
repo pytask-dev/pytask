@@ -9,8 +9,17 @@ from difflib import get_close_matches
 from typing import TYPE_CHECKING
 from typing import Any
 
+from _pytask.stash import StashKey
+
 if TYPE_CHECKING:
+    from _pytask.config.runtime import Config
     from _pytask.node_protocols import PTask
+
+
+RESOURCE_SETTINGS: StashKey[
+    dict[str, tuple[dict[str, int | float], dict[str, int | float]]]
+] = StashKey()
+RESOURCE_WARNINGS: StashKey[set[tuple[str, str]]] = StashKey()
 
 
 _ALIASES = {
@@ -67,11 +76,9 @@ def normalize(values: Any) -> dict[str, int | float]:
     return result
 
 
-def resolve_resources(
-    attributes: dict[str, Any], config: dict[str, Any], name: str
-) -> None:
+def resolve_resources(attributes: dict[str, Any], config: Config, name: str) -> None:
     """Apply route defaults and diagnose likely spelling mistakes once per route."""
-    limits, defaults = config.get("_resource_settings", {}).get(name, ({}, {}))
+    limits, defaults = config.stash.get(RESOURCE_SETTINGS, {}).get(name, ({}, {}))
     request = defaults | normalize(attributes.get("resources", {}))
     if not request:
         attributes.pop("_resources", None)
@@ -84,7 +91,7 @@ def resolve_resources(
                 f"{name!r} limit of {limits[key]}."
             )
             raise ValueError(msg)
-    warned = config.setdefault("_resource_warnings", set())
+    warned = config.stash.setdefault(RESOURCE_WARNINGS, set())
     for key in request.keys() - limits.keys():
         if key in {"cpus", "memory", "gpus"} or (name, key) in warned:
             continue

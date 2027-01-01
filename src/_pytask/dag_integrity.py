@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 from typing import cast
 
 from _pytask.exceptions import ExecutionError
+from _pytask.lockfile import LOCKFILE_STATE
 from _pytask.lockfile import build_portable_task_id
 from _pytask.node_protocols import PProvisionalNode
 from _pytask.nodes import PathNode
@@ -203,7 +204,7 @@ def _directory_advice(
 
 def invalidate_task_states(session: Session, tasks: list[PTask]) -> None:
     """Discard saved results that can no longer be trusted."""
-    lock = session.config.get("lockfile_state")
+    lock = session.config.stash.get(LOCKFILE_STATE, None)
     if lock is not None:
         lock.remove_task_entries(
             {build_portable_task_id(task, lock.root) for task in tasks}, journal=True

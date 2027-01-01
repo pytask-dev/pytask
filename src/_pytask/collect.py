@@ -26,6 +26,7 @@ from _pytask.console import create_summary_panel
 from _pytask.console import get_file
 from _pytask.exceptions import CollectionError
 from _pytask.exceptions import NodeNotCollectedError
+from _pytask.exclusive import GROUP_LIMITS
 from _pytask.exclusive import resolve_groups
 from _pytask.executors import resolve_route
 from _pytask.lockfile import validate_lockfile_ids
@@ -622,7 +623,7 @@ def _not_ignored_paths(
 @hookimpl(trylast=True)
 def pytask_collect_modify_tasks(session: Session, tasks: list[PTask]) -> None:
     """Given all tasks, assign a short uniquely identifiable name to each task."""
-    resolve_groups(tasks, session.config.get("_group_limits"))
+    resolve_groups(tasks, session.config.stash.get(GROUP_LIMITS, None))
     id_to_short_id = _find_shortest_uniquely_identifiable_name_for_tasks(tasks)
     for task in tasks:
         if task.name in id_to_short_id and isinstance(task, Task):

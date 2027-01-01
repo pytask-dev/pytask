@@ -2,8 +2,10 @@ from __future__ import annotations
 
 import pytest
 
+from _pytask.resource_requests import RESOURCE_SETTINGS
 from _pytask.resource_requests import normalize
 from _pytask.resource_requests import resolve_resources
+from pytask import Config
 from pytask import ExecutorRegistry
 from pytask import TaskWithoutPath
 from pytask import get_task_resources
@@ -29,14 +31,13 @@ def test_bad_request(value):
 def test_defaults_and_limits():
     registry = ExecutorRegistry()
     registry.register("threads", lambda _session, n_workers: n_workers)
-    config: dict = {
-        "_named_executors": {
-            "large": {
-                "type": "threads",
-                "n_workers": 3,
-                "resources": {"memory": "8GB", "licenses": 1},
-                "default_resources": {"cpus": 2, "memory": "512MiB"},
-            }
+    config = Config()
+    registry.instances = {
+        "large": {
+            "type": "threads",
+            "n_workers": 3,
+            "resources": {"memory": "8GB", "licenses": 1},
+            "default_resources": {"cpus": 2, "memory": "512MiB"},
         }
     }
     assert registry.bind(config)["large"](None) == 3
@@ -51,7 +52,7 @@ def test_defaults_and_limits():
         "license": 1,
         "tokens": 0.5,
     }
-    assert config["_resource_settings"]["large"][0]["memory"] == 8_000_000_000
+    assert config.stash[RESOURCE_SETTINGS]["large"][0]["memory"] == 8_000_000_000
 
 
 @pytest.mark.parametrize(
@@ -67,15 +68,16 @@ def test_public_resource_request():
     task = TaskWithoutPath(name="compute", function=lambda: None)
     assert get_task_resources(task) == {}
     task.attributes["resources"] = {"memory": "1KiB"}
-    resolve_resources(
-        task.attributes, {"_resource_settings": {"local": ({}, {"cpus": 2})}}, "local"
-    )
+    config = Config()
+    config.stash.setdefault(RESOURCE_SETTINGS, {})["local"] = ({}, {"cpus": 2})
+    resolve_resources(task.attributes, config, "local")
     request = get_task_resources(task)
     request.clear()
     assert get_task_resources(task) == {"cpus": 2, "memory": 1024}
 
 
 def test_impossible_request():
-    config = {"_resource_settings": {"local": ({"gpus": 0}, {})}}
+    config = Config()
+    config.stash.setdefault(RESOURCE_SETTINGS, {})["local"] = ({"gpus": 0}, {})
     with pytest.raises(ValueError, match="gpus exceeds executor 'local' limit"):
         resolve_resources({"resources": {"gpus": 1}}, config, "local")

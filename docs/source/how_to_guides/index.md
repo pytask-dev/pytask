@@ -7,7 +7,7 @@ This section contains two collections of documents.
 The first collection of how-to guides provides detailed explanations on accomplishing
 specific tasks with pytask.
 
-- [Migrating From Scripts To Pytask](migrating_from_scripts_to_pytask.md)
+- [Migrating From Scripts To pytask](migrating_from_scripts_to_pytask.md)
 - [Interfaces For Dependencies Products](interfaces_for_dependencies_products.md)
 - [Move a Project to Another Machine](move_project_to_another_machine.md)
 - [Update the Lockfile to Match Project State](update_the_lockfile_to_match_project_state.md)
@@ -20,7 +20,7 @@ specific tasks with pytask.
 - [Using Task Returns](using_task_returns.md)
 - [Provisional Nodes And Task Generators](provisional_nodes_and_task_generators.md)
 - [Writing Custom Nodes](writing_custom_nodes.md)
-- [Extending Pytask](extending_pytask.md)
+- [Extending pytask](extending_pytask.md)
 - [The Data Catalog](the_data_catalog.md)
 - [Using Workspaces](using_workspaces.md)
 

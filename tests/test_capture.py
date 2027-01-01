@@ -178,7 +178,8 @@ def test_wrong_capture_method(tmp_path, capsys):
 
     captured = capsys.readouterr()
     assert session.exit_code == ExitCode.CONFIGURATION_FAILED
-    assert "Value 'a' is not a valid" in captured.out
+    assert "Invalid enum value 'a'" in captured.out
+    assert "Choose one of" in captured.out
     assert "Traceback" not in captured.out
     assert not captured.err
 

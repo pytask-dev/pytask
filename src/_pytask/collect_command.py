@@ -42,6 +42,7 @@ from _pytask.tree_util import tree_leaves
 if TYPE_CHECKING:
     from typing import NoReturn
 
+    from _pytask.config.schema import ConfigSchema
     from _pytask.typing import NodePath
 
 
@@ -60,13 +61,23 @@ def pytask_extend_command_line_interface(cli: click.Group) -> None:
     cli.add_command(collect)
 
 
+@hookimpl
+def pytask_register_config_options(schema: ConfigSchema) -> None:
+    """Register collect configuration options."""
+    from _pytask.config.schema import Option  # noqa: PLC0415
+
+    schema.register(
+        Option[bool](
+            "nodes",
+            default=False,
+            help="Show a task's dependencies and products.",
+            commands=("collect",),
+            cli=click.Option(["--nodes"], is_flag=True),
+        )
+    )
+
+
 @click.command(cls=ColoredCommand)
-@click.option(
-    "--nodes",
-    is_flag=True,
-    default=False,
-    help="Show a task's dependencies and products.",
-)
 def collect(**raw_config: Any | None) -> NoReturn:
     """Collect tasks and report information about them."""
     pm = storage.get()
@@ -115,7 +126,8 @@ def collect(**raw_config: Any | None) -> NoReturn:
             console.print_exception()
             console.rule(style="failed")
 
-    session.hook.pytask_unconfigure(session=session)
+    if hasattr(session.hook, "pytask_unconfigure"):
+        session.hook.pytask_unconfigure(session=session)
     sys.exit(session.exit_code)
 
 

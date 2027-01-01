@@ -11,7 +11,6 @@ import click
 from rich.table import Table
 
 from _pytask.click import ColoredCommand
-from _pytask.click import get_command
 from _pytask.console import console
 from _pytask.dag_utils import task_and_preceding_tasks
 from _pytask.exceptions import ConfigurationError
@@ -32,6 +31,8 @@ if TYPE_CHECKING:
     from pathlib import Path
     from typing import NoReturn
 
+    from _pytask.config.runtime import Config
+    from _pytask.config.schema import ConfigSchema
     from _pytask.dag_graph import DAG
     from _pytask.node_protocols import PTask
 
@@ -71,44 +72,55 @@ def markers(**raw_config: Any) -> NoReturn:
 
         console.print(table)
 
-    session.hook.pytask_unconfigure(session=session)
+    if hasattr(session.hook, "pytask_unconfigure"):
+        session.hook.pytask_unconfigure(session=session)
     sys.exit(session.exit_code)
 
 
 @hookimpl
 def pytask_extend_command_line_interface(cli: click.Group) -> None:
-    """Add marker related options."""
+    """Add the markers command."""
     cli.add_command(markers)
-
-    additional_build_parameters = [
-        click.Option(
-            ["--strict-markers"],
-            is_flag=True,
-            help="Raise errors for unknown markers.",
-            default=False,
-        ),
-        click.Option(
-            ["-m", "marker_expression"],
-            metavar="MARKER_EXPRESSION",
-            type=str,
-            help="Select tasks via marker expressions.",
-            default=None,
-        ),
-        click.Option(
-            ["-k", "expression"],
-            metavar="EXPRESSION",
-            type=str,
-            help="Select tasks via expressions on task ids.",
-            default=None,
-        ),
-    ]
-    for command in ("build", "clean", "collect", "lock accept", "lock reset"):
-        target = get_command(cli, command)
-        target.params.extend(additional_build_parameters)
 
 
 @hookimpl
-def pytask_parse_config(config: dict[str, Any]) -> None:
+def pytask_register_config_options(schema: ConfigSchema) -> None:
+    """Register marker and expression configuration options."""
+    from _pytask.config.schema import Option  # noqa: PLC0415
+
+    schema.register(
+        Option[bool](
+            "strict_markers",
+            default=False,
+            help="Raise errors for unknown markers.",
+            commands=("build", "clean", "collect", "lock"),
+            cli=click.Option(["--strict-markers"], is_flag=True),
+        ),
+        Option[str | None](
+            "marker_expression",
+            default=None,
+            help="Select tasks via marker expressions.",
+            commands=("build", "clean", "collect", "lock"),
+            cli=click.Option(
+                ["-m", "marker_expression"],
+                metavar="MARKER_EXPRESSION",
+            ),
+        ),
+        Option[str | None](
+            "expression",
+            default=None,
+            help="Select tasks via expressions on task ids.",
+            commands=("build", "clean", "collect", "lock"),
+            cli=click.Option(
+                ["-k", "expression"],
+                metavar="EXPRESSION",
+            ),
+        ),
+    )
+
+
+@hookimpl
+def pytask_parse_config(config: Config) -> None:
     """Parse marker related options."""
     MARK_GEN.config = config
 
@@ -120,7 +132,7 @@ def pytask_unconfigure() -> None:
 
 
 @hookimpl
-def pytask_post_parse(config: dict[str, Any]) -> None:
+def pytask_post_parse(config: Config) -> None:
     config["markers"] = parse_markers(config["markers"])
 
 

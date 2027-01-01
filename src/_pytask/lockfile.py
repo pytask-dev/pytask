@@ -7,7 +7,6 @@ from dataclasses import dataclass
 from itertools import chain
 from pathlib import Path
 from typing import TYPE_CHECKING
-from typing import Any
 
 import msgspec
 from packaging.version import InvalidVersion
@@ -21,9 +20,11 @@ from _pytask.node_protocols import PTask
 from _pytask.node_protocols import PTaskWithPath
 from _pytask.nodes import PythonNode
 from _pytask.pluginmanager import hookimpl
+from _pytask.stash import StashKey
 from _pytask.tree_util import tree_leaves
 
 if TYPE_CHECKING:
+    from _pytask.config.runtime import Config
     from _pytask.session import Session
     from _pytask.typing import NodePath
 
@@ -418,14 +419,17 @@ class LockfileState:
         self._dirty = False
 
 
+LOCKFILE_STATE: StashKey[LockfileState] = StashKey()
+
+
 @hookimpl
-def pytask_post_parse(config: dict[str, Any]) -> None:
+def pytask_post_parse(config: Config) -> None:
     """Initialize the lockfile state."""
     if not _should_initialize_lockfile_state(config.get("command")):
         return
     path = config["root"] / "pytask.lock"
     config["lockfile_path"] = path
-    config["lockfile_state"] = LockfileState.from_path(path, config["root"])
+    config.stash[LOCKFILE_STATE] = LockfileState.from_path(path, config["root"])
 
 
 @hookimpl
@@ -437,6 +441,6 @@ def pytask_unconfigure(session: Session) -> None:
         return
     if session.config.get("explain"):
         return
-    state = session.config.get("lockfile_state")
+    state = session.config.stash.get(LOCKFILE_STATE, None)
     if state is not None:
         state.flush()

@@ -12,7 +12,7 @@ You only need to add the header to the configuration file to indicate the root o
 project.
 
 ```toml title="pyproject.toml"
-[tool.pytask.ini_options]
+[tool.pytask]
 ```
 
 We can also overwrite pytask's behavior of collecting tasks from the current working
@@ -20,7 +20,7 @@ directory and, instead, search for paths in a directory called `src` next to the
 configuration file.
 
 ```toml title="pyproject.toml"
-[tool.pytask.ini_options]
+[tool.pytask]
 paths = ["src"]
 ```
 
@@ -46,4 +46,11 @@ $ pytask -c config/pyproject.toml
 ## The options
 
 All possible configuration values are found in the
-[reference guide on the configuration](../reference_guides/configuration.md).
+[reference guide on the configuration](../reference_guides/configuration.md). Use
+`pytask config describe` to inspect registered options, including options added by
+plugins, and `pytask config show --origin` to see effective values and where they come
+from.
+
+Configuration file values are overridden by runtime overrides (`-O key=value`) and
+dedicated command-line flags. Legacy `[tool.pytask]` tables are still read but emit a
+deprecation warning. Run `pytask config migrate` to convert to the new table.

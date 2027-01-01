@@ -8,6 +8,7 @@ import logging
 import platform
 import sys
 from collections import deque
+from functools import partial
 from pathlib import Path
 from threading import Lock
 from threading import get_ident
@@ -21,21 +22,24 @@ from rich.text import Text
 
 import _pytask
 from _pytask.capture_utils import ShowCapture
-from _pytask.config_utils import is_experimental_execution
+from _pytask.config.converters import resolve_source_path
+from _pytask.config.utils import is_experimental_execution
 from _pytask.console import console
 from _pytask.pluginmanager import hookimpl
 from _pytask.reports import ExecutionReport
-from _pytask.shared import convert_to_enum
 from _pytask.traceback import Traceback
 from _pytask.worker_logging import capture_logs
 
 if TYPE_CHECKING:
     from collections.abc import Callable
     from collections.abc import Generator
+    from collections.abc import Mapping
 
     from pluggy._manager import DistFacade
 
     from _pytask.capture import CaptureManager
+    from _pytask.config.runtime import Config
+    from _pytask.config.schema import ConfigSchema
     from _pytask.live import LiveManager
     from _pytask.node_protocols import PTask
     from _pytask.outcomes import CollectionOutcome
@@ -66,109 +70,115 @@ class _TimeUnit(NamedTuple):
 
 
 @hookimpl
-def pytask_extend_command_line_interface(cli: click.Group) -> None:
-    cli.commands["build"].params.extend(
-        [
-            click.Option(
-                ["--log-cli/--no-log-cli"],
-                default=False,
-                help="Enable live log display during task execution.",
+def pytask_register_config_options(schema: ConfigSchema) -> None:
+    """Register logging configuration options."""
+    from _pytask.config.schema import Option  # noqa: PLC0415
+
+    schema.register(
+        Option[bool](
+            "log_cli",
+            default=False,
+            help="Enable live log display during task execution.",
+            commands=("build",),
+            cli=click.Option(["--log-cli/--no-log-cli"], is_flag=True),
+        ),
+        Option[int | None](
+            "log_cli_level",
+            default=None,
+            converter=partial(_parse_log_level, option_name="log_cli_level"),
+            help="CLI logging level.",
+            commands=("build",),
+            cli=click.Option(["--log-cli-level"], metavar="LEVEL"),
+        ),
+        Option[str | None](
+            "log_cli_format",
+            default=None,
+            help="Log format used by the logging module for live logs.",
+            commands=("build",),
+            cli=click.Option(["--log-cli-format"]),
+        ),
+        Option[str | None](
+            "log_cli_date_format",
+            default=None,
+            help="Log date format used by the logging module for live logs.",
+            commands=("build",),
+            cli=click.Option(["--log-cli-date-format"]),
+        ),
+        Option[bool](
+            "show_locals",
+            default=False,
+            help="Show local variables in tracebacks.",
+            commands=("build",),
+            cli=click.Option(["--show-locals"], is_flag=True),
+        ),
+        Option[int | None](
+            "log_level",
+            default=None,
+            converter=partial(_parse_log_level, option_name="log_level"),
+            help=(
+                "Level of messages to catch/display. Not set by default, so it "
+                "depends on the logger configuration."
             ),
-            click.Option(
-                ["--log-cli-level"],
-                default=None,
-                metavar="LEVEL",
-                help="CLI logging level.",
-            ),
-            click.Option(
-                ["--log-cli-format"],
-                default=None,
-                help="Log format used by the logging module for live logs.",
-            ),
-            click.Option(
-                ["--log-cli-date-format"],
-                default=None,
-                help="Log date format used by the logging module for live logs.",
-            ),
-            click.Option(
-                ["--show-locals"],
-                is_flag=True,
-                default=False,
-                help="Show local variables in tracebacks.",
-            ),
-            click.Option(
-                ["--log-level"],
-                default=None,
-                metavar="LEVEL",
-                help=(
-                    "Level of messages to catch/display. Not set by default, so it "
-                    "depends on the logger configuration."
-                ),
-            ),
-            click.Option(
-                ["--log-format"],
-                default=DEFAULT_LOG_FORMAT,
-                help="Log format used by the logging module.",
-            ),
-            click.Option(
-                ["--log-date-format"],
-                default=DEFAULT_LOG_DATE_FORMAT,
-                help="Log date format used by the logging module.",
-            ),
-            click.Option(
-                ["--log-file"],
-                default=None,
-                help="Path to a file where logging will be written.",
-            ),
-            click.Option(
-                ["--log-file-mode"],
-                default="w",
-                type=click.Choice(["w", "a"]),
-                help="Log file open mode.",
-            ),
-            click.Option(
-                ["--log-file-level"],
-                default=None,
-                metavar="LEVEL",
-                help="Log file logging level.",
-            ),
-            click.Option(
-                ["--log-file-format"],
-                default=None,
-                help="Log format used by the logging module for the log file.",
-            ),
-            click.Option(
-                ["--log-file-date-format"],
-                default=None,
-                help="Log date format used by the logging module for the log file.",
-            ),
-        ]
+            commands=("build",),
+            cli=click.Option(["--log-level"], metavar="LEVEL"),
+        ),
+        Option[str](
+            "log_format",
+            default=DEFAULT_LOG_FORMAT,
+            help="Log format used by the logging module.",
+            commands=("build",),
+            cli=click.Option(["--log-format"]),
+        ),
+        Option[str](
+            "log_date_format",
+            default=DEFAULT_LOG_DATE_FORMAT,
+            help="Log date format used by the logging module.",
+            commands=("build",),
+            cli=click.Option(["--log-date-format"]),
+        ),
+        Option[Path | None](
+            "log_file",
+            default=None,
+            converter=resolve_source_path,
+            help="Path to a file where logging will be written.",
+            commands=("build",),
+            cli=click.Option(["--log-file"]),
+        ),
+        Option[str](
+            "log_file_mode",
+            default="w",
+            converter=click.Choice(["w", "a"]),
+            help="Log file open mode.",
+            commands=("build",),
+            cli=click.Option(["--log-file-mode"]),
+        ),
+        Option[int | None](
+            "log_file_level",
+            default=None,
+            converter=partial(_parse_log_level, option_name="log_file_level"),
+            help="Log file logging level.",
+            commands=("build",),
+            cli=click.Option(["--log-file-level"], metavar="LEVEL"),
+        ),
+        Option[str | None](
+            "log_file_format",
+            default=None,
+            help="Log format used by the logging module for the log file.",
+            commands=("build",),
+            cli=click.Option(["--log-file-format"]),
+        ),
+        Option[str | None](
+            "log_file_date_format",
+            default=None,
+            help="Log date format used by the logging module for the log file.",
+            commands=("build",),
+            cli=click.Option(["--log-file-date-format"]),
+        ),
     )
 
 
 @hookimpl
-def pytask_parse_config(config: dict[str, Any]) -> None:
-    config["show_capture"] = convert_to_enum(config["show_capture"], ShowCapture)
-    config["log_cli_level"] = _parse_log_level(
-        config["log_cli_level"], option_name="log_cli_level"
-    )
-    config["log_level"] = _parse_log_level(config["log_level"], option_name="log_level")
-    config["log_file_level"] = _parse_log_level(
-        config["log_file_level"], option_name="log_file_level"
-    )
-
-    log_file = config["log_file"]
-    if log_file is None:
-        return
-
-    log_file = Path(log_file)
-    if not log_file.is_absolute():
-        log_file = config["root"].joinpath(log_file)
-    config["log_file"] = log_file.resolve()
-
-
-@hookimpl
-def pytask_post_parse(config: dict[str, Any]) -> None:
+def pytask_post_parse(config: Config) -> None:
     # Set class variables on traceback object.
     Traceback._show_locals = config["show_locals"]
     # Set class variables on Executionreport.
@@ -518,7 +528,7 @@ class LoggingManager:
             task.report_sections.append((when, "log", log))
 
     @classmethod
-    def from_config(cls, config: dict[str, Any]) -> LoggingManager:
+    def from_config(cls, config: Mapping[str, Any]) -> LoggingManager:
         log_cli_level = (
             config["log_cli_level"]
             if config["log_cli_level"] is not None
@@ -640,14 +650,14 @@ def _parse_log_level(value: Any, *, option_name: str) -> int | None:
         return value
     if not isinstance(value, str):
         msg = f"{option_name!r} must be an int, str, or None, not {type(value)!r}."
-        raise click.BadParameter(msg)
+        raise TypeError(msg)
 
     normalized_value = value.upper()
     level = getattr(logging, normalized_value, None)
-    if not isinstance(level, int):
-        msg = f"{value!r} is not recognized as a logging level name."
-        raise click.BadParameter(msg)
-    return level
+    if isinstance(level, int):
+        return level
+    msg = f"{value!r} is not recognized as a logging level name."
+    raise ValueError(msg)
 
 
 def _create_log_file_handler(
@@ -678,7 +688,7 @@ def _create_log_file_handler(
 
 
 def _create_live_log_handler(
-    *, config: dict[str, Any], log_cli_level: int | None
+    *, config: Mapping[str, Any], log_cli_level: int | None
 ) -> logging.Handler | None:
     if not config["log_cli"]:
         return None

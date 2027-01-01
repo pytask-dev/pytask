@@ -37,6 +37,7 @@ dependencies = [
   "packaging>=23",
   "pluggy>=1.3",
   "rich>=13.8",
+  "tomlkit>=0.15.3",
   "typing-extensions>=4.8",
   "universal-pathlib>=0.2.2",
 ]
@@ -185,6 +186,13 @@ invalid-explicit-return = "ignore"
 missing-attribute = "ignore"
 unresolved-reference = "ignore"
 unsupported-operator = "ignore"
+
+[[tool.ty.overrides]]
+include = [ "tests/test_config/test_schema_contract.py" ]
+
+[tool.ty.overrides.rules]
+invalid-argument-type = "error"
+unused-ignore-comment = "error"
 
 [tool.pytest]
 ini_options.testpaths = [ "src", "tests" ]

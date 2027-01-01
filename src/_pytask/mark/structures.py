@@ -212,7 +212,7 @@ class MarkGenerator:
 
     """
 
-    config: dict[str, Any] | None = None
+    config: Mapping[str, Any] | None = None
     """Optional[Dict[str, Any]]: The configuration."""
 
     def __getattr__(self, name: str) -> MarkDecorator | Any:

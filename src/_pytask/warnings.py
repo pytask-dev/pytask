@@ -9,7 +9,6 @@ from __future__ import annotations
 from collections import defaultdict
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
-from typing import Any
 
 import click
 from rich.padding import Padding
@@ -20,7 +19,6 @@ from _pytask.console import create_panel_title
 from _pytask.pluginmanager import hookimpl
 from _pytask.warnings_utils import WarningReport
 from _pytask.warnings_utils import catch_warnings_for_item
-from _pytask.warnings_utils import parse_filterwarnings
 
 if TYPE_CHECKING:
     from collections.abc import Generator
@@ -29,34 +27,36 @@ if TYPE_CHECKING:
     from rich.console import ConsoleOptions
     from rich.console import RenderResult
 
+    from _pytask.config.runtime import Config
+    from _pytask.config.schema import ConfigSchema
     from _pytask.node_protocols import PTask
     from _pytask.session import Session
 
 
 @hookimpl
-def pytask_extend_command_line_interface(cli: click.Group) -> None:
-    """Extend the cli."""
-    cli.commands["build"].params.extend(
-        [
-            click.Option(
-                ["--disable-warnings"],
-                is_flag=True,
-                default=False,
-                help="Disables the summary for warnings.",
-            )
-        ]
+def pytask_register_config_options(schema: ConfigSchema) -> None:
+    """Register warning configuration options."""
+    from _pytask.config.schema import Option  # noqa: PLC0415
+
+    schema.register(
+        Option[bool](
+            "disable_warnings",
+            default=False,
+            help="Disables the summary for warnings.",
+            commands=("build",),
+            cli=click.Option(["--disable-warnings"], is_flag=True),
+        )
     )
 
 
 @hookimpl
-def pytask_parse_config(config: dict[str, Any]) -> None:
-    """Parse the configuration."""
-    config["filterwarnings"] = parse_filterwarnings(config.get("filterwarnings"))
+def pytask_parse_config(config: Config) -> None:
+    """Register the filterwarnings marker."""
     config["markers"]["filterwarnings"] = "Add a filter for a warning to a task."
 
 
 @hookimpl
-def pytask_post_parse(config: dict[str, Any]) -> None:
+def pytask_post_parse(config: Config) -> None:
     """Activate the warnings plugin if not disabled."""
     if not config["disable_warnings"]:
         config["pm"].register(WarningsNameSpace)

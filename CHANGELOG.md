@@ -7,9 +7,12 @@ releases are available on [PyPI](https://pypi.org/project/pytask) and
 
 ## 0.8.0 - Unreleased
 
-- Add a typed process-local `Stash` and `StashKey[T]` API for plugin-owned runtime
-  state. Stash entries are isolated from configuration and are not serialized to worker
-  processes.
+- Add a typed configuration schema and resolution layer for configuration files,
+  `-O/--override`, CLI options, and programmatic arguments, with `Option[T]`
+  validation, plugin namespaces, aliases, provenance-aware errors, source-aware
+  `ConversionContext` converters, and `pytask config show/describe/validate/migrate`.
+  Deprecate legacy configuration tables and flat plugin aliases while keeping legacy
+  hooks supported. [#1156](https://github.com/pytask-dev/pytask/pull/1156)
 
 - [#1090](https://github.com/pytask-dev/pytask/pull/1090) and
   [#1091](https://github.com/pytask-dev/pytask/pull/1091) make `pytask --explain`

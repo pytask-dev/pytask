@@ -6,10 +6,12 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from dataclasses import field
 from typing import TYPE_CHECKING
+from typing import Annotated
 from typing import Any
 from typing import NamedTuple
 
 import click
+from msgspec import Meta
 from rich.box import ROUNDED
 from rich.errors import LiveError
 from rich.live import Live
@@ -20,6 +22,7 @@ from rich.text import Text
 
 from _pytask.console import console
 from _pytask.console import format_task_name
+from _pytask.logging_utils import PROGRESS_ROUTES
 from _pytask.logging_utils import TaskExecutionStatus
 from _pytask.logging_utils import TaskProgress
 from _pytask.outcomes import CollectionOutcome
@@ -30,6 +33,8 @@ from _pytask.pluginmanager import hookimpl
 if TYPE_CHECKING:
     from collections.abc import Generator
 
+    from _pytask.config.runtime import Config
+    from _pytask.config.schema import ConfigSchema
     from _pytask.node_protocols import PTask
     from _pytask.reports import CollectionReport
     from _pytask.reports import ExecutionReport
@@ -40,28 +45,33 @@ _LIVE_DISPLAY_OWNER: LiveManager | None = None
 
 
 @hookimpl
-def pytask_extend_command_line_interface(cli: click.Group) -> None:
-    """Extend command line interface."""
-    additional_parameters = [
-        click.Option(
-            ["--n-entries-in-table"],
+def pytask_register_config_options(schema: ConfigSchema) -> None:
+    """Register live table configuration options."""
+    from _pytask.config.schema import Option  # noqa: PLC0415
+
+    schema.register(
+        Option[Annotated[int, Meta(ge=0)]](
+            "n_entries_in_table",
             default=15,
-            type=click.IntRange(min=0),
-            help="How many entries to display in the table during the execution. "
-            "Tasks which are running are always displayed.",
+            help=(
+                "How many entries to display in the table during the execution. "
+                "Tasks which are running are always displayed."
+            ),
+            commands=("build",),
+            cli=click.Option(["--n-entries-in-table"], type=int),
         ),
-        click.Option(
-            ["--sort-table/--do-not-sort-table"],
+        Option[bool](
+            "sort_table",
             default=True,
-            type=bool,
             help="Sort the table of tasks at the end of the execution.",
+            commands=("build",),
+            cli=click.Option(["--sort-table/--do-not-sort-table"], is_flag=True),
         ),
-    ]
-    cli.commands["build"].params.extend(additional_parameters)
+    )
 
 
 @hookimpl
-def pytask_post_parse(config: dict[str, Any]) -> None:
+def pytask_post_parse(config: Config) -> None:
     """Post-parse the configuration."""
     live_manager = LiveManager()
     config["pm"].register(live_manager, "live_manager")
@@ -88,8 +98,8 @@ def pytask_execute(session: Session) -> Generator[None, None, None]:
     if session.config["verbose"] >= 1:
         live_execution = session.config["pm"].get_plugin("live_execution")
         if live_execution:
-            live_execution.progress_routes = session.config.get(
-                "_progress_routes", set()
+            live_execution.progress_routes = session.config.stash.get(
+                PROGRESS_ROUTES, set()
             )
             live_execution.n_tasks = len(session.tasks)
     return (yield)

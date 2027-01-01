@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
-from typing import Any
 
 from _pytask.console import format_strings_as_flat_tree
 from _pytask.pluginmanager import hookimpl
@@ -14,13 +13,14 @@ from _pytask.task_utils import parse_collected_tasks_with_task_marker
 if TYPE_CHECKING:
     from pathlib import Path
 
+    from _pytask.config.runtime import Config
     from _pytask.reports import CollectionReport
     from _pytask.session import Session
     from _pytask.typing import TaskFunction
 
 
 @hookimpl
-def pytask_parse_config(config: dict[str, Any]) -> None:
+def pytask_parse_config(config: Config) -> None:
     """Parse the configuration."""
     config["markers"]["task"] = (
         "Mark a function as a task regardless of its name. Or mark tasks which are "

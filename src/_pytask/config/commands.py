@@ -1,0 +1,516 @@
+"""Commands for inspecting, validating, and migrating pytask configuration."""
+
+from __future__ import annotations
+
+import json
+import warnings
+from collections.abc import Mapping
+from pathlib import Path
+from typing import TYPE_CHECKING
+from typing import Any
+
+import click
+import tomlkit
+
+from _pytask.config.compat import unknown_messages
+from _pytask.config.migrate import _atomic_write_text
+from _pytask.config.migrate import _format_diff
+from _pytask.config.migrate import _locate_migration_file
+from _pytask.config.migrate import _migrate_document
+from _pytask.config.migrate import _parse_migration_file
+from _pytask.config.migrate import _validate_migrated_text
+from _pytask.config.resolver import resolve_config
+from _pytask.config.runtime import create_legacy_config
+from _pytask.config.runtime import discover_config
+from _pytask.config.schema import REDACTED
+from _pytask.config.schema import Option
+from _pytask.config.schema import _jsonable
+from _pytask.config.setup import build_schema
+from _pytask.config.validation import validate_config
+from _pytask.exceptions import ConfigurationError
+from _pytask.outcomes import ExitCode
+from _pytask.pluginmanager import hookimpl
+from _pytask.pluginmanager import storage
+from _pytask.warnings_utils import PytaskWarning
+
+if TYPE_CHECKING:
+    from pluggy import PluginManager
+
+    from _pytask.config.resolver import ResolvedConfig
+
+
+__all__ = ["config_group", "pytask_extend_command_line_interface"]
+
+_CONTEXT_SETTINGS: dict[str, Any] = {
+    "help_option_names": ("-h", "--help"),
+    "show_default": True,
+}
+
+
+def _echo_error(message: str) -> None:
+    click.echo(f"Error: {message}")
+
+
+def _fail(message: str, code: int = int(ExitCode.CONFIGURATION_FAILED)) -> None:
+    _echo_error(message)
+    raise SystemExit(code)
+
+
+def _fail_from_exception(exc: Exception) -> None:
+    if isinstance(exc, click.ClickException):
+        message = exc.format_message()
+        message = message.removeprefix("Error: ")
+    else:
+        message = str(exc)
+    _fail(message)
+
+
+def _format_value(value: Any) -> str:
+    return json.dumps(_jsonable(value), sort_keys=True, default=str)
+
+
+def _format_origin_flag(show_origin: bool, origin: str) -> str:
+    return f"  (origin: {origin})" if show_origin else ""
+
+
+def _resolve_cli_config(
+    *,
+    config_path: Path | None,
+    no_config: bool,
+    overrides: tuple[str, ...] | list[str],
+    strict: bool,
+    command: str = "build",
+) -> ResolvedConfig:
+    """Resolve configuration for a config subcommand."""
+    pm = storage.get()
+    schema = build_schema(pm)
+    invocation = discover_config(command, [Path.cwd()], config_path, isolated=no_config)
+    invocation.overrides = list(overrides)
+    invocation.strict = strict
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", PytaskWarning)
+        resolved = resolve_config(schema, invocation)
+
+    if strict and resolved.unknown:
+        messages = unknown_messages(resolved)
+        msg = "Unknown configuration options in strict mode:\n" + "\n".join(messages)
+        raise ConfigurationError(msg)
+
+    return resolved
+
+
+def _selected_entries(
+    resolved: ResolvedConfig, keys: tuple[str, ...]
+) -> list[dict[str, Any]]:
+    """Select canonical entries in request order, including nested table values."""
+    entries = resolved.entries()
+    if not keys:
+        return entries
+
+    by_key = {entry["key"]: entry for entry in entries}
+    selected: dict[str, dict[str, Any]] = {}
+    for raw_key in keys:
+        token = raw_key.strip()
+        if not token:
+            continue
+        option, path = resolved.schema._match_key(token)
+        key = option.key if option else token
+        if key in by_key and not path:
+            selected[key] = by_key[key]
+            continue
+        if option and path and key in resolved.values:
+            value = resolved.values[key].value
+            for part in path:
+                if not isinstance(value, Mapping) or part not in value:
+                    break
+                value = value[part]
+            else:
+                nested = ".".join((key, *path))
+                selected[nested] = {
+                    **by_key[key],
+                    "key": nested,
+                    "value": REDACTED if option.secret else _jsonable(value),
+                }
+                continue
+
+        suggestion = resolved.schema._nearest(token)
+        hint = f" Did you mean {suggestion!r}?" if suggestion else ""
+        msg = f"Unknown configuration key {token!r}.{hint}"
+        raise ConfigurationError(msg)
+
+    return list(selected.values())
+
+
+def _print_text_entries(
+    resolved: ResolvedConfig,
+    entries: list[dict[str, Any]],
+    *,
+    show_origin: bool,
+) -> None:
+    config_text = str(resolved.config_path) if resolved.config_path else "(none)"
+    root_text = str(resolved.root) if resolved.root else "(none)"
+    click.echo(f"Config: {config_text}")
+    click.echo(f"Root: {root_text}")
+
+    for entry in entries:
+        line = f"{entry['key']} = {_format_value(entry['value'])}"
+        if entry.get("unknown"):
+            line += " [unknown]"
+        line += _format_origin_flag(show_origin, str(entry.get("origin", "")))
+        click.echo(line)
+
+    for message in resolved.warnings:
+        click.echo(f"Warning: {message}")
+    for message in resolved.deprecated:
+        click.echo(f"Deprecated: {message}")
+
+
+def _print_toml_entries(entries: list[dict[str, Any]]) -> None:
+    data: dict[str, Any] = {}
+    for entry in entries:
+        value = entry["value"]
+        if value is None:
+            continue
+        data[entry["key"]] = _jsonable(value)
+    click.echo(tomlkit.dumps(data), nl=False)
+
+
+@click.group(name="config", context_settings=_CONTEXT_SETTINGS)
+def config_group() -> None:
+    """Inspect, validate, and migrate pytask configuration."""
+
+
+@config_group.command("show")
+@click.argument("keys", nargs=-1)
+@click.option(
+    "-c",
+    "--config",
+    "config_path",
+    type=click.Path(path_type=Path),
+    default=None,
+    help="Path to a TOML configuration file.",
+)
+@click.option(
+    "--no-config",
+    is_flag=True,
+    default=False,
+    help="Ignore configuration files and show defaults and overrides only.",
+)
+@click.option(
+    "-O",
+    "--override",
+    "overrides",
+    multiple=True,
+    metavar="KEY=VALUE",
+    help="Override a configuration value (repeatable).",
+)
+@click.option(
+    "--strict-config",
+    is_flag=True,
+    default=False,
+    help="Treat configuration warnings as errors.",
+)
+@click.option(
+    "--origin",
+    "--show-origin",
+    "show_origin",
+    is_flag=True,
+    default=False,
+    help="Show the provenance of each value.",
+)
+@click.option(
+    "--format",
+    "output_format",
+    type=click.Choice(["table", "json", "toml"], case_sensitive=False),
+    default="table",
+    show_default=True,
+    help="Output format.",
+)
+def show_command(  # noqa: PLR0913, PLR0917
+    keys: tuple[str, ...],
+    config_path: Path | None,
+    no_config: bool,
+    overrides: tuple[str, ...],
+    strict_config: bool,
+    show_origin: bool,
+    output_format: str,
+) -> None:
+    """Show effective configuration values."""
+    try:
+        resolved = _resolve_cli_config(
+            config_path=config_path,
+            no_config=no_config,
+            overrides=overrides,
+            strict=strict_config,
+        )
+        entries = _selected_entries(resolved, keys)
+    except Exception as exc:  # noqa: BLE001
+        _fail_from_exception(exc)
+        return
+
+    sort_format = output_format.lower()
+    if sort_format == "json":
+        payload = {
+            "config": str(resolved.config_path) if resolved.config_path else None,
+            "root": str(resolved.root) if resolved.root else None,
+            "values": entries,
+            "warnings": resolved.warnings,
+            "deprecated": resolved.deprecated,
+        }
+        click.echo(json.dumps(payload, indent=2, sort_keys=True, default=str))
+    elif sort_format == "toml":
+        _print_toml_entries(entries)
+    else:
+        _print_text_entries(resolved, entries, show_origin=show_origin)
+
+
+def _describe_matches_plugin(option: Option[Any], plugin: str) -> bool:
+    if plugin == "core":
+        return option._plugin is None
+    if option._plugin is not None and (
+        option._plugin == plugin or option._plugin.startswith(plugin + ".")
+    ):
+        return True
+    return (
+        option.key == plugin
+        or option.key.startswith(plugin + ".")
+        or option.key.startswith(f"plugins.{plugin}.")
+    )
+
+
+def _describe_matches_key(option: Option[Any], key: str) -> bool:
+    needle = key.lower()
+    candidates = [option.key, *option.aliases, *option.deprecated_aliases]
+    return any(needle in candidate.lower() for candidate in candidates)
+
+
+@config_group.command("describe")
+@click.argument("keys", nargs=-1)
+@click.option(
+    "--plugin",
+    "plugins",
+    multiple=True,
+    metavar="NAME",
+    help="Only describe options belonging to a plugin or namespace.",
+)
+@click.option(
+    "--format",
+    "output_format",
+    type=click.Choice(["table", "json"], case_sensitive=False),
+    default="table",
+    show_default=True,
+    help="Output format.",
+)
+def describe_command(
+    keys: tuple[str, ...],
+    plugins: tuple[str, ...],
+    output_format: str,
+) -> None:
+    """Describe registered configuration options."""
+    try:
+        schema = build_schema(storage.get())
+    except Exception as exc:  # noqa: BLE001
+        _fail_from_exception(exc)
+        return
+
+    metadata = schema._as_dict()
+    options = schema._iter_options()
+    if keys:
+        options = [
+            option
+            for option in options
+            if any(_describe_matches_key(option, key) for key in keys)
+        ]
+    if plugins:
+        options = [
+            option
+            for option in options
+            if any(_describe_matches_plugin(option, plugin) for plugin in plugins)
+        ]
+
+    if output_format.lower() == "json":
+        payload = {"options": [metadata[option.key] for option in options]}
+        click.echo(json.dumps(payload, indent=2, sort_keys=True, default=str))
+        return
+
+    if not options:
+        click.echo("No matching configuration options.")
+        return
+
+    for index, option in enumerate(options):
+        if index:
+            click.echo()
+        details = metadata[option.key]
+        commands = ", ".join(details["commands"]) if details["commands"] else "-"
+        aliases = ", ".join(details["aliases"]) if details["aliases"] else "-"
+        click.echo(details["key"])
+        click.echo(f"  type: {details['type']}")
+        click.echo(f"  default: {_format_value(details['default'])}")
+        click.echo(f"  commands: {commands}")
+        click.echo(f"  cli_option: {details['cli_option'] or '-'}")
+        click.echo(f"  aliases: {aliases}")
+        click.echo(f"  plugin: {details['plugin'] or '-'}")
+        click.echo(f"  help: {details['help']}")
+
+
+@config_group.command("validate")
+@click.option(
+    "-c",
+    "--config",
+    "config_path",
+    type=click.Path(path_type=Path),
+    default=None,
+    help="Path to a TOML configuration file.",
+)
+@click.option(
+    "--no-config",
+    is_flag=True,
+    default=False,
+    help="Validate defaults and overrides without reading a configuration file.",
+)
+@click.option(
+    "-O",
+    "--override",
+    "overrides",
+    multiple=True,
+    metavar="KEY=VALUE",
+    help="Override a configuration value (repeatable).",
+)
+@click.option(
+    "--strict-config",
+    is_flag=True,
+    default=False,
+    help="Treat configuration warnings as errors.",
+)
+def validate_command(
+    config_path: Path | None,
+    no_config: bool,
+    overrides: tuple[str, ...],
+    strict_config: bool,
+) -> None:
+    """Validate the effective configuration."""
+    try:
+        resolved = _resolve_cli_config(
+            config_path=config_path,
+            no_config=no_config,
+            overrides=overrides,
+            strict=strict_config,
+        )
+    except Exception as exc:  # noqa: BLE001
+        _fail_from_exception(exc)
+        return
+
+    unknown = unknown_messages(resolved)
+
+    try:
+        config = create_legacy_config(resolved, pm=storage.get())
+        validate_config(config, pm=storage.get())
+    except Exception as exc:  # noqa: BLE001
+        if isinstance(exc, click.ClickException):
+            message = exc.format_message().removeprefix("Error: ")
+        else:
+            message = str(exc)
+        message = resolved.redact_text(message)
+        _fail(message)
+        return
+
+    for message in resolved.warnings:
+        click.echo(f"Warning: {message}")
+    for message in resolved.deprecated:
+        click.echo(f"Deprecated: {message}")
+    for message in unknown:
+        click.echo(f"Warning: {message}")
+
+    if resolved.config_path is not None:
+        click.echo(f"OK: {resolved.config_path}")
+    else:
+        click.echo("OK: no configuration file found")
+
+
+@config_group.command("migrate")
+@click.option(
+    "-c",
+    "--config",
+    "config_path",
+    type=click.Path(path_type=Path),
+    default=None,
+    help="Path to a TOML configuration file.",
+)
+@click.option(
+    "--dry-run",
+    is_flag=True,
+    default=False,
+    help="Print the migration diff without writing the file.",
+)
+@click.option(
+    "--check",
+    is_flag=True,
+    default=False,
+    help="Exit with status 1 if migration changes are needed.",
+)
+def migrate_command(
+    config_path: Path | None,
+    dry_run: bool,
+    check: bool,
+) -> None:
+    """Migrate legacy configuration tables and flat plugin keys."""
+    try:
+        path = _locate_migration_file(config_path)
+        original, doc = _parse_migration_file(path)
+        pm: PluginManager = storage.get()
+        schema = build_schema(pm)
+        messages, has_secrets = _migrate_document(doc, schema, path)
+        new_text = tomlkit.dumps(doc)
+        if new_text != original:
+            _validate_migrated_text(path, original, new_text)
+    except Exception as exc:  # noqa: BLE001
+        _fail_from_exception(exc)
+        return
+
+    for message in messages:
+        click.echo(message)
+
+    changed = new_text != original
+    if not changed:
+        if check:
+            click.echo("Configuration is up to date.")
+        else:
+            click.echo("Nothing to migrate.")
+        return
+
+    diff_text = (
+        "Diff hidden because the configuration contains secret options.\n"
+        if has_secrets
+        else _format_diff(path, original, new_text)
+    )
+
+    if check:
+        click.echo(diff_text, nl=False)
+        click.echo("Configuration requires migration.")
+        raise SystemExit(1)
+
+    if dry_run:
+        click.echo(diff_text, nl=False)
+        click.echo("Dry run: no changes were written.")
+        return
+
+    try:
+        _atomic_write_text(path, new_text, original=original)
+    except ConfigurationError as exc:
+        _fail_from_exception(exc)
+        return
+    except OSError as exc:
+        _fail(f"Could not write configuration file {path}: {exc}")
+        return
+
+    backup_path = path.with_name(f"{path.name}.bak")
+    click.echo(diff_text, nl=False)
+    click.echo(f"Updated {path}.")
+    click.echo(f"Original configuration preserved as {backup_path}.")
+
+
+@hookimpl
+def pytask_extend_command_line_interface(cli: click.Group) -> None:
+    """Add the ``config`` command group to the command line interface."""
+    cli.add_command(config_group)

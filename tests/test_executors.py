@@ -4,6 +4,7 @@ from unittest.mock import Mock
 
 import pytest
 
+from _pytask.executors import EXECUTOR_REGISTRY
 from pytask import Capacity
 from pytask import ExecutorRegistry
 from pytask import ExitCode
@@ -17,7 +18,9 @@ def test_experimental_registry_is_per_build(tmp_path):
     config.write_text("[tool.pytask.ini_options.experimental]\nexecution-engine = true")
     one = build(paths=tmp_path)
     two = build(paths=tmp_path)
-    registry = one.config["executors"]
+    registry = one.config.stash[EXECUTOR_REGISTRY]
+    assert one.config.get_value("executors") == {}
+    assert "executors" not in one.config
     assert isinstance(registry, ExecutorRegistry)
     factory = Mock()
     registry.register("external", factory)
@@ -26,7 +29,7 @@ def test_experimental_registry_is_per_build(tmp_path):
     with pytest.raises(ValueError, match="already registered"):
         registry.register("external", factory)
     with pytest.raises(ValueError, match="Unknown executor"):
-        two.config["executors"].resolve("external")
+        two.config.stash[EXECUTOR_REGISTRY].resolve("external")
 
 
 @pytest.mark.parametrize("value", [None, "false", 1])
@@ -37,9 +40,9 @@ def test_invalid_flag(tmp_path, value):
 
 def test_execution_engine_default(tmp_path, pytestconfig):
     enabled = pytestconfig.getoption("--experimental-execution")
-    assert ("executors" in build(paths=tmp_path).config) is enabled
+    assert (EXECUTOR_REGISTRY in build(paths=tmp_path).config.stash) is enabled
     session = build(paths=tmp_path, experimental={"execution-engine": False})
-    assert "executors" not in session.config
+    assert EXECUTOR_REGISTRY not in session.config.stash
 
 
 @pytest.mark.parametrize(

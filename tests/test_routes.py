@@ -7,6 +7,7 @@ import pytest
 from _pytask import execution
 from _pytask.executors import COORDINATOR
 from pytask import Capacity
+from pytask import Config
 from pytask import ExecutorRegistry
 from pytask import ExitCode
 from pytask import Resources
@@ -19,9 +20,9 @@ OPT_IN = {"execution-engine": True}
 
 def test_binding_keeps_instances_independent():
     registry = ExecutorRegistry()
+    registry.instances = {"large": {"type": "threads", "n_workers": 4}}
     registry.register("threads", lambda _session, n_workers: n_workers)
-    config = {"_named_executors": {"large": {"type": "threads", "n_workers": 4}}}
-    factories = registry.bind(config)
+    factories = registry.bind(Config())
     assert factories["large"](None) == 4
     assert factories["default"](None) == 1
 
@@ -41,14 +42,10 @@ def test_bad_configuration(tmp_path, options):
 
 def test_coordinator_route_is_reserved():
     registry = ExecutorRegistry()
+    registry.instances = {COORDINATOR: {"type": "threads"}}
     registry.register("threads", lambda _session: None)
     with pytest.raises(ValueError, match="reserved for task generators"):
-        registry.bind(
-            {
-                "_named_executors": {COORDINATOR: {"type": "threads"}},
-                "default_executor": COORDINATOR,
-            }
-        )
+        registry.bind(Config({"default_executor": COORDINATOR}))
 
 
 def test_unknown_route(tmp_path):

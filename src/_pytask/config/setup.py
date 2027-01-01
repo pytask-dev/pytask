@@ -1,0 +1,361 @@
+"""Build the configuration schema for pytask and its plugins."""
+
+from __future__ import annotations
+
+import enum
+import weakref
+from collections.abc import Mapping
+from pathlib import Path
+from typing import TYPE_CHECKING
+from typing import Any
+
+import click
+
+from _pytask.config.compat import bind_legacy_parameter
+from _pytask.config.converters import resolve_source_path
+from _pytask.config.schema import ConfigSchema
+from _pytask.config.schema import Option
+from _pytask.config.schema import _clone_config_value
+from _pytask.config.schema import _copy_cli_option
+from _pytask.shared import parse_markers
+from _pytask.shared import to_list
+from _pytask.warnings_utils import parse_filterwarnings
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable
+    from collections.abc import Iterator
+
+    from pluggy import PluginManager
+
+
+__all__ = ["build_schema", "get_cli", "iter_click_commands", "set_cli"]
+
+
+_CLI_ROOT: click.Group | None = None
+_SCHEMAS: weakref.WeakKeyDictionary[PluginManager, ConfigSchema] = (
+    weakref.WeakKeyDictionary()
+)
+
+
+def set_cli(cli: click.Group) -> None:
+    """Remember the root Click command for schema derivation."""
+    global _CLI_ROOT  # noqa: PLW0603
+    _CLI_ROOT = cli
+
+
+def get_cli() -> click.Group:
+    """Return the root Click command, importing the CLI module if necessary."""
+    if _CLI_ROOT is not None:
+        return _CLI_ROOT
+    from _pytask import cli as cli_module  # noqa: PLC0415
+
+    return cli_module.cli
+
+
+def iter_click_commands(
+    group: click.Group,
+    *,
+    command_name: str | None = None,
+) -> Iterator[tuple[str, click.Command]]:
+    """Yield ``(command_key, command)`` for all leaf commands.
+
+    For subcommands the top-level command name (e.g. ``lock``) is used because
+    that is the value written to ``config["command"]`` today.
+    """
+    for name, command in group.commands.items():
+        if name == "config":
+            continue
+        key = command_name or name
+        if isinstance(command, click.Group):
+            yield from iter_click_commands(command, command_name=key)
+        else:
+            yield key, command
+
+
+def _stable_value(value: Any) -> Any:  # noqa: C901, PLR0911
+    """Return a stable representation used to compare generated options."""
+    if value is None:
+        return ("none",)
+    if isinstance(value, enum.Enum):
+        cls = type(value)
+        return ("enum", cls.__module__, cls.__qualname__, value.name)
+    if isinstance(value, (str, bool, int, float)):
+        return (type(value).__name__, value)
+    if isinstance(value, Path):
+        return ("path", str(value))
+    if isinstance(value, type):
+        return ("type", value.__module__, value.__qualname__)
+    if isinstance(value, click.ParamType):
+        cls = type(value)
+        attrs = tuple(
+            (key, _stable_value(attr))
+            for key, attr in sorted(vars(value).items())
+            if not key.startswith("_")
+        )
+        return ("param_type", cls.__module__, cls.__qualname__, attrs)
+    if isinstance(value, Mapping):
+        return (
+            "mapping",
+            tuple(
+                sorted((str(key), _stable_value(item)) for key, item in value.items())
+            ),
+        )
+    if isinstance(value, (list, tuple)):
+        return ("sequence", tuple(_stable_value(item) for item in value))
+    if isinstance(value, (set, frozenset)):
+        return ("set", tuple(sorted(repr(_stable_value(item)) for item in value)))
+    if callable(value):
+        return (
+            "callable",
+            getattr(value, "__module__", None),
+            getattr(value, "__qualname__", type(value).__qualname__),
+        )
+    return ("repr", repr(value))
+
+
+def _option_signature(option: Option[Any], parameter: click.Option) -> tuple[Any, ...]:
+    """Return a stable signature for a generated Click option."""
+    attrs = tuple(
+        (key, _stable_value(value))
+        for key, value in sorted(vars(parameter).items())
+        if not key.startswith("_pytask_")
+    )
+    return (option.key, _stable_value(option.default), option.secret, attrs)
+
+
+def _param_identifiers(param: click.Parameter) -> set[str]:
+    """Return all names and flags claimed by a Click parameter."""
+    identifiers: set[str] = set()
+    name = getattr(param, "name", None)
+    if name:
+        identifiers.add(str(name))
+    for attr in ("opts", "secondary_opts"):
+        for value in getattr(param, attr, ()) or ():
+            identifiers.add(str(value))
+    return identifiers
+
+
+def build_schema(pm: PluginManager, cli: click.Group | None = None) -> ConfigSchema:
+    """Build and cache the configuration schema for a plugin manager."""
+    if pm in _SCHEMAS:
+        return _SCHEMAS[pm]
+
+    schema = ConfigSchema()
+    _register_core_options(schema)
+
+    try:
+        pm.hook.pytask_register_config_options(schema=schema)
+    except Exception as e:
+        msg = f"Error while collecting config schema: {e}"
+        from _pytask.exceptions import ConfigurationError  # noqa: PLC0415
+
+        raise ConfigurationError(msg) from e
+
+    if cli is not None:
+        apply_schema_cli(schema, cli)
+    else:
+        scan_legacy_click_options(schema, get_cli())
+    schema._freeze()
+
+    _SCHEMAS[pm] = schema
+    return schema
+
+
+def scan_legacy_click_options(schema: ConfigSchema, cli: click.Group) -> None:
+    """Register Click parameters that were not derived from the schema."""
+    for command_key, command in iter_click_commands(cli):
+        for param in command.params:
+            if getattr(param, "_pytask_schema_key", None) is not None:
+                continue
+            bind_legacy_parameter(schema, param, command_key)
+
+
+def apply_schema_cli(schema: ConfigSchema, cli: click.Group) -> None:
+    """Generate Click parameters from schema CLI metadata and bind legacy ones."""
+    for option in schema._iter_options():
+        _apply_cli_option(cli, option)
+    scan_legacy_click_options(schema, cli)
+
+
+def _resolve_target_commands(  # noqa: C901
+    cli: click.Group, command_keys: Iterable[str]
+) -> list[click.Command]:
+    leaves = list(iter_click_commands(cli))
+    targets: list[click.Command] = []
+    for key in command_keys:
+        if key == "*":
+            targets.extend(command for _, command in leaves)
+            continue
+        if " " in key:
+            command: click.Command = cli
+            found = True
+            for part in key.split():
+                if not isinstance(command, click.Group) or part not in command.commands:
+                    found = False
+                    break
+                command = command.commands[part]
+            if not found or isinstance(command, click.Group):
+                msg = f"CLI option targets unknown command {key!r}."
+                raise ValueError(msg)
+            targets.append(command)
+            continue
+        matched = [command for ckey, command in leaves if ckey == key]
+        if not matched:
+            command = cli.commands.get(key)
+            if command is None or isinstance(command, click.Group):
+                msg = f"CLI option targets unknown command {key!r}."
+                raise ValueError(msg)
+            matched = [command]
+        targets.extend(matched)
+    seen: set[int] = set()
+    unique: list[click.Command] = []
+    for target in targets:
+        if id(target) not in seen:
+            seen.add(id(target))
+            unique.append(target)
+    return unique
+
+
+def _build_click_option(option: Option[Any], template: click.Option) -> click.Option:
+    parameter = _copy_cli_option(template)
+    if parameter.help is None:
+        parameter.help = option.help
+    if option.secret:
+        parameter.show_default = False
+    parameter._pytask_config_default = _clone_config_value(option.default)  # ty: ignore[missing-attribute]
+    return parameter
+
+
+def _apply_cli_option(cli: click.Group, option: Option[Any]) -> None:
+    if option.cli is None:
+        return
+    command_keys = option.commands
+    if "*" in command_keys:
+        command_keys = ("*",)
+    targets = _resolve_target_commands(cli, command_keys)
+    for command in targets:
+        parameter = _build_click_option(option, option.cli)
+        signature = _option_signature(option, parameter)
+        for existing in command.params:
+            existing_signature = getattr(existing, "_pytask_cli_signature", None)
+            if existing_signature == signature:
+                break
+            shared = _param_identifiers(parameter) & _param_identifiers(existing)
+            if shared:
+                label = parameter.opts[0] if parameter.opts else parameter.name
+                shared_text = ", ".join(repr(item) for item in sorted(shared))
+                msg = (
+                    f"CLI option {label!r} for {option.key!r} conflicts with an "
+                    f"existing option on command {command.name!r}. "
+                    f"Conflicting identifiers: {shared_text}."
+                )
+                raise ValueError(msg)
+        else:
+            parameter._pytask_schema_key = option.key  # ty: ignore[missing-attribute]
+            parameter._pytask_cli_signature = signature  # ty: ignore[missing-attribute]
+            command.params.append(parameter)
+
+
+def invalidate_schema(pm: PluginManager | None = None) -> None:
+    """Invalidate cached schema, for example after loading hook modules."""
+    if pm is None:
+        _SCHEMAS.clear()
+    else:
+        _SCHEMAS.pop(pm, None)
+
+
+def _parse_filters(value: Any) -> list[Any]:
+    return parse_filterwarnings(value)
+
+
+def _parse_markers(value: Any) -> dict[str, str]:
+    return parse_markers(value)
+
+
+def _register_core_options(schema: ConfigSchema) -> None:
+    schema.register(
+        Option[dict[str, str]](
+            "markers",
+            default={},
+            converter=_parse_markers,
+            help="Markers and their descriptions.",
+        ),
+        Option[list[str]](
+            "task_files",
+            default=["task_*.py"],
+            help="Patterns for task files.",
+        ),
+        Option[list[Any]](
+            "filterwarnings",
+            default=[],
+            converter=_parse_filters,
+            help="Warning filters.",
+        ),
+        Option[bool](
+            "check_casing_of_paths",
+            default=True,
+            help="Check file names for differing casings.",
+        ),
+        Option[dict[str, Any]](
+            "experimental",
+            default={},
+            help="Experimental features.",
+        ),
+        Option[dict[str, Any]](
+            "executors",
+            default={},
+            help="Named executor definitions for the experimental execution engine.",
+        ),
+        Option[str | None](
+            "default_executor",
+            default=None,
+            help="Default executor name.",
+        ),
+        Option[str | None](
+            "default_async_executor",
+            default=None,
+            help="Default async executor name.",
+        ),
+        Option[dict[str, Any]](
+            "exclusive_groups",
+            default={},
+            help="Exclusive group limits for the experimental execution engine.",
+        ),
+        Option[str | None](
+            "executor",
+            default=None,
+            help="Executor to use.",
+        ),
+        Option[Any](
+            "tasks",
+            default=(),
+            help="Tasks passed programmatically.",
+            commands=("build",),
+        ),
+        Option[Path | None](
+            "lockfile_path",
+            default=None,
+            converter=resolve_source_path,
+            help="Path to lockfile.",
+        ),
+    )
+
+    schema.register(
+        Option[list[Path]](
+            "paths",
+            default=[],
+            help="Paths to collect tasks from.",
+        )
+    )
+
+    def _parse_hook_modules(value: Any) -> list[str]:
+        return [str(item) for item in to_list(value)]
+
+    schema.register(
+        Option[list[str]](
+            "hook_module",
+            default=[],
+            converter=_parse_hook_modules,
+            help="Hook module paths or names.",
+        )
+    )

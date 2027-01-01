@@ -3,9 +3,8 @@
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
-from typing import Any
 
-from _pytask.config_utils import is_experimental_execution
+from _pytask.config.utils import is_experimental_execution
 from _pytask.mark_utils import get_marks
 from _pytask.mark_utils import has_mark
 from _pytask.outcomes import Skipped
@@ -15,6 +14,7 @@ from _pytask.outcomes import TaskOutcome
 from _pytask.pluginmanager import hookimpl
 
 if TYPE_CHECKING:
+    from _pytask.config.runtime import Config
     from _pytask.node_protocols import PTask
     from _pytask.reports import ExecutionReport
     from _pytask.session import Session
@@ -26,7 +26,7 @@ def skipif(condition: bool, *, reason: str) -> tuple[bool, str]:
 
 
 @hookimpl
-def pytask_parse_config(config: dict[str, Any]) -> None:
+def pytask_parse_config(config: Config) -> None:
     """Parse the configuration."""
     markers = {
         "skip": "Skip a task and all its dependent tasks.",

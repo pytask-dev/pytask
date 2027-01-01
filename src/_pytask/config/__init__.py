@@ -3,23 +3,39 @@
 from __future__ import annotations
 
 import tempfile
+import warnings
 from pathlib import Path
 from typing import TYPE_CHECKING
 from typing import Any
 
-from _pytask.config_utils import is_experimental_execution
+from _pytask.config.compat import overlay_raw_config
+from _pytask.config.compat import unknown_messages
+from _pytask.config.resolver import resolve_config
+from _pytask.config.runtime import Config
+from _pytask.config.runtime import create_legacy_config
+from _pytask.config.runtime import get_active_invocation
+from _pytask.config.runtime import prepare_programmatic_invocation
+from _pytask.config.setup import build_schema
+from _pytask.config.utils import is_experimental_execution
+from _pytask.config.validation import validate_config
 from _pytask.console import console
+from _pytask.exceptions import ConfigurationError
+from _pytask.exclusive import GROUP_LIMITS
 from _pytask.exclusive import parse_group_limits
+from _pytask.executors import EXECUTOR_FACTORIES
+from _pytask.executors import EXECUTOR_REGISTRY
 from _pytask.executors import ExecutorRegistry
 from _pytask.executors import SequentialExecutor
 from _pytask.pluginmanager import hookimpl
 from _pytask.shared import parse_markers
-from _pytask.shared import parse_paths
 from _pytask.shared import to_list
+from _pytask.warnings_utils import PytaskWarning
 from _pytask.warnings_utils import catch_configured_warnings
 
 if TYPE_CHECKING:
     from pluggy import PluginManager
+
+    from _pytask.config.resolver import ResolvedConfig
 
 
 _IGNORED_FOLDERS: list[str] = [".git/*", ".venv/*", ".pixi/*"]
@@ -67,64 +83,76 @@ IS_FILE_SYSTEM_CASE_SENSITIVE = is_file_system_case_sensitive()
 
 
 @hookimpl
-def pytask_configure(pm: PluginManager, raw_config: dict[str, Any]) -> dict[str, Any]:
+def pytask_configure(pm: PluginManager, raw_config: dict[str, Any]) -> Config:
     """Configure pytask."""
-    if "database_url" in raw_config:
-        msg = (
-            "Remove database_url from your configuration. Since pytask 0.8, "
-            "task state is stored in pytask.lock."
+    schema = build_schema(pm)
+    invocation = get_active_invocation()
+    if invocation is None:
+        command = raw_config.get("command", "build") or "build"
+        explicit_keys = {k for k in raw_config if k != "command"}
+        invocation = prepare_programmatic_invocation(
+            raw_config, command=command, explicit_keys=explicit_keys
         )
-        raise ValueError(msg)
-    markers = raw_config.get("markers", {})
+
+    resolved = resolve_config(schema, invocation)
+    config = create_legacy_config(resolved, pm=pm)
+
+    overlay_raw_config(config, schema, raw_config, invocation)
+    config._touched.clear()
+
+    with catch_configured_warnings(config, record=False):
+        for message in [*resolved.warnings, *resolved.deprecated]:
+            warnings.warn(message, PytaskWarning, stacklevel=2)
+
+    markers = config.get("markers", {})
     if not isinstance(markers, (dict, list, tuple)):
         msg = "'markers' must be a mapping or a sequence of marker definitions."
         raise TypeError(msg)
 
-    # Add all values by default so that many plugins do not need to copy over values.
-    config: dict[str, Any] = {"pm": pm, "markers": {}} | raw_config
-    config["markers"] = parse_markers(markers)
-    experimental = config.get("experimental", {})
-    if not isinstance(experimental, dict) or not isinstance(
-        experimental.get("execution-engine", False), bool
-    ):
-        msg = "experimental.execution-engine must be a boolean."
-        raise TypeError(msg)
+    validate_config(config, pm=pm)
+
     if is_experimental_execution(config):
         config["markers"]["exclusive_group"] = (
             "Run only members of this group together on the same executor."
         )
-        config["_named_executors"] = config.pop("executors", {})
-        config["executors"] = ExecutorRegistry()
-        config["executors"].register("sequential", SequentialExecutor)
-    elif "exclusive_groups" in config:
-        msg = "exclusive_groups requires experimental.execution-engine = true."
-        raise ValueError(msg)
-    elif any(
-        key in config
-        for key in ("executors", "default_executor", "default_async_executor")
-    ):
-        msg = "Named executors require experimental.execution-engine = true."
-        raise ValueError(msg)
+        registry = ExecutorRegistry()
+        registry.instances = config.get_value("executors", {})
+        registry.register("sequential", SequentialExecutor)
+        config.stash[EXECUTOR_REGISTRY] = registry
 
     with catch_configured_warnings(config, record=False):
         pm.hook.pytask_parse_config(config=config)
 
-    # Start a new context so filters normalized during parsing apply to post-parse
-    # hooks.
     with catch_configured_warnings(config, record=False):
         pm.hook.pytask_post_parse(config=config)
 
     if is_experimental_execution(config):
-        config["_executor_factories"] = config["executors"].bind(config)
-        config["_group_limits"] = parse_group_limits(
-            config.get("exclusive_groups", {}), config["_executor_factories"]
+        config.stash[EXECUTOR_FACTORIES] = config.stash[EXECUTOR_REGISTRY].bind(config)
+        config.stash[GROUP_LIMITS] = parse_group_limits(
+            config.get("exclusive_groups", {}), config.stash[EXECUTOR_FACTORIES]
         )
+
+    _warn_unknown_keys(resolved, config, strict=resolved.strict)
 
     return config
 
 
+def _warn_unknown_keys(
+    resolved: ResolvedConfig, config: Config, *, strict: bool
+) -> None:
+    messages = unknown_messages(resolved, config._touched)
+    if not messages:
+        return
+    if strict:
+        msg = "Unknown configuration options in strict mode:\n" + "\n".join(messages)
+        raise ConfigurationError(msg)
+    with catch_configured_warnings(config, record=False):
+        for message in messages:
+            warnings.warn(message, PytaskWarning, stacklevel=2)
+
+
 @hookimpl
-def pytask_parse_config(config: dict[str, Any]) -> None:
+def pytask_parse_config(config: Config) -> None:
     """Parse the configuration."""
     config["root"].joinpath(".pytask").mkdir(exist_ok=True, parents=True)
 
@@ -133,8 +161,6 @@ def pytask_parse_config(config: dict[str, Any]) -> None:
     gitignore_path = config["root"].joinpath(".pytask", ".gitignore")
     if not gitignore_path.exists():
         gitignore_path.write_text("# Automatically added by pytask.\n*\n")
-
-    config["paths"] = parse_paths(config["paths"])
 
     config["markers"] = {
         "try_first": "Try to execute a task a early as possible.",
@@ -148,19 +174,7 @@ def pytask_parse_config(config: dict[str, Any]) -> None:
         + IGNORED_TEMPORARY_FILES_AND_FOLDERS
     )
 
-    value = config.get("task_files", ["task_*.py"])
-    if not isinstance(value, (list, tuple)) or not all(
-        isinstance(p, str) for p in value
-    ):
-        msg = "'task_files' must be a list of patterns."
-        raise ValueError(msg)
-    config["task_files"] = value
-
-    if config["stop_after_first_failure"]:
-        config["max_failures"] = 1
-
-    for name in ("check_casing_of_paths",):
-        config[name] = bool(config.get(name, True))
+    config._apply_shortcut("stop_after_first_failure", "max_failures", 1)
 
     if config["debug_pytask"]:
         config["pm"].trace.root.setwriter(print)
@@ -168,8 +182,9 @@ def pytask_parse_config(config: dict[str, Any]) -> None:
 
 
 @hookimpl
-def pytask_post_parse(config: dict[str, Any]) -> None:
+def pytask_post_parse(config: Config) -> None:
     """Sort markers alphabetically."""
+    config["markers"] = parse_markers(config["markers"])
     config["markers"] = {k: config["markers"][k] for k in sorted(config["markers"])}
 
     # Show a warning to the user if they passed a path pointing to a Python module that

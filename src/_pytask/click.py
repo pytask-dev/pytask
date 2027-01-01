@@ -35,6 +35,18 @@ if TYPE_CHECKING:
 
 __all__ = ["ColoredCommand", "ColoredGroup", "EnumChoice", "get_command"]
 
+_MISSING = object()
+
+
+def _is_unset_click_default(value: Any) -> bool:
+    """Return whether a value is Click 8.5's unset default sentinel."""
+    return (
+        isinstance(value, Enum)
+        and getattr(value, "name", None) == "UNSET"
+        and value.__class__.__name__ == "Sentinel"
+        and value.__class__.__module__ == "click._utils"
+    )
+
 
 if importlib.metadata.version("click") < "8.2":
     from click.parser import split_opt as _split_opt
@@ -158,6 +170,12 @@ def _iter_params_for_processing(
         # processed first even if other eager parameters are chosen. The rest follows
         # https://click.palletsprojects.com/en/8.1.x/advanced/#callback-evaluation-order.
         if item.name == "paths":
+            return False, -5
+
+        if item.name == "no_config":
+            return False, -4
+
+        if item.name == "strict_config":
             return False, -3
 
         if item.name == "config":
@@ -179,11 +197,35 @@ def _iter_params_for_processing(
 class ColoredCommand(Command):
     """A command with colored help pages."""
 
+    def invoke(self, ctx: Context) -> Any:
+        """Activate the runtime configuration invocation around the callback."""
+        from _pytask.config.runtime import default_cli_invocation  # noqa: PLC0415
+        from _pytask.config.runtime import make_invocation_from_click  # noqa: PLC0415
+        from _pytask.config.runtime import reset_active_invocation  # noqa: PLC0415
+        from _pytask.config.runtime import set_active_invocation  # noqa: PLC0415
+
+        state = ctx.meta.get("pytask_bootstrap")
+        if state is not None:
+            invocation = make_invocation_from_click(ctx, state)
+        else:
+            invocation = default_cli_invocation(
+                getattr(ctx.command, "name", "build") or "build"
+            )
+        token = set_active_invocation(invocation)
+        try:
+            return super().invoke(ctx)
+        finally:
+            reset_active_invocation(token)
+
     def parse_args(self, ctx: Context, args: list[str]) -> list[str]:
         if not args and self.no_args_is_help and not ctx.resilient_parsing:
             click.echo(ctx.get_help(), color=ctx.color)
             ctx.exit()
 
+        from _pytask.parameters import preload_hook_modules  # noqa: PLC0415
+
+        if not ctx.resilient_parsing:
+            preload_hook_modules(ctx, args)
         parser = self.make_parser(ctx)
         opts, args, param_order = parser.parse_args(args=args)
 
@@ -312,16 +354,32 @@ def _format_help_text(  # noqa: C901, PLR0912, PLR0915
             )
             extra.append(_("env var: {var}").format(var=var_str))
 
-    # Temporarily enable resilient parsing to avoid type casting
-    # failing for the default. Might be possible to extend this to
-    # help formatting in general.
-    resilient = ctx.resilient_parsing
-    ctx.resilient_parsing = True
+    help_defaults = ctx.meta.get("pytask_help_defaults", {})
+    if param.name is not None and param.name in help_defaults:
+        default_value = help_defaults[param.name]
+    else:
+        # Temporarily enable resilient parsing to avoid type casting
+        # failing for the default. Might be possible to extend this to
+        # help formatting in general.
+        resilient = ctx.resilient_parsing
+        ctx.resilient_parsing = True
 
-    try:
-        default_value = param.get_default(ctx, call=False)
-    finally:
-        ctx.resilient_parsing = resilient
+        try:
+            default_value = param.get_default(ctx, call=False)
+        finally:
+            ctx.resilient_parsing = resilient
+
+        config_default = getattr(param, "_pytask_config_default", _MISSING)
+        default_map = ctx.default_map
+        has_default_map_value = (
+            default_map is not None
+            and param.name is not None
+            and param.name in default_map
+        )
+        if config_default is not _MISSING and not has_default_map_value:
+            default_value = config_default
+        if _is_unset_click_default(default_value):
+            default_value = None
 
     show_default = False
     show_default_is_str = False
@@ -345,7 +403,7 @@ def _format_help_text(  # noqa: C901, PLR0912, PLR0915
             # For boolean flags that have distinct True/False opts,
             # use the opt without prefix instead of the value.
             default_string = split_opt(
-                (param.opts if param.default else param.secondary_opts)[0]
+                (param.opts if default_value else param.secondary_opts)[0]
             )[1]
         elif (
             param.is_bool_flag  # type: ignore[attr-defined]

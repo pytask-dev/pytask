@@ -1,10 +1,10 @@
 from __future__ import annotations
 
 import textwrap
-from pathlib import Path
 
 import pytest
 
+from _pytask.warnings_utils import PytaskWarning
 from pytask import ExitCode
 from pytask import build
 from pytask import cli
@@ -86,7 +86,14 @@ def test_paths_are_relative_to_configuration_file_cli(tmp_path, runner):
     tmp_path.joinpath("tasks", "task_example.py").write_text(source)
 
     with enter_directory(tmp_path):
-        result = runner.invoke(cli, ["src"])
+        result = runner.invoke(
+            cli,
+            [
+                "build",
+                "--config",
+                tmp_path.joinpath("src", "pyproject.toml").as_posix(),
+            ],
+        )
     assert result.exit_code == ExitCode.OK
     assert "1  Succeeded" in result.output
 
@@ -104,7 +111,7 @@ def test_paths_are_relative_to_configuration_file(tmp_path):
     tmp_path.joinpath("tasks", "task_example.py").write_text(source)
 
     with enter_directory(tmp_path):
-        session = build(paths=[Path("src")])
+        session = build(config=tmp_path.joinpath("src", "pyproject.toml"))
 
     assert session.exit_code == ExitCode.OK
     assert len(session.tasks) == 1
@@ -132,3 +139,12 @@ def test_cli_overrides_config(tmp_path, runner):
     result = runner.invoke(cli, [str(tmp_path), "--show-capture=all"])
     assert result.exit_code == ExitCode.FAILED
     assert "captured message" in result.output
+
+
+def test_legacy_config_warning_mentions_removal_schedule(tmp_path):
+    tmp_path.joinpath("pyproject.toml").write_text(
+        "[tool.pytask.ini_options]\nforce = true\n"
+    )
+    with pytest.warns(PytaskWarning, match="will be removed in pytask 0.9"):
+        session = build(paths=tmp_path)
+    assert session.exit_code == ExitCode.OK

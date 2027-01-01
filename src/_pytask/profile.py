@@ -37,6 +37,8 @@ if TYPE_CHECKING:
     from pathlib import Path
     from typing import NoReturn
 
+    from _pytask.config.runtime import Config
+    from _pytask.config.schema import ConfigSchema
     from _pytask.reports import ExecutionReport
 
 
@@ -53,7 +55,7 @@ def pytask_extend_command_line_interface(cli: click.Group) -> None:
 
 
 @hookimpl
-def pytask_post_parse(config: dict[str, Any]) -> None:
+def pytask_post_parse(config: Config) -> None:
     """Register the export option."""
     runtime_state = RuntimeState.from_root(config["root"])
     config["pm"].register(ProfilePlugin(runtime_state))
@@ -122,13 +124,23 @@ class DurationNameSpace:
                 profile[task.name]["Elapsed (in s)"] = round(elapsed, 2)
 
 
+@hookimpl
+def pytask_register_config_options(schema: ConfigSchema) -> None:
+    """Register profile configuration options."""
+    from _pytask.config.schema import Option  # noqa: PLC0415
+
+    schema.register(
+        Option[_ExportFormats](
+            "export",
+            default=_ExportFormats.NO,
+            help="Export the profile in the specified format.",
+            commands=("profile",),
+            cli=click.Option(["--export"], type=EnumChoice(_ExportFormats)),
+        )
+    )
+
+
 @click.command(cls=ColoredCommand)
-@click.option(
-    "--export",
-    type=EnumChoice(_ExportFormats),
-    default=_ExportFormats.NO,
-    help="Export the profile in the specified format.",
-)
 def profile(**raw_config: Any) -> NoReturn:
     """Show information about resource consumption."""
     pm = storage.get()
@@ -170,12 +182,13 @@ def profile(**raw_config: Any) -> NoReturn:
             console.print_exception()
             console.rule(style="failed")
 
-    session.hook.pytask_unconfigure(session=session)
+    if hasattr(session.hook, "pytask_unconfigure"):
+        session.hook.pytask_unconfigure(session=session)
     sys.exit(session.exit_code)
 
 
 def _print_profile_table(
-    profile: dict[str, dict[str, Any]], tasks: list[PTask], config: dict[str, Any]
+    profile: dict[str, dict[str, Any]], tasks: list[PTask], config: Config
 ) -> None:
     """Print the profile table."""
     name_to_task = {task.name: task for task in tasks}

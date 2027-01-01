@@ -2,6 +2,8 @@
 
 from __future__ import annotations  # noqa: I001
 
+from typing import TYPE_CHECKING
+
 from _pytask import __version__
 from _pytask._hashlib import hash_value
 from _pytask.build import build
@@ -18,7 +20,14 @@ from _pytask.collect_utils import parse_dependencies_from_task_function
 from _pytask.collect_utils import parse_products_from_task_function
 from _pytask.compat import check_for_optional_program
 from _pytask.compat import import_optional_dependency
-from _pytask.config_utils import is_experimental_execution
+from _pytask.config.runtime import Config
+from _pytask.config.schema import ConfigSchema
+from _pytask.config.schema import ConversionContext
+from _pytask.config.schema import ConfigEntry
+from _pytask.config.schema import Option
+from _pytask.config.schema import Origin
+from _pytask.config.schema import ValidationIssue
+from _pytask.config.utils import is_experimental_execution
 from _pytask.console import console
 from _pytask.dag_command import build_dag
 from _pytask.data_catalog import DataCatalog
@@ -72,6 +81,7 @@ from _pytask.execute_utils import load_task_arguments, invoke_task, invoke_task_
 from _pytask.executors import Capacity
 from _pytask.executors import Executor
 from _pytask.executors import ExecutorRegistry
+from _pytask.executors import EXECUTOR_REGISTRY
 from _pytask.executors import Resources
 from _pytask.resource_requests import get_task_resources
 from _pytask.reports import ExecutionReport
@@ -93,12 +103,22 @@ from _pytask.warnings_utils import PytaskWarning
 from _pytask.warnings_utils import parse_warning_filter
 from _pytask.warnings_utils import warning_record_to_str
 
-# _pytask.cli needs to be imported last because it triggers extending the cli and
-# therefore loading plugins which will attempt to import modules that might only be
-# partially initialized. Maybe not here, but definitely for plugins.
-from _pytask.cli import cli
+if TYPE_CHECKING:
+    from _pytask.cli import cli
+else:
+
+    def __getattr__(name: str) -> ColoredGroup:
+        # Importing Option from a plugin must not rediscover that same plugin
+        # while Python is still executing its module body.
+        if name == "cli":
+            from _pytask.cli import cli  # noqa: PLC0415
+
+            return cli
+        raise AttributeError(name)
+
 
 __all__ = [
+    "EXECUTOR_REGISTRY",
     "Capacity",
     "CaptureMethod",
     "CarryOverPath",
@@ -108,7 +128,11 @@ __all__ = [
     "CollectionReport",
     "ColoredCommand",
     "ColoredGroup",
+    "Config",
+    "ConfigEntry",
+    "ConfigSchema",
     "ConfigurationError",
+    "ConversionContext",
     "DagReport",
     "DataCatalog",
     "DirectoryNode",
@@ -128,6 +152,8 @@ __all__ = [
     "NodeLoadError",
     "NodeNotCollectedError",
     "NodeNotFoundError",
+    "Option",
+    "Origin",
     "PNode",
     "PPathNode",
     "PProvisionalNode",
@@ -158,6 +184,7 @@ __all__ = [
     "TaskWithoutPath",
     "TaskWorker",
     "Traceback",
+    "ValidationIssue",
     "WarningReport",
     "__version__",
     "apply_task_products",

@@ -4,6 +4,7 @@ import textwrap
 
 import pytest
 
+from _pytask.lockfile import LOCKFILE_STATE
 from _pytask.lockfile import read_lockfile
 from pytask import ExitCode
 from pytask import build
@@ -1109,7 +1110,7 @@ def test_lock_commands_replay_journal_before_applying_changes(
     session = build(paths=tmp_path)
     assert session.exit_code == ExitCode.OK
 
-    lockfile_state = session.config["lockfile_state"]
+    lockfile_state = session.config.stash[LOCKFILE_STATE]
     assert lockfile_state is not None
 
     downstream = tmp_path / "task_downstream.py"

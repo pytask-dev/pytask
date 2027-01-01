@@ -9,13 +9,63 @@ To learn about the basics visit the [tutorial](../tutorials/configuration.md).
 Examples for the TOML specification be found [here](https://toml.io/en/) or in
 [PEP 518](https://peps.python.org/pep-0518/).
 
-The configuration values are set under the `[tool.pytask.ini_options]` section to mimic
-the old ini configurations and to allow pytask leveraging the full potential of the TOML
-format in the future.
+Configuration values are set under the `[tool.pytask]` section:
 
 ```toml
-[tool.pytask.ini_options]
+[tool.pytask]
 editor_url_scheme = "vscode"
+```
+
+Plugin configuration options live in plugin namespaces under
+`[tool.pytask.plugins.<namespace>]` (for example `[tool.pytask.plugins.parallel]`).
+
+The legacy `[tool.pytask.ini_options]` table is still supported in pytask 0.8 for
+backward compatibility, but emits a deprecation warning and will be removed in pytask
+0.9. Run `pytask config migrate` to move it to `[tool.pytask]` and to move known flat
+plugin options into their plugin namespaces. The migration command remains available in
+pytask 0.9 and is planned to be removed in pytask 0.10 unless it is still needed for
+another reason.
+
+## Precedence and overrides
+
+Configuration is resolved in the following order, from lowest to highest precedence:
+
+1. built-in defaults
+1. project configuration file
+1. `-O/--override KEY=VALUE` runtime overrides
+1. explicit dedicated command-line flags
+1. explicit programmatic arguments passed to `pytask.build(...)`
+
+`-O/--override` accepts dotted paths (including plugin namespaces and nested tables) and
+parses values according to the option type or as TOML literals:
+
+```console
+$ pytask build -O experimental.execution-engine=true
+$ pytask build -O plugins.parallel.n_workers=4
+$ pytask build -O ignore+='["generated/*"]'
+$ pytask build -O markers.slow='"Slow tests"'
+```
+
+Assigning an option replaces its value, while nested overrides modify an existing
+mapping. `None` is distinct from an empty mapping. To initialize a mapping option whose
+default is `None`, assign a mapping before using nested overrides:
+
+```console
+$ pytask build -O 'options={a = 1}' -O options.b=2
+```
+
+Dedicated flags beat `-O` for the same option. Unknown override keys are errors. Unknown
+keys in configuration files warn by default; pass `--strict-config` to turn
+configuration warnings into errors. Use `--no-config` to ignore configuration files
+entirely.
+
+Inspect and validate configuration with:
+
+```console
+$ pytask config show --origin
+$ pytask config describe --plugin parallel
+$ pytask config validate
+$ pytask config migrate --check
 ```
 
 ## The options
@@ -81,7 +131,7 @@ Register additional modules containing
 [hook implementations](../reference_guides/glossary.md#hook-implementation).
 
 ```toml
-hook_modules = ["myproject.hooks", "hooks.py"]
+hook_module = ["myproject.hooks", "hooks.py"]
 ```
 
 You can use module names and paths as values. Relative paths are assumed to be relative
@@ -105,12 +155,25 @@ $ pytask --ignore some_file.py --ignore some_directory/*
 Or, use the configuration file:
 
 ```toml
-# For single entries only.
-ignore = "some_file.py"
-
-# Or single and multiple entries.
 ignore = ["some_directory/*", "some_file.py"]
 ```
+
+`-O ignore+=["pattern"]` appends to the configured patterns.
+
+### Plugin options
+
+Options provided by plugins are stored under `[tool.pytask.plugins.<namespace>]`. For
+example, `pytask-parallel` uses:
+
+```toml
+[tool.pytask.plugins.parallel]
+n_workers = 4
+backend = "loky"
+```
+
+Legacy flat plugin keys (such as `n_workers = 4` under `[tool.pytask]`) can continue to
+work with a deprecation warning. Each plugin controls the lifetime of its aliases. Use
+`pytask config migrate` to move recognized keys into plugin namespaces.
 
 ### `filterwarnings`
 
@@ -144,7 +207,7 @@ the warning and document the marker, provide the following information in your p
 configuration file.
 
 ```toml
-[tool.pytask.ini_options.markers]
+[tool.pytask.markers]
 wip = "Work-in-progress. These are tasks which I am currently working on."
 ```
 
@@ -161,7 +224,8 @@ $ pytask build --n-entries-in-table 10
 
 You can decide whether the entries displayed in the live table are sorted alphabetically
 once all tasks have been executed, which can be helpful when working with many tasks.
-Use either `true` or `false`. This option is only supported in the configuration file.
+Use either `true` or `false` in the configuration file, or the
+`--sort-table/--do-not-sort-table` command-line flags.
 
 ```toml
 sort_table = false  # default: true
@@ -170,12 +234,16 @@ sort_table = false  # default: true
 ### `paths`
 
 If you want to collect tasks from specific paths without passing the names via the
-command line, you can add the paths to the configuration file. Paths passed via the
-command line will overwrite the configuration value.
+command line, you can add the paths to the configuration file. Paths in the
+configuration file are resolved relative to the configuration file and are overwritten
+by explicit command-line or programmatic paths.
 
 ```toml
 paths = ["folder_1", "folder_2/task_2.py"]
 ```
+
+When an explicit `--config` file is used and it defines no `paths`, pytask collects from
+the directory containing the configuration file.
 
 ### `pdbcls`
 

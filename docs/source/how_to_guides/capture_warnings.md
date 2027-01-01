@@ -32,7 +32,7 @@ For example, the configuration below will ignore specific deprecation warnings m
 a regex, all user warnings, and transform all other warnings into errors.
 
 ```toml title="pyproject.toml"
-[tool.pytask.ini_options]
+[tool.pytask]
 filterwarnings = [
     "error",
     "ignore::UserWarning",
@@ -82,7 +82,7 @@ you can turn warnings into exceptions and then use the
 You can use the configuration to convert warnings to errors by setting
 
 ```toml title="pyproject.toml"
-[tool.pytask.ini_options]
+[tool.pytask]
 filterwarnings = ["error:.*"]
 ```
 

@@ -28,54 +28,65 @@ from _pytask.traceback import Traceback
 
 if TYPE_CHECKING:
     from collections.abc import Generator
+    from collections.abc import Mapping
     from types import FrameType
     from types import TracebackType
 
     from pluggy import PluginManager
 
+    from _pytask.config.runtime import Config
+    from _pytask.config.schema import ConfigSchema
     from _pytask.session import Session
     from _pytask.task_result import TaskResult
 
 
 @hookimpl
-def pytask_extend_command_line_interface(cli: click.Group) -> None:
-    """Extend command line interface."""
-    additional_parameters = [
-        click.Option(
-            ["--pdb"],
+def pytask_register_config_options(schema: ConfigSchema) -> None:
+    """Register debugger configuration options."""
+    from _pytask.config.schema import Option  # noqa: PLC0415
+
+    schema.register(
+        Option[bool](
+            "pdb",
+            default=False,
             help="Start the interactive debugger on errors.",
-            is_flag=True,
-            default=False,
+            commands=("build",),
+            cli=click.Option(["--pdb"], is_flag=True),
         ),
-        click.Option(
-            ["--trace"],
+        Option[bool](
+            "trace",
+            default=False,
             help="Enter debugger in the beginning of each task.",
-            is_flag=True,
-            default=False,
+            commands=("build",),
+            cli=click.Option(["--trace"], is_flag=True),
         ),
-        click.Option(
-            ["--pdbcls"],
+        Option[str | tuple[str, str] | None](
+            "pdbcls",
+            default=None,
+            converter=_parse_pdbcls,
             help=(
                 "Start a custom debugger on errors. For example: "
                 "--pdbcls=IPython.terminal.debugger:TerminalPdb"
             ),
-            type=str,
-            default=None,
-            metavar="module_name:class_name",
-            callback=_pdbcls_callback,
+            commands=("build",),
+            aliases=("pdb_cls",),
+            cli=click.Option(
+                ["--pdbcls"],
+                metavar="module_name:class_name",
+                callback=_pdbcls_callback,
+            ),
         ),
-    ]
-    cli.commands["build"].params.extend(additional_parameters)
+    )
 
 
-def _parse_pdbcls(value: str | None) -> tuple[str, str] | None:
+def _parse_pdbcls(value: Any) -> tuple[str, str] | None:
     """Parse and validate pdbcls string format."""
     if value is None:
         return None
     if isinstance(value, tuple) and len(value) == 2:  # noqa: PLR2004
         return value
     if not isinstance(value, str):
-        msg = "'pdbcls' must be a string in format 'module:classname', got {value!r}"
+        msg = f"'pdbcls' must be a string in format 'module:classname', got {value!r}"
         raise TypeError(msg)
     split = value.split(":")
     if len(split) != 2:  # noqa: PLR2004
@@ -100,14 +111,8 @@ def _pdbcls_callback(
         raise click.BadParameter(str(e)) from e
 
 
-@hookimpl
-def pytask_parse_config(config: dict[str, Any]) -> None:
-    """Parse the debugger configuration."""
-    config["pdbcls"] = _parse_pdbcls(config.get("pdbcls"))
-
-
 @hookimpl(trylast=True)
-def pytask_post_parse(config: dict[str, Any]) -> None:
+def pytask_post_parse(config: Config) -> None:
     """Post parse the configuration.
 
     Register the plugins in this step to let other plugins influence the pdb or trace
@@ -145,7 +150,7 @@ class PytaskPDB:
     """Pseudo PDB that defers to the real pdb."""
 
     _pluginmanager: PluginManager | None = None
-    _config: dict[str, Any] | None = None
+    _config: Mapping[str, Any] | None = None
     _saved: ClassVar[list[tuple[Any, ...]]] = []
     _recursive_debug: int = 0
     _wrapped_pdb_cls: tuple[type[pdb.Pdb], type[pdb.Pdb]] | None = None

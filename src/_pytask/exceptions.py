@@ -2,6 +2,13 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+
+    from _pytask.config.schema import ValidationIssue
+
 
 class PytaskError(Exception):
     """Base exception for pytask which should be inherited by all other exceptions."""
@@ -21,6 +28,15 @@ class NodeLoadError(PytaskError):
 
 class ConfigurationError(PytaskError):
     """Exception during the configuration."""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        issues: Sequence[ValidationIssue] = (),
+    ) -> None:
+        super().__init__(message)
+        self.issues = tuple(issues)
 
 
 class CollectionError(PytaskError):

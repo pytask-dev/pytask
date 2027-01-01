@@ -24,8 +24,13 @@ else:  # pragma: no cover
 
 def _extend_command_line_interface(cli: click.Group) -> click.Group:
     """Add parameters from plugins to the commandline interface."""
-    pm = storage.create()
-    pm.hook.pytask_extend_command_line_interface.call_historic(kwargs={"cli": cli})
+    from _pytask.config.setup import build_schema  # noqa: PLC0415
+    from _pytask.config.setup import set_cli  # noqa: PLC0415
+
+    with storage.scoped() as pm:
+        pm.hook.pytask_extend_command_line_interface.call_historic(kwargs={"cli": cli})
+        set_cli(cli)
+        build_schema(pm, cli=cli)
     _sort_options_for_each_command_alphabetically(cli)
     return cli
 
@@ -45,8 +50,10 @@ def _sort_options_for_each_command_alphabetically(cli: click.Group) -> None:
     default_if_no_args=True,
 )
 @click.version_option(**_VERSION_OPTION_KWARGS)
-def cli() -> None:
+@click.pass_context
+def cli(ctx: click.Context) -> None:
     """Manage your tasks with pytask."""
+    ctx.with_resource(storage.scoped())
 
 
 _extend_command_line_interface(cli)

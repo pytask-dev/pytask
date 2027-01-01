@@ -209,7 +209,7 @@ This gives you:
 All logging options can be configured in `pyproject.toml`.
 
 ```toml title="pyproject.toml"
-[tool.pytask.ini_options]
+[tool.pytask]
 log_level = "INFO"
 log_format = "%(asctime)s %(levelname)s %(message)s"
 log_date_format = "%Y-%m-%d %H:%M:%S"

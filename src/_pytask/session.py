@@ -9,11 +9,14 @@ from typing import Any
 
 from pluggy import HookRelay
 
+from _pytask.config.runtime import Config
 from _pytask.dag_graph import DAG
 from _pytask.dag_utils import immediate_task_predecessors
 from _pytask.outcomes import ExitCode
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
     from _pytask.dag_integrity import DAGIntegrity
     from _pytask.node_protocols import PTask
     from _pytask.reports import CollectionReport
@@ -54,7 +57,7 @@ class Session:
 
     """
 
-    config: dict[str, Any] = field(default_factory=dict)
+    config: Config = field(default_factory=Config)
     collection_reports: list[CollectionReport] = field(default_factory=list)
     dag: DAG = field(default_factory=DAG)
     hook: HookRelay = field(default_factory=HookRelay)
@@ -81,6 +84,10 @@ class Session:
         default_factory=dict, init=False, repr=False, compare=False
     )
 
+    def __post_init__(self) -> None:
+        if not isinstance(self.config, Config):
+            self.config = Config(self.config)
+
     def _predecessor_reports(self, task: PTask) -> list[ExecutionReport]:
         """Read completed producers from the current DAG, including after rebuilds."""
         return [
@@ -89,7 +96,9 @@ class Session:
         ]
 
     @classmethod
-    def from_config(cls, config: dict[str, Any]) -> Session:
+    def from_config(cls, config: Config | Mapping[str, Any]) -> Session:
         """Construct the class from a config."""
+        if not isinstance(config, Config):
+            config = Config(config)
         hook = config["pm"].hook if "pm" in config else HookRelay()
         return cls(config=config, hook=hook)

@@ -12,12 +12,15 @@ from threading import Lock
 from typing import TYPE_CHECKING
 from typing import Any
 
+from _pytask.capture_utils import SHARED_CAPTURE
 from _pytask.exceptions import ExecutionStateUnknownError
 from _pytask.execute import decide_task
 from _pytask.executors import COORDINATOR
+from _pytask.executors import EXECUTOR_FACTORIES
 from _pytask.executors import SINGLE_SLOT
 from _pytask.executors import SequentialExecutor
 from _pytask.explain import TaskExplanation
+from _pytask.logging_utils import PROGRESS_ROUTES
 from _pytask.node_protocols import PTask
 from _pytask.provisional import run_generator
 from _pytask.reports import ExecutionReport
@@ -163,13 +166,13 @@ class ExecutionLoop:
         config = self.session.config
         with ExitStack() as stack:
             stack.callback(self.progress.close)
-            self.progress_routes = config.get("_progress_routes", set())
+            self.progress_routes = config.stash.get(PROGRESS_ROUTES, set())
             if "pm" in config and (logs := config["pm"].get_plugin("loggingmanager")):
                 stack.enter_context(session_logs(logs))
                 if logs.live_log_handler is not None:
                     self.live_logs = logs
                     stack.enter_context(logs.wake_on_log(self.inbox.output_ready))
-            if config.get("_shared_capture") and not (
+            if config.stash.get(SHARED_CAPTURE, None) and not (
                 config["dry_run"] or config["explain"]
             ):
                 manager = config["pm"].get_plugin("capturemanager")
@@ -182,7 +185,7 @@ class ExecutionLoop:
     def _run(self) -> None:
         try:
             config = self.session.config
-            for name, factory in config["_executor_factories"].items():
+            for name, factory in config.stash[EXECUTOR_FACTORIES].items():
                 # Adapters are cheap. Only submit may provision a worker pool.
                 if config["dry_run"] or config["explain"]:
                     self.executors[name] = SequentialExecutor(self.session)

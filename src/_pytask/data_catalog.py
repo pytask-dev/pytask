@@ -17,7 +17,8 @@ from typing import Any
 from typing import Protocol
 from typing import cast
 
-from _pytask.config_utils import find_project_root_and_config
+from _pytask.config.runtime import Config
+from _pytask.config.utils import find_project_root_and_config
 from _pytask.data_catalog_utils import DATA_CATALOG_NAME_FIELD
 from _pytask.exceptions import NodeNotCollectedError
 from _pytask.models import NodeInfo
@@ -95,9 +96,7 @@ class DataCatalog:
     _instance_path: Path = field(
         default_factory=_get_parent_path_of_data_catalog_module
     )
-    _session_config: dict[str, Any] = field(
-        default_factory=lambda: {"check_casing_of_paths": True}
-    )
+    _session_config: Config = field(default_factory=Config)
 
     def __post_init__(self) -> None:
         # Validate name
@@ -114,6 +113,7 @@ class DataCatalog:
 
         # Initialize paths and load persisted nodes
         root_path, _ = find_project_root_and_config((self._instance_path,))
+        self._session_config["check_casing_of_paths"] = True
         self._session_config["paths"] = (root_path,)
 
         if not self.path:

@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
-from typing import Any
 
-from _pytask.config_utils import is_experimental_execution
+from _pytask.config.utils import is_experimental_execution
 from _pytask.dag_utils import node_and_neighbors
+from _pytask.lockfile import LOCKFILE_STATE
 from _pytask.mark_utils import has_mark
 from _pytask.node_protocols import PProvisionalNode
 from _pytask.outcomes import Persisted
@@ -15,6 +15,7 @@ from _pytask.pluginmanager import hookimpl
 from _pytask.provisional_utils import collect_provisional_products
 
 if TYPE_CHECKING:
+    from _pytask.config.runtime import Config
     from _pytask.node_protocols import PNode
     from _pytask.node_protocols import PTask
     from _pytask.reports import ExecutionReport
@@ -22,7 +23,7 @@ if TYPE_CHECKING:
 
 
 @hookimpl
-def pytask_parse_config(config: dict[str, Any]) -> None:
+def pytask_parse_config(config: Config) -> None:
     """Add the marker to the configuration."""
     config["markers"]["persist"] = (
         "Prevent execution of a task if all products exist and even if something has "
@@ -54,7 +55,7 @@ def check_persistence(session: Session, task: PTask) -> None:
         all_nodes_exist = all(all_states)
 
         if all_nodes_exist:
-            lockfile = session.config["lockfile_state"]
+            lockfile = session.config.stash[LOCKFILE_STATE]
             any_node_changed = any(
                 lockfile.get_recorded_state(task, node) != state
                 for node, state in stateful_nodes
@@ -75,6 +76,6 @@ def pytask_execute_task_process_report(
     """Record the current state when accepting existing products."""
     if report.exc_info and isinstance(report.exc_info[1], Persisted):
         report.outcome = TaskOutcome.PERSISTENCE
-        session.config["lockfile_state"].update_task(session, report.task)
+        session.config.stash[LOCKFILE_STATE].update_task(session, report.task)
         return True
     return None

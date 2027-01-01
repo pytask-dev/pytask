@@ -5,6 +5,7 @@ import textwrap
 import pytest
 
 import _pytask.lockfile as lockfile_module
+from _pytask.lockfile import LOCKFILE_STATE
 from _pytask.lockfile import LockfileError
 from _pytask.lockfile import LockfileVersionError
 from _pytask.lockfile import build_portable_node_id
@@ -342,7 +343,7 @@ def test_update_task_skips_write_when_unchanged(tmp_path, monkeypatch):
     session = build(tasks=[task], paths=tmp_path)
     assert session.exit_code == ExitCode.OK
 
-    lockfile_state = session.config["lockfile_state"]
+    lockfile_state = session.config.stash[LOCKFILE_STATE]
     assert lockfile_state is not None
 
     calls = {"count": 0}
@@ -372,7 +373,7 @@ def test_update_task_appends_journal_on_change(tmp_path):
     session = build(tasks=[task], paths=tmp_path)
     assert session.exit_code == ExitCode.OK
 
-    lockfile_state = session.config["lockfile_state"]
+    lockfile_state = session.config.stash[LOCKFILE_STATE]
     assert lockfile_state is not None
 
     def new_func(path):
@@ -400,7 +401,7 @@ def test_journal_replay_updates_lockfile_state(tmp_path):
     session = build(tasks=[task], paths=tmp_path)
     assert session.exit_code == ExitCode.OK
 
-    lockfile_state = session.config["lockfile_state"]
+    lockfile_state = session.config.stash[LOCKFILE_STATE]
     assert lockfile_state is not None
 
     def new_func(path):
@@ -433,7 +434,7 @@ def test_flush_writes_lockfile_and_deletes_journal(tmp_path):
     session = build(tasks=[task], paths=tmp_path)
     assert session.exit_code == ExitCode.OK
 
-    lockfile_state = session.config["lockfile_state"]
+    lockfile_state = session.config.stash[LOCKFILE_STATE]
     assert lockfile_state is not None
 
     def new_func(path):

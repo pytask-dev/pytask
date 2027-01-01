@@ -52,6 +52,7 @@ nav:
       - Provisional Nodes And Task Generators: how_to_guides/provisional_nodes_and_task_generators.md
       - Writing Custom Nodes: how_to_guides/writing_custom_nodes.md
       - Extending pytask: how_to_guides/extending_pytask.md
+      - Migrate Configuration: how_to_guides/migrating_configuration.md
       - The Data Catalog: how_to_guides/the_data_catalog.md
       - Using Workspaces: how_to_guides/using_workspaces.md
       - Best Practices:
@@ -71,6 +72,7 @@ nav:
           - CLI Imports: reference_guides/api/cli_and_programmatic.md
           - Functional Interfaces: reference_guides/api/functional_interfaces.md
           - Core Classes And Exceptions: reference_guides/api/core_classes_and_exceptions.md
+          - Configuration: reference_guides/api/configuration.md
           - Marks: reference_guides/api/marks.md
           - Nodes And Tasks: reference_guides/api/nodes_and_tasks.md
           - Outcomes, Reports, And Warnings: reference_guides/api/outcomes_reports_and_warnings.md

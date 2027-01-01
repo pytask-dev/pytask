@@ -5,7 +5,9 @@ from unittest.mock import Mock
 
 import pytest
 
+from _pytask.executors import EXECUTOR_FACTORIES
 from _pytask.executors import resolve_route
+from pytask import Config
 from pytask import ExitCode
 from pytask import TaskWithoutPath
 from pytask import build
@@ -59,12 +61,16 @@ def test_async_route_precedence():
     async def download():
         pass
 
-    config = {
-        "experimental": {"execution-engine": True},
-        "default_executor": "local",
-        "default_async_executor": "downloads",
-        "_executor_factories": {"local": None, "downloads": None},
-    }
+    config = Config(
+        {
+            "experimental": {"execution-engine": True},
+            "default_executor": "local",
+            "default_async_executor": "downloads",
+        }
+    )
+    config.stash.setdefault(EXECUTOR_FACTORIES, {}).update(
+        {"local": Mock(), "downloads": Mock()}
+    )
     task = Mock(function=download, attributes={})
     resolve_route(task, config)
     assert task.attributes["_executor"] == "downloads"

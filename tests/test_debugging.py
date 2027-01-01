@@ -185,7 +185,8 @@ def test_pdb_exception_chain_navigation(tmp_path):
     child.expect(r"\(Pdb\)")
     child.sendline("is_inner")
     child.expect_exact("True")
-    child.sendeof()
+    child.expect(r"\(Pdb\)")
+    child.sendline("quit")
     _flush(child)
 
 

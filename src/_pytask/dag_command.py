@@ -16,7 +16,10 @@ from _pytask.click import ColoredCommand
 from _pytask.click import EnumChoice
 from _pytask.compat import check_for_optional_program
 from _pytask.compat import import_optional_dependency
-from _pytask.config_utils import normalize_programmatic_config
+from _pytask.config.converters import resolve_source_path
+from _pytask.config.runtime import prepare_programmatic_invocation
+from _pytask.config.runtime import reset_active_invocation
+from _pytask.config.runtime import set_active_invocation
 from _pytask.console import console
 from _pytask.dag import create_dag
 from _pytask.exceptions import CollectionError
@@ -33,6 +36,8 @@ from _pytask.traceback import Traceback
 if TYPE_CHECKING:
     import networkx as nx
 
+    from _pytask.config.schema import ConfigSchema
+    from _pytask.config.schema import ConversionContext
     from _pytask.dag_graph import DAG
 
 
@@ -67,22 +72,46 @@ _HELP_TEXT_RANK_DIRECTION: str = (
 )
 
 
+def _parse_output_path(value: Any, context: ConversionContext) -> Path:
+    return Path(
+        click.Path(file_okay=True, dir_okay=False)(resolve_source_path(value, context))
+    )
+
+
+@hookimpl
+def pytask_register_config_options(schema: ConfigSchema) -> None:
+    """Register DAG configuration options."""
+    from _pytask.config.schema import Option  # noqa: PLC0415
+
+    schema.register(
+        Option[str](
+            "layout",
+            default="dot",
+            help=_HELP_TEXT_LAYOUT,
+            commands=("dag",),
+            cli=click.Option(["-l", "--layout"]),
+        ),
+        Option[Path](
+            "output_path",
+            default=Path("dag.pdf"),
+            converter=_parse_output_path,
+            help=_HELP_TEXT_OUTPUT,
+            commands=("dag",),
+            cli=click.Option(["-o", "--output-path"]),
+        ),
+        Option[_RankDirection](
+            "rank_direction",
+            default=_RankDirection.TB,
+            help=_HELP_TEXT_RANK_DIRECTION,
+            commands=("dag",),
+            cli=click.Option(
+                ["-r", "--rank-direction"], type=EnumChoice(_RankDirection)
+            ),
+        ),
+    )
+
+
 @click.command(cls=ColoredCommand)
-@click.option("-l", "--layout", type=str, default="dot", help=_HELP_TEXT_LAYOUT)
-@click.option(
-    "-o",
-    "--output-path",
-    type=click.Path(file_okay=True, dir_okay=False, path_type=Path, resolve_path=True),
-    default="dag.pdf",
-    help=_HELP_TEXT_OUTPUT,
-)
-@click.option(
-    "-r",
-    "--rank-direction",
-    type=EnumChoice(_RankDirection),
-    help=_HELP_TEXT_RANK_DIRECTION,
-    default=_RankDirection.TB,
-)
 def dag(**raw_config: Any) -> int:
     """Create a visualization of the directed acyclic graph."""
     try:
@@ -121,7 +150,8 @@ def dag(**raw_config: Any) -> int:
             console.print(Traceback(sys.exc_info()))
             console.rule(style="failed")
 
-    session.hook.pytask_unconfigure(session=session)
+    if hasattr(session.hook, "pytask_unconfigure"):
+        session.hook.pytask_unconfigure(session=session)
     sys.exit(session.exit_code)
 
 
@@ -147,16 +177,15 @@ def build_dag(raw_config: dict[str, Any]) -> nx.DiGraph:
         pm = get_plugin_manager()
         storage.store(pm)
 
+        token = None
         if "command" not in raw_config:
-            from _pytask.cli import DEFAULTS_FROM_CLI  # noqa: PLC0415
-
-            raw_config = normalize_programmatic_config(
-                raw_config,
-                command="dag",
-                defaults_from_cli=cast("dict[str, Any]", DEFAULTS_FROM_CLI),
-            )
-
-        config = pm.hook.pytask_configure(pm=pm, raw_config=raw_config)
+            invocation = prepare_programmatic_invocation(raw_config, command="dag")
+            token = set_active_invocation(invocation)
+        try:
+            config = pm.hook.pytask_configure(pm=pm, raw_config=raw_config)
+        finally:
+            if token is not None:
+                reset_active_invocation(token)
 
         session = Session.from_config(config)
 
@@ -176,7 +205,8 @@ def build_dag(raw_config: dict[str, Any]) -> nx.DiGraph:
         )
         session.hook.pytask_collect(session=session)
         session.dag = create_dag(session=session)
-        session.hook.pytask_unconfigure(session=session)
+        if hasattr(session.hook, "pytask_unconfigure"):
+            session.hook.pytask_unconfigure(session=session)
         return _to_visualization_graph(session)
 
 
