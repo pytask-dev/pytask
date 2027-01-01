@@ -32,7 +32,9 @@ __all__ = ["build_schema", "get_cli", "iter_click_commands", "set_cli"]
 
 
 _CLI_ROOT: click.Group | None = None
-_SCHEMAS: weakref.WeakKeyDictionary[Any, ConfigSchema] = weakref.WeakKeyDictionary()
+_SCHEMAS: weakref.WeakKeyDictionary[PluginManager, ConfigSchema] = (
+    weakref.WeakKeyDictionary()
+)
 
 
 def set_cli(cli: click.Group) -> None:

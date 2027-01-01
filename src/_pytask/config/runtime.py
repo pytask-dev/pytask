@@ -76,12 +76,16 @@ def get_active_invocation() -> ConfigInvocation | None:
     return _ACTIVE_INVOCATION.get()
 
 
-def set_active_invocation(invocation: ConfigInvocation | None) -> Any:
+def set_active_invocation(
+    invocation: ConfigInvocation | None,
+) -> contextvars.Token[ConfigInvocation | None]:
     """Set the active invocation and return a reset token."""
     return _ACTIVE_INVOCATION.set(invocation)
 
 
-def reset_active_invocation(token: Any) -> None:
+def reset_active_invocation(
+    token: contextvars.Token[ConfigInvocation | None],
+) -> None:
     """Reset the active invocation."""
     _ACTIVE_INVOCATION.reset(token)
 

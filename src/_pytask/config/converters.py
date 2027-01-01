@@ -4,14 +4,13 @@ from __future__ import annotations
 
 from pathlib import Path
 from typing import TYPE_CHECKING
-from typing import Any
 from typing import overload
 
 if TYPE_CHECKING:
     from _pytask.config.schema import ConversionContext
 
 
-def parse_bool(value: Any) -> bool:
+def parse_bool(value: object) -> bool:
     """Parse a boolean strictly without treating arbitrary strings as true."""
     if isinstance(value, bool):
         return value

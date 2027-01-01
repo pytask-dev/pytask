@@ -42,7 +42,7 @@ REDACTED = "<redacted>"
 T = TypeVar("T")
 
 
-def is_unset(value: Any) -> bool:
+def is_unset(value: object) -> bool:
     """Return whether a value is Click's or pytask's unset sentinel."""
     if value is UNSET or value is None:
         return value is UNSET
@@ -114,10 +114,6 @@ class ConfigEntry(Generic[T]):
     origin: Origin
     shadowed: list[Origin] = field(default_factory=list)
 
-    def as_dict(self, *, redact: bool = False) -> dict[str, Any]:
-        value = REDACTED if redact else self.value
-        return {"value": value, "origin": str(self.origin)}
-
 
 class _OptionAlias(GenericAlias):
     """Pass T to the frozen dataclass before construction, including on Python 3.11."""
@@ -178,7 +174,7 @@ class Option(Generic[T]):
         return _label(self._value_type)
 
 
-def _converter_takes_context(key: str, converter: Callable[..., Any]) -> bool:
+def _converter_takes_context(key: str, converter: Callable[..., object]) -> bool:
     """Inspect once and validate the call shape without invoking the converter."""
     try:
         signature = inspect.signature(converter)
