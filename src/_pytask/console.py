@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import functools
 import inspect
+import io
+import sys
 from contextlib import suppress
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -34,6 +36,8 @@ if TYPE_CHECKING:
     from collections.abc import Iterable
     from collections.abc import Sequence
 
+    from rich.align import AlignMethod
+
     from _pytask.node_protocols import PTask
     from _pytask.outcomes import CollectionOutcome
     from _pytask.outcomes import TaskOutcome
@@ -49,6 +53,7 @@ __all__ = [
     "format_task_name",
     "get_file",
     "render_to_string",
+    "replace_unencodable_characters_in_output",
     "unify_styles",
 ]
 
@@ -96,7 +101,45 @@ theme = Theme(
 )
 
 
-console: Console = Console(theme=theme)
+class _Console(Console):
+    """A console which draws rules in encodings without box-drawing characters."""
+
+    def rule(
+        self,
+        title: str | Text = "",
+        *,
+        characters: str = "─",
+        style: str | Style = "rule.line",
+        align: AlignMethod = "center",
+    ) -> None:
+        """Draw a line with an optional title.
+
+        rich does not fall back to ASCII characters for rules without a title and raises
+        an ``UnicodeEncodeError``. See https://github.com/Textualize/rich/issues/4249.
+
+        """
+        if self.options.ascii_only and not characters.isascii():
+            characters = "-"
+        super().rule(title, characters=characters, style=style, align=align)
+
+
+console: Console = _Console(theme=theme)
+
+
+def replace_unencodable_characters_in_output() -> None:
+    """Print a question mark for characters which the output cannot encode.
+
+    Redirected output on Windows is usually not encoded in UTF-8. Then, icons or the
+    names of tasks would abort a command with an ``UnicodeEncodeError``.
+
+    """
+    for stream in (sys.stdout, sys.stderr):
+        if (
+            isinstance(stream, io.TextIOWrapper)
+            and stream.errors in ("strict", "surrogateescape")
+            and not stream.encoding.lower().startswith("utf")
+        ):
+            stream.reconfigure(errors="replace")
 
 
 def render_to_string(

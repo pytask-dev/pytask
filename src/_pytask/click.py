@@ -27,6 +27,7 @@ from rich.text import Text
 from _pytask import __version__ as version
 from _pytask.console import console
 from _pytask.console import create_panel_title
+from _pytask.console import replace_unencodable_characters_in_output
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -98,6 +99,11 @@ class _OptionHighlighter(RegexHighlighter):
 
 class ColoredGroup(DefaultGroup):
     """A command group with colored help pages."""
+
+    def parse_args(self, ctx: Context, args: list[str]) -> list[str]:
+        """Prepare the output before the first help page or command prints to it."""
+        replace_unencodable_characters_in_output()
+        return super().parse_args(ctx, args)
 
     def format_help(
         self: DefaultGroup,
