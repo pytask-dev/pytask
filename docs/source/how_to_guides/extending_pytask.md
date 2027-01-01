@@ -118,6 +118,11 @@ argument and validates the result. A default of `None` skips the converter but s
 requires a nullable type. An explicit `None` from Python goes through the converter. A
 converter must also accept the declared non-null default.
 
+To deprecate an input spelling in a converter, emit
+`warnings.warn("Use the new spelling instead.", pytask.PytaskDeprecationWarning, stacklevel=2)`.
+Pytask reports the option and its source, and treats the deprecation as an error in
+strict configuration mode. Avoid including secrets in warning messages.
+
 Pytask reports independent option errors together with their sources before execution.
 Configuration-file values are parsed by pytask rather than Click defaults, so they are
 validated once and attributed to the configuration source. Values are converted and
@@ -209,16 +214,13 @@ decisions as a build:
 those hooks.
 
 Legacy flat-key access (`config["timeout"]`, `config.get(...)`) and mutations remain
-supported for backward compatibility. `config` exposes effective legacy state, while
-`session.config.settings` is a read-only, isolated view of the original resolved
-settings and their provenance. `config.stash` holds typed process-local derived plugin
-state. See the
+supported for backward compatibility. `config` exposes effective legacy state.
+`config.stash` holds typed process-local derived plugin state. See the
 [configuration migration guide](migrating_configuration.md#plugin-authors).
 
 Experimental execution plugins can register a backend during `pytask_post_parse` through
 `config.stash[EXECUTOR_REGISTRY].register("name", factory)`. Import `EXECUTOR_REGISTRY`
 from `pytask`. The registry owns effective executor definitions.
-`config.settings["executors"]` retains the definitions supplied by the user.
 
 ## Packaging a plugin
 

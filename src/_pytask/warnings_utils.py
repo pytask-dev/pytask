@@ -45,6 +45,10 @@ class PytaskWarning(UserWarning):
     """Warning about a potentially unintended pytask configuration."""
 
 
+class PytaskDeprecationWarning(DeprecationWarning):
+    """A pytask deprecation, including deprecations in option converters."""
+
+
 @functools.lru_cache(maxsize=50)
 def parse_warning_filter(  # noqa: C901
     arg: str, *, escape: bool

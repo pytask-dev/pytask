@@ -11,7 +11,7 @@ from _pytask.config import _warn_unknown_keys
 from _pytask.config.resolver import resolve_config
 from _pytask.config.runtime import Config
 from _pytask.config.runtime import ConfigInvocation
-from _pytask.config.runtime import Settings
+from _pytask.config.runtime import _Settings
 from _pytask.config.runtime import create_legacy_config
 from _pytask.config.schema import ConfigSchema
 from _pytask.config.schema import Option
@@ -20,6 +20,7 @@ from _pytask.exceptions import ConfigurationError
 from _pytask.session import Session
 from _pytask.stash import Stash
 from _pytask.stash import StashKey
+from pytask import PytaskDeprecationWarning
 
 
 def _make_schema():
@@ -99,7 +100,7 @@ def test_typed_lookup_through_config_and_settings(tmp_path):
     assert config.get_origin("plugins.demo.level") == config_value.origin
 
     option = Option[int]("plugins.demo.level", default=1)
-    assert config[option] == Settings(resolved)[option] == 4
+    assert config[option] == _Settings(resolved)[option] == 4
     assert config.get_origin(option) == config_value.origin
 
     missing = Option[int]("plugins.demo.missing", default=0)
@@ -246,7 +247,7 @@ def test_config_stash_is_separate_from_settings_and_preserves_origin(tmp_path):
     assert config.get_origin("level") == config.get_origin("plugins.demo.level")
     assert "effective_level" not in config
     assert "effective_level" not in resolved.values
-    assert "effective_level" not in Settings(resolved)
+    assert "effective_level" not in _Settings(resolved)
     assert "effective_level" not in config.copy()
 
     config["effective_level"] = 1
@@ -257,8 +258,8 @@ def test_config_stash_is_separate_from_settings_and_preserves_origin(tmp_path):
     config.stash[other_state] = {"derived": "other"}
     assert config.stash[demo_state] == {"effective_level": 8}
     assert config.stash[other_state] == {"derived": "other"}
-    assert Settings(resolved)["plugins.demo.level"] == 4
-    assert Settings(resolved)["plugins.demo.level"] != 8
+    assert _Settings(resolved)["plugins.demo.level"] == 4
+    assert _Settings(resolved)["plugins.demo.level"] != 8
 
 
 def test_runtime_adapter_mapping_operations_agree(tmp_path):
@@ -315,7 +316,7 @@ def test_runtime_adapter_isolates_nested_mutable_settings(tmp_path):
         file_table="tool.pytask",
     )
     config = create_legacy_config(resolved)
-    settings = Settings(resolved)
+    settings = _Settings(resolved)
 
     value = config["nested"]
     value["lists"][0]["items"].append("c")
@@ -398,7 +399,7 @@ def test_strict_unknown_keys_are_scoped_to_the_plugin(tmp_path):
 def test_alias_and_converter_deprecations(tmp_path):
     def convert(value):
         if value == "old":
-            warnings.warn("Use new", DeprecationWarning, stacklevel=1)
+            warnings.warn("Use new", PytaskDeprecationWarning, stacklevel=1)
         return value
 
     schema = ConfigSchema()

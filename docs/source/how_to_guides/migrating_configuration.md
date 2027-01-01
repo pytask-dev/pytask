@@ -102,11 +102,10 @@ are still ingested for backward compatibility during the transition.
 
 Existing `pytask_extend_command_line_interface`, `pytask_parse_config` and
 `pytask_post_parse` hooks continue to work for backward compatibility. They receive a
-mutable `Config` compatibility view of effective legacy values; use
-`session.config.settings` for a read-only snapshot of the original resolved settings and
-`config.stash` for typed process-local derived runtime state. Plugins can adopt the
-schema hook in a separate release; until then their flat config keys continue to be
-accepted in 0.8 and removed from runtime resolution in 0.9.
+mutable `Config` compatibility view of effective legacy values. Use `config.stash` for
+typed process-local derived runtime state. Plugins can adopt the schema hook in a
+separate release; until then their flat config keys continue to be accepted in 0.8 and
+removed from runtime resolution in 0.9.
 
 Plugins that define flat aliases should keep the alias metadata available through the
 migration window so `pytask config migrate` can still map old keys while the migration

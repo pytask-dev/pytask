@@ -27,14 +27,12 @@ if TYPE_CHECKING:
     from typing import assert_type
 
     from _pytask.config.runtime import Config
-    from _pytask.config.runtime import Settings
 
-    def _check_types(config: Config, settings: Settings) -> None:
+    def _check_types(config: Config) -> None:
         count = Option[int]("plugins.typed.count", default=3)
         assert_type(config[count], int)
-        assert_type(settings[count], int)
         assert_type(config.get_value(count, None), int | None)
-        assert_type(settings.get_entry(count).value, int)
+        assert_type(config.get_entry(count).value, int)
         config[count] = 4
         config.set_value(count, 5)
 

@@ -19,10 +19,10 @@ winning value, shadowed origins, unknown keys and diagnostics. Overrides carry e
 operations so ordinary Python values cannot become instructions. Inspection commands
 redact secret values and share validation with builds.
 
-`Settings` exposes the resolved snapshot. `Config` isolates mutable hook values from
-that snapshot and translates aliases on access. An alias and its canonical key share one
-entry. Derived objects such as a detected executable belong in `config.stash` so they
-cannot overwrite the original value or its origin.
+The private settings snapshot retains the resolved values. `Config` isolates mutable
+hook values from that snapshot and translates aliases on access. An alias and its
+canonical key share one entry. Derived objects such as a detected executable belong in
+`config.stash` so they cannot overwrite the original value or its origin.
 
 The mutable resolution result remains internal to resolution and inspection. Keeping
 diagnostics separate lets hooks update their effective values without changing the

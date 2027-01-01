@@ -38,7 +38,6 @@ _D = TypeVar("_D")
 __all__ = [
     "Config",
     "ConfigInvocation",
-    "Settings",
     "create_legacy_config",
     "get_active_invocation",
     "prepare_programmatic_invocation",
@@ -167,7 +166,7 @@ class Config(_SchemaLookup, MutableMapping[str, Any]):
         self,
         resolved: ResolvedConfig | Mapping[str, Any] | None = None,
     ) -> None:
-        self._settings = Settings(resolved)
+        self._settings = _Settings(resolved)
         self.stash = Stash()
         self._touched: set[str] = set()
         super().__init__(
@@ -273,7 +272,7 @@ class Config(_SchemaLookup, MutableMapping[str, Any]):
         return value
 
 
-class Settings(_SchemaLookup, Mapping[str, Any]):
+class _Settings(_SchemaLookup, Mapping[str, Any]):
     """Read-only view of the original resolved settings snapshot."""
 
     def __init__(

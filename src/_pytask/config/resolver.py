@@ -30,6 +30,7 @@ from _pytask.config.schema import is_unset
 from _pytask.exceptions import ConfigurationError
 from _pytask.shared import parse_paths
 from _pytask.shared import to_list
+from _pytask.warnings_utils import PytaskDeprecationWarning
 
 if TYPE_CHECKING:
     from _pytask.config.runtime import ConfigInvocation
@@ -435,28 +436,36 @@ def _prepare_value(
 def _convert_entry(
     option: Option[Any], value: Any, entry: RawEntry, resolved: ResolvedConfig
 ) -> Any:
-    """Collect deprecations emitted directly by a converter."""
+    """Collect pytask deprecations emitted while converting an option."""
     if option.converter is None:
         return option._convert_input(value, entry.origin.layer)
-    code = getattr(option.converter, "__code__", None)
-    with warnings.catch_warnings(record=True) as caught:
-        warnings.simplefilter("always", DeprecationWarning)
-        result = option._convert_input(value, entry.origin.layer)
-    for warning in caught:
-        if (
-            code is not None
-            and warning.filename == code.co_filename
-            and issubclass(warning.category, DeprecationWarning)
-        ):
-            message = REDACTED if option.secret else str(warning.message)
-            resolved.deprecated.append(
-                f"Configuration option {option.key!r}: {message} (from {entry.origin})"
-            )
-        else:
-            warnings.warn_explicit(
-                warning.message, warning.category, warning.filename, warning.lineno
-            )
-    return result
+    caught: list[warnings.WarningMessage] = []
+    try:
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always", PytaskDeprecationWarning)
+            return option._convert_input(value, entry.origin.layer)
+    finally:
+        for warning in caught:
+            if issubclass(warning.category, PytaskDeprecationWarning):
+                message = REDACTED if option.secret else str(warning.message)
+                resolved.deprecated.append(
+                    f"Configuration option {option.key!r}: {message} "
+                    f"(from {entry.origin})"
+                )
+            else:
+                # The original filters already decided to show this warning.
+                message = str(warning.message)
+                if option.secret:
+                    message = _scrub_secret(message, value)
+                message = resolved.redact_text(message)
+                warnings.showwarning(
+                    message,
+                    warning.category,
+                    warning.filename,
+                    warning.lineno,
+                    file=warning.file,
+                    line=warning.line,
+                )
 
 
 def _append_unique(current: list[Any], value: Any) -> list[Any]:

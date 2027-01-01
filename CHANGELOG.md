@@ -7,6 +7,9 @@ releases are available on [PyPI](https://pypi.org/project/pytask) and
 
 ## 0.8.0 - Unreleased
 
+- Keep resolved settings snapshots private and support `PytaskDeprecationWarning` in
+  option converters. [#1156](https://github.com/pytask-dev/pytask/pull/1156)
+
 - Refine the configuration registration API and distinguish permanent aliases from
   deprecated aliases. [#1156](https://github.com/pytask-dev/pytask/pull/1156)
 
