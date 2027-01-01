@@ -19,7 +19,6 @@ from typing import Generic
 from typing import Literal
 from typing import TypeVar
 from typing import Union
-from typing import cast
 from typing import get_args
 from typing import get_origin
 
@@ -71,27 +70,30 @@ class Origin:
         return f"{self.layer}:{self.ref}"
 
 
+def _ignore_deprecation(_message: str) -> None:
+    """Ignore deprecations reported to a manually constructed context."""
+
+
 @dataclass(frozen=True)
 class ConversionContext:
     """Source information for one option conversion.
 
-    ``base_dir`` is the configuration file's directory for file values and the
-    project root for other sources. ``deprecate`` reports an obsolete input.
+    ``root`` is the project root. ``base_dir`` is the configuration file's directory
+    for file values and ``root`` for other sources. ``deprecate`` reports an obsolete
+    input.
     """
 
     key: str
     origin: Origin
     root: Path
     base_dir: Path
-    _deprecations: list[str] = field(default_factory=list, repr=False, compare=False)
-    _secret: bool = field(default=False, repr=False, compare=False)
+    _report_deprecation: Callable[[str], None] = field(
+        default=_ignore_deprecation, repr=False, compare=False
+    )
 
     def deprecate(self, message: str) -> None:
         """Report a deprecation for this option and source."""
-        detail = REDACTED if self._secret else message
-        diagnostic = f"Configuration option {self.key!r}: {detail} (from {self.origin})"
-        if diagnostic not in self._deprecations:
-            self._deprecations.append(diagnostic)
+        self._report_deprecation(message)
 
 
 @dataclass(frozen=True)
@@ -174,15 +176,6 @@ class Option(Generic[T]):
     @property
     def _type_name(self) -> str:
         return _label(self._value_type)
-
-    def _convert_input(self, value: Any, context: ConversionContext, /) -> Any:
-        if self.converter is None:
-            return value
-        if self._takes_context:
-            return cast("Callable[[Any, ConversionContext], T]", self.converter)(
-                value, context
-            )
-        return cast("Callable[[Any], T]", self.converter)(value)
 
 
 def _converter_takes_context(key: str, converter: Callable[..., Any]) -> bool:

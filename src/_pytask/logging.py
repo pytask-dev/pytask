@@ -22,7 +22,7 @@ from rich.text import Text
 
 import _pytask
 from _pytask.capture_utils import ShowCapture
-from _pytask.config.converters import resolve_path
+from _pytask.config.converters import _resolve_source_path
 from _pytask.config.utils import is_experimental_execution
 from _pytask.console import console
 from _pytask.pluginmanager import hookimpl
@@ -139,7 +139,7 @@ def pytask_register_config_options(schema: ConfigSchema) -> None:
         Option[Path | None](
             "log_file",
             default=None,
-            converter=resolve_path,
+            converter=_resolve_source_path,
             help="Path to a file where logging will be written.",
             commands=("build",),
             cli=click.Option(["--log-file"]),

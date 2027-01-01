@@ -26,15 +26,17 @@ def parse_bool(value: Any) -> bool:
 
 
 @overload
-def resolve_path(value: str | Path, context: ConversionContext) -> Path: ...
+def _resolve_source_path(value: str | Path, context: ConversionContext) -> Path: ...
 
 
 @overload
-def resolve_path(value: None, context: ConversionContext) -> None: ...
+def _resolve_source_path(value: None, context: ConversionContext) -> None: ...
 
 
-def resolve_path(value: str | Path | None, context: ConversionContext) -> Path | None:
-    """Resolve a path relative to the source directory, preserving ``None``."""
+def _resolve_source_path(
+    value: str | Path | None, context: ConversionContext
+) -> Path | None:
+    """Resolve a core path relative to the source directory, preserving ``None``."""
     if value is None:
         return None
     path = Path(value)

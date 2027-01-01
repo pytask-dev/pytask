@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 from typing import Any
+from typing import cast
 
 import click
 import msgspec
@@ -32,6 +33,8 @@ from _pytask.shared import parse_paths
 from _pytask.shared import to_list
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from _pytask.config.runtime import ConfigInvocation
 
 
@@ -222,6 +225,8 @@ def resolve_config(  # noqa: C901
             except ConfigurationError as e:
                 issues.append(ValidationIssue(entry.key, entry.origin, str(e)))
 
+    _normalize_messages(resolved)
+
     if issues:
         redacted_issues = [
             ValidationIssue(
@@ -232,17 +237,10 @@ def resolve_config(  # noqa: C901
             for issue in issues
         ]
         message = format_validation_issues(redacted_issues)
-        message += "".join(f"\n{resolved.redact_text(m)}" for m in resolved.deprecated)
+        message += "".join(f"\n{m}" for m in resolved.deprecated)
         raise ConfigurationError(message, issues=redacted_issues)
 
     _finalize_paths(resolved, fallback_paths=invocation.fallback_paths)
-
-    resolved.warnings = [
-        resolved.redact_text(message) for message in dict.fromkeys(resolved.warnings)
-    ]
-    resolved.deprecated = [
-        resolved.redact_text(message) for message in dict.fromkeys(resolved.deprecated)
-    ]
 
     if strict and (resolved.warnings or resolved.deprecated):
         msg = (
@@ -251,6 +249,16 @@ def resolve_config(  # noqa: C901
         )
         raise ConfigurationError(msg)
     return resolved
+
+
+def _normalize_messages(resolved: ResolvedConfig) -> None:
+    """Redact and deduplicate diagnostics consistently on success and error paths."""
+    resolved.warnings = [
+        resolved.redact_text(message) for message in dict.fromkeys(resolved.warnings)
+    ]
+    resolved.deprecated = [
+        resolved.redact_text(message) for message in dict.fromkeys(resolved.deprecated)
+    ]
 
 
 def _field_entries(
@@ -432,16 +440,30 @@ def _prepare_value(
 def _convert_entry(
     option: Option[Any], value: Any, entry: RawEntry, resolved: ResolvedConfig
 ) -> Any:
-    """Convert a value with its source context."""
+    """Convert a value, constructing source context only when requested."""
+    converter = option.converter
+    if converter is None:
+        return value
+    if not option._takes_context:
+        return cast("Callable[[Any], Any]", converter)(value)
+
+    def report_deprecation(message: str) -> None:
+        detail = REDACTED if option.secret else resolved.redact_text(message)
+        diagnostic = (
+            f"Configuration option {option.key!r}: {detail} (from {entry.origin})"
+        )
+        diagnostic = resolved.redact_text(diagnostic)
+        if diagnostic not in resolved.deprecated:
+            resolved.deprecated.append(diagnostic)
+
     context = ConversionContext(
         key=option.key,
         origin=entry.origin,
         root=resolved.root,
         base_dir=entry.base_dir or resolved.root,
-        _deprecations=resolved.deprecated,
-        _secret=option.secret,
+        _report_deprecation=report_deprecation,
     )
-    return option._convert_input(value, context)
+    return cast("Callable[[Any, ConversionContext], Any]", converter)(value, context)
 
 
 def _append_unique(current: list[Any], value: Any) -> list[Any]:

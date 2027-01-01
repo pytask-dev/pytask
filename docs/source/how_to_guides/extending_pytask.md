@@ -121,9 +121,11 @@ passes the context when both positional arguments are required. Optional argumen
 requires a nullable type. An explicit `None` from Python goes through the converter. A
 converter must also accept the declared non-null default.
 
-The context provides the canonical key, origin, project root and source directory. Use
-`ctx.deprecate` to report an obsolete input. Pytask includes the source and treats the
-deprecation as an error in strict configuration mode.
+The context provides the canonical key, origin, project root (`ctx.root`) and source
+directory (`ctx.base_dir`). `ctx.root` is the project root. `ctx.base_dir` is the
+configuration file's directory for file values and the project root for other sources.
+Use `ctx.deprecate` to report an obsolete input. Pytask includes the source and treats
+the deprecation as an error in strict configuration mode.
 
 ```python
 from pytask import ConversionContext
@@ -140,9 +142,31 @@ def parse_mode(value: str, ctx: ConversionContext) -> str:
 MODE = Option[str]("plugins.demo.mode", default="standard", converter=parse_mode)
 ```
 
-Use `pytask.resolve_path` as a converter for paths. It resolves file values relative to
-the configuration file and other values relative to the project root, and preserves
-`None`. The context is available to helper functions as well.
+Plugins resolve paths with their own converters. Choose `ctx.base_dir` to resolve
+configuration-file values relative to the configuration file and other values relative
+to the project root, or choose `ctx.root` to always anchor relative paths at the project
+root.
+
+```python title="my_plugin.py"
+from pathlib import Path
+
+from pytask import ConversionContext
+from pytask import Option
+
+
+def resolve_output_path(
+    value: str | Path | None, ctx: ConversionContext
+) -> Path | None:
+    if value is None:
+        return None
+    path = Path(value)
+    return (path if path.is_absolute() else ctx.base_dir / path).resolve()
+
+
+OUTPUT = Option[Path | None](
+    "plugins.demo.output", default=None, converter=resolve_output_path
+)
+```
 
 Pytask reports independent option errors together with their sources before execution.
 Configuration-file values are parsed by pytask rather than Click defaults, so they are

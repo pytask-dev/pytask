@@ -19,7 +19,14 @@ from _pytask.exceptions import ConfigurationError
 from pytask import ConfigSchema
 from pytask import ConversionContext
 from pytask import Option
-from pytask import resolve_path
+from pytask import Origin
+
+
+def _resolve_from_base(value: str | Path | None, ctx: ConversionContext) -> Path | None:
+    if value is None:
+        return None
+    path = Path(value)
+    return (path if path.is_absolute() else ctx.base_dir / path).resolve()
 
 
 def _resolve(tmp_path, option, **kwargs):
@@ -126,12 +133,22 @@ def test_context_is_frozen_and_replace_reinspects(tmp_path):
         ctx.key = "other"
 
 
+def test_manually_constructed_context_ignores_deprecations(tmp_path):
+    ctx = ConversionContext(
+        key="value",
+        origin=Origin("default", "default"),
+        root=tmp_path,
+        base_dir=tmp_path,
+    )
+    ctx.deprecate("No reporter attached")
+
+
 def test_path_bases_by_source(tmp_path):
     root = tmp_path / "project"
     config_dir = root / "config"
     config_dir.mkdir(parents=True)
     option = Option[Path | None](
-        "output", default=Path("default/../out"), converter=resolve_path
+        "output", default=Path("default/../out"), converter=_resolve_from_base
     )
     assert _resolve(root, option).values["output"].value == root / "out"
     for source in ("api_values", "cli_values"):
@@ -146,6 +163,36 @@ def test_path_bases_by_source(tmp_path):
     )
     assert resolved.values["output"].value == config_dir / "relative/file"
     resolved = _resolve(root, option, overrides=["output=relative/file"])
+    assert resolved.values["output"].value == root / "relative/file"
+    for value in (None, tmp_path / "absolute"):
+        resolved = _resolve(root, option, api_values={"output": value})
+        assert resolved.values["output"].value == value
+
+
+def test_plugin_converter_can_anchor_at_project_root(tmp_path):
+    root = tmp_path / "project"
+    config_dir = root / "config"
+    config_dir.mkdir(parents=True)
+
+    def resolve_from_root(
+        value: str | Path | None, ctx: ConversionContext
+    ) -> Path | None:
+        if value is None:
+            return None
+        path = Path(value)
+        return (path if path.is_absolute() else ctx.root / path).resolve()
+
+    option = Option[Path | None](
+        "output", default=Path("default/../out"), converter=resolve_from_root
+    )
+    assert _resolve(root, option).values["output"].value == root / "out"
+    resolved = _resolve(
+        root,
+        option,
+        file_path=config_dir / "pyproject.toml",
+        file_table="tool.pytask",
+        file_values={"output": "relative/file"},
+    )
     assert resolved.values["output"].value == root / "relative/file"
     for value in (None, tmp_path / "absolute"):
         resolved = _resolve(root, option, api_values={"output": value})

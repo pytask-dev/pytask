@@ -29,7 +29,6 @@ if TYPE_CHECKING:
 
     from _pytask.config.runtime import Config
     from pytask import ConversionContext
-    from pytask import resolve_path
 
     def _check_types(config: Config) -> None:
         count = Option[int]("plugins.typed.count", default=3)
@@ -44,8 +43,8 @@ if TYPE_CHECKING:
 
         def contextual_count(value: Any, ctx: ConversionContext) -> int:
             assert_type(ctx.key, str)
-            assert_type(resolve_path("file", ctx), Path)
-            assert_type(resolve_path(None, ctx), None)
+            assert_type(ctx.root, Path)
+            assert_type(ctx.base_dir, Path)
             return int(value)
 
         contextual = Option[int](

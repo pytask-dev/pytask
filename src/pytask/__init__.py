@@ -21,7 +21,6 @@ from _pytask.collect_utils import parse_products_from_task_function
 from _pytask.compat import check_for_optional_program
 from _pytask.compat import import_optional_dependency
 from _pytask.config.runtime import Config
-from _pytask.config.converters import resolve_path
 from _pytask.config.schema import ConfigSchema
 from _pytask.config.schema import ConversionContext
 from _pytask.config.schema import ConfigEntry
@@ -215,7 +214,6 @@ __all__ = [
     "parse_products_from_task_function",
     "parse_warning_filter",
     "remove_marks",
-    "resolve_path",
     "set_marks",
     "storage",
     "task",

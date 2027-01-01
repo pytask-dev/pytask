@@ -10,8 +10,8 @@ from typing import Any
 
 import click
 
+from _pytask.config.converters import _resolve_source_path
 from _pytask.config.converters import parse_bool
-from _pytask.config.converters import resolve_path
 from _pytask.config.schema import ConfigSchema
 from _pytask.config.schema import ConversionContext
 from _pytask.config.schema import Option
@@ -72,15 +72,11 @@ def read_config_file(
 
 @dataclass(frozen=True, kw_only=True)
 class _LegacyOption(Option[Any]):
-    legacy_converter: Callable[[Any, ConversionContext], Any]
     label: str
 
     @property
     def _type_name(self) -> str:
         return self.label
-
-    def _convert_input(self, value: Any, context: ConversionContext, /) -> Any:
-        return self.legacy_converter(value, context)
 
 
 def bind_legacy_parameter(
@@ -106,7 +102,7 @@ def bind_legacy_parameter(
         option = _LegacyOption(
             name,
             _value_type=Any,
-            legacy_converter=_click_converter(param, multiple=multiple),
+            converter=_click_converter(param, multiple=multiple),
             label=_describe_click_type(param),
             default=_clone_config_value(default),
             help=getattr(param, "help", "") or "",
@@ -143,7 +139,7 @@ def _click_converter(  # noqa: C901
             and isinstance(value, (str, Path))
             and (layer == "file" or isinstance(value, Path))
         ):
-            value = resolve_path(value, context)
+            value = _resolve_source_path(value, context)
         # A legacy plugin may accept more than Click infers from its CLI default.
         # For example, pytask-parallel accepts both integers and "auto".
         if layer in {"file", "programmatic"}:
@@ -151,7 +147,11 @@ def _click_converter(  # noqa: C901
         if multiple:
             return [convert_one(v, layer) for v in to_list(value)]
         result = convert_one(value, layer)
-        return resolve_path(result, context) if isinstance(result, Path) else result
+        return (
+            _resolve_source_path(result, context)
+            if isinstance(result, Path)
+            else result
+        )
 
     def convert_one(value: Any, layer: str) -> Any:
         if layer == "cli" and not isinstance(value, str):

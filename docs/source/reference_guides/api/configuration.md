@@ -18,7 +18,6 @@ its source and earlier sources, use `config.get_entry(OPTION)`.
 ::: _pytask.config.schema.ConfigSchema
 ::: _pytask.config.schema.Option
 ::: pytask.ConversionContext
-::: pytask.resolve_path
 
 ## Provenance and resolved configuration
 
