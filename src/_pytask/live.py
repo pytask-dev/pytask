@@ -18,8 +18,10 @@ from rich.style import Style
 from rich.table import Table
 from rich.text import Text
 
+from _pytask.console import SEPARATOR_ICON
 from _pytask.console import console
 from _pytask.console import format_task_name
+from _pytask.console import get_icon
 from _pytask.logging_utils import TaskExecutionStatus
 from _pytask.logging_utils import TaskProgress
 from _pytask.outcomes import CollectionOutcome
@@ -342,7 +344,7 @@ class LiveExecution:
                 parts.append(progress.external_id)
             if self.verbose >= 2 and progress.detail:  # noqa: PLR2004
                 parts.append(progress.detail)
-        return Text(" · ".join(parts))
+        return Text(f" {get_icon(SEPARATOR_ICON)} ".join(parts))
 
     def update_task(self, signature: str, status: TaskExecutionStatus) -> None:
         """Update a single task's status."""

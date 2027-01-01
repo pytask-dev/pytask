@@ -12,8 +12,14 @@ from typing import Literal
 from rich.padding import Padding
 from rich.text import Text
 
+from _pytask.console import ARROW_RIGHT_ICON
+from _pytask.console import BULLET_ICON
+from _pytask.console import CHECK_MARK_ICON
+from _pytask.console import LINE_ICON
+from _pytask.console import VERTICAL_ELLIPSIS_ICON
 from _pytask.console import console
 from _pytask.console import format_task_name
+from _pytask.console import get_icon
 from _pytask.outcomes import TaskOutcome
 from _pytask.pluginmanager import hookimpl
 
@@ -51,25 +57,26 @@ class ChangeReason:
         self, console: Console, options: ConsoleOptions
     ) -> Iterator[RenderableType]:
         """Render the change reason using Rich protocol."""
+        bullet = get_icon(BULLET_ICON)
         if self.reason == "missing":
-            yield Text(f"  • {self.node_name}: Missing")
+            yield Text(f"  {bullet} {self.node_name}: Missing")
         elif self.reason == "unrecorded":
-            yield Text(f"  • {self.node_name}: Not recorded in pytask.lock")
+            yield Text(f"  {bullet} {self.node_name}: Not recorded in pytask.lock")
         elif self.reason == "changed":
             if self.verbose >= 2 and "old_hash" in self.details:  # noqa: PLR2004
-                yield Text(f"  • {self.node_name}: Changed")
+                yield Text(f"  {bullet} {self.node_name}: Changed")
                 yield Text(f"    Previous hash: {self.details['old_hash'][:8]}...")
                 yield Text(f"    Current hash:  {self.details['new_hash'][:8]}...")
             else:
-                yield Text(f"  • {self.node_name}: Changed")
+                yield Text(f"  {bullet} {self.node_name}: Changed")
         elif self.reason == "first_run":
-            yield Text("  • First execution")
+            yield Text(f"  {bullet} First execution")
         elif self.reason == "forced":
-            yield Text("  • Forced execution (--force flag)")
+            yield Text(f"  {bullet} Forced execution (--force flag)")
         elif self.reason == "cascade":
-            yield Text(f"  • Preceding {self.node_name} would be executed")
+            yield Text(f"  {bullet} Preceding {self.node_name} would be executed")
         else:
-            yield Text(f"  • {self.node_name}: {self.reason}")
+            yield Text(f"  {bullet} {self.node_name}: {self.reason}")
 
 
 @dataclass
@@ -86,6 +93,9 @@ class TaskExplanation:
         self, console: Console, options: ConsoleOptions
     ) -> Iterator[RenderableType]:
         """Render the task explanation using Rich protocol."""
+        bullet = get_icon(BULLET_ICON)
+        check_mark = get_icon(CHECK_MARK_ICON)
+
         # Format task name with proper styling and links
         if self.task:
             yield format_task_name(self.task, self.editor_url_scheme)
@@ -94,13 +104,13 @@ class TaskExplanation:
 
         # Add explanation based on outcome
         if self.outcome == TaskOutcome.SKIP_UNCHANGED:
-            yield Text("  ✓ No changes detected")
+            yield Text(f"  {check_mark} No changes detected")
         elif self.outcome == TaskOutcome.PERSISTENCE:
-            yield Text("  • Persisted (products exist, changes ignored)")
+            yield Text(f"  {bullet} Persisted (products exist, changes ignored)")
         elif self.outcome == TaskOutcome.SKIP:
-            yield Text("  • Skipped by marker")
+            yield Text(f"  {bullet} Skipped by marker")
         elif not self.reasons:
-            yield Text("  ✓ No changes detected")
+            yield Text(f"  {check_mark} No changes detected")
         else:
             for reason in self.reasons:
                 reason.verbose = self.verbose
@@ -173,6 +183,8 @@ def _causal_explanations(
         for key, explanation in explanations.items()
     }
     consumers = Counter(parent for group in parents.values() for parent in group)
+    arrow = get_icon(ARROW_RIGHT_ICON)
+    ellipsis = get_icon(VERTICAL_ELLIPSIS_ICON)
     expanded = set()
     for root in sorted(tasks.keys() - consumers.keys(), key=lambda k: tasks[k].name):
         pending = [(root, 0)]
@@ -182,7 +194,9 @@ def _causal_explanations(
             indent = min(depth * 2, 16)
             label = Text(" " * indent)
             if depth:
-                label.append("↳ " if indent == depth * 2 else f"↳ [{depth}] ")
+                label.append(
+                    f"{arrow} " if indent == depth * 2 else f"{arrow} [{depth}] "
+                )
             label.append(format_task_name(tasks[key], editor_url_scheme))
             if key in expanded:
                 label.append(" (shown above)", style="dim")
@@ -201,7 +215,8 @@ def _causal_explanations(
                 if skipped:
                     noun = "task" if skipped == 1 else "tasks"
                     yield Text(
-                        " " * min(indent + 2, 16) + f"⋮ {skipped} intermediate {noun}",
+                        " " * min(indent + 2, 16)
+                        + f"{ellipsis} {skipped} intermediate {noun}",
                         style="dim",
                     )
                 upstream = [parent]
@@ -254,7 +269,7 @@ def pytask_execute_log_end(  # noqa: C901, PLR0915
     if would_execute:
         console.rule(
             Text(
-                "─── Tasks that would be executed",
+                f"{get_icon(LINE_ICON)} Tasks that would be executed",
                 style=TaskOutcome.WOULD_BE_EXECUTED.style,
             ),
             align="left",
@@ -266,7 +281,7 @@ def pytask_execute_log_end(  # noqa: C901, PLR0915
 
     if skipped:
         console.rule(
-            Text("─── Skipped tasks", style=TaskOutcome.SKIP.style),
+            Text(f"{get_icon(LINE_ICON)} Skipped tasks", style=TaskOutcome.SKIP.style),
             align="left",
             style=TaskOutcome.SKIP.style,
         )
@@ -282,7 +297,10 @@ def pytask_execute_log_end(  # noqa: C901, PLR0915
 
     if persisted and verbose >= 2:  # noqa: PLR2004
         console.rule(
-            Text("─── Persisted tasks", style=TaskOutcome.PERSISTENCE.style),
+            Text(
+                f"{get_icon(LINE_ICON)} Persisted tasks",
+                style=TaskOutcome.PERSISTENCE.style,
+            ),
             align="left",
             style=TaskOutcome.PERSISTENCE.style,
         )
@@ -303,7 +321,10 @@ def pytask_execute_log_end(  # noqa: C901, PLR0915
 
     if unchanged and verbose >= 2:  # noqa: PLR2004
         console.rule(
-            Text("─── Tasks with no changes", style=TaskOutcome.SKIP_UNCHANGED.style),
+            Text(
+                f"{get_icon(LINE_ICON)} Tasks with no changes",
+                style=TaskOutcome.SKIP_UNCHANGED.style,
+            ),
             align="left",
             style=TaskOutcome.SKIP_UNCHANGED.style,
         )

@@ -1,5 +1,9 @@
 from __future__ import annotations
 
+import os
+import subprocess
+import textwrap
+
 import pytest
 
 from pytask import ExitCode
@@ -55,3 +59,46 @@ def test_help_texts_are_modified_by_logging_config(runner, tmp_path):
     )
 
     assert "[default: INFO]" in result.output
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        ("--help",),
+        ("build",),
+        ("build", "-s"),
+        ("build", "--explain"),
+        ("clean",),
+        ("collect", "--nodes"),
+        ("lock", "reset", "--help"),
+        ("profile",),
+    ],
+)
+@pytest.mark.parametrize("encoding", ["ascii", "cp1252"])
+def test_commands_work_if_output_is_not_encoded_in_utf_8(tmp_path, command, encoding):
+    """Output is often encoded in cp1252 if it is redirected on Windows."""
+    source = """
+    from pathlib import Path
+
+    def task_example(produces=Path("out.txt")):
+        produces.touch()
+    """
+    tmp_path.joinpath("pyproject.toml").write_text("[tool.pytask.ini_options]")
+    tmp_path.joinpath("task_module.py").write_text(
+        textwrap.dedent(source), encoding="utf-8"
+    )
+
+    result = subprocess.run(
+        ("pytask", *command),
+        cwd=tmp_path,
+        check=False,
+        capture_output=True,
+        env=os.environ | {"PYTHONIOENCODING": encoding},
+    )
+
+    assert result.returncode == ExitCode.OK, result.stdout.decode(encoding)
+    assert result.stderr == b""
+    assert result.stdout.isascii()
+    if command == ("build",):
+        assert tmp_path.joinpath("pytask.lock").exists()
+        assert b"-----" in result.stdout

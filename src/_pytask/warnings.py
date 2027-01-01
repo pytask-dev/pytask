@@ -15,8 +15,10 @@ import click
 from rich.padding import Padding
 from rich.panel import Panel
 
+from _pytask.console import HEART_ICON
 from _pytask.console import console
 from _pytask.console import create_panel_title
+from _pytask.console import get_icon
 from _pytask.pluginmanager import hookimpl
 from _pytask.warnings_utils import WarningReport
 from _pytask.warnings_utils import catch_warnings_for_item
@@ -124,6 +126,6 @@ class _WarningsRenderable:
             yield from locations
             yield Padding.indent(message, 4)
         yield (
-            "[bold red]♥[/bold red] "
+            f"[bold red]{get_icon(HEART_ICON)}[/bold red] "
             "https://pytask-dev.rtfd.io/en/stable/how_to_guides/capture_warnings.html"
         )

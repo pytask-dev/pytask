@@ -25,8 +25,10 @@ from rich.table import Table
 from rich.text import Text
 
 from _pytask import __version__ as version
+from _pytask.console import HEART_ICON
 from _pytask.console import console
 from _pytask.console import create_panel_title
+from _pytask.console import get_icon
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -143,7 +145,8 @@ class ColoredGroup(DefaultGroup):
 
         console.print(
             Padding(
-                "[bold #FF0000]♥[/] [#f2f2f2]https://pytask-dev.readthedocs.io[/]",
+                f"[bold #FF0000]{get_icon(HEART_ICON)}[/] "
+                "[#f2f2f2]https://pytask-dev.readthedocs.io[/]",
                 (0, 3, 0, 0),
             ),
             justify="right",
@@ -225,7 +228,8 @@ class ColoredCommand(Command):
 
         console.print(
             Padding(
-                "[bold #FF0000]♥[/] [#f2f2f2]https://pytask-dev.readthedocs.io[/]",
+                f"[bold #FF0000]{get_icon(HEART_ICON)}[/] "
+                "[#f2f2f2]https://pytask-dev.readthedocs.io[/]",
                 (0, 3, 0, 0),
             ),
             justify="right",

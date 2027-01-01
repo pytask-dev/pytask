@@ -34,6 +34,8 @@ if TYPE_CHECKING:
     from collections.abc import Iterable
     from collections.abc import Sequence
 
+    from rich.align import AlignMethod
+
     from _pytask.node_protocols import PTask
     from _pytask.outcomes import CollectionOutcome
     from _pytask.outcomes import TaskOutcome
@@ -48,6 +50,7 @@ __all__ = [
     "format_strings_as_flat_tree",
     "format_task_name",
     "get_file",
+    "get_icon",
     "render_to_string",
     "unify_styles",
 ]
@@ -63,9 +66,34 @@ function.
 """
 
 ARROW_DOWN_ICON = "⬇"
+ARROW_RIGHT_ICON = "↳"
+BULLET_ICON = "•"
+CHECK_MARK_ICON = "✓"
+ELLIPSIS_ICON = "…"
 FILE_ICON = "📄 "
+HEART_ICON = "♥"
+LINE_ICON = "───"
 PYTHON_ICON = "🐍 "
+SEPARATOR_ICON = "·"
 TASK_ICON = "📝 "
+VERTICAL_ELLIPSIS_ICON = "⋮"
+
+
+_ASCII_FALLBACKS = {
+    ARROW_DOWN_ICON: "v",
+    ARROW_RIGHT_ICON: "->",
+    BULLET_ICON: "*",
+    CHECK_MARK_ICON: "+",
+    ELLIPSIS_ICON: "...",
+    FILE_ICON: "",
+    HEART_ICON: "<3",
+    LINE_ICON: "---",
+    PYTHON_ICON: "",
+    SEPARATOR_ICON: "-",
+    TASK_ICON: "",
+    VERTICAL_ELLIPSIS_ICON: ":",
+}
+"""Dict[str, str]: ASCII fallbacks for outputs which are not encoded in UTF-8."""
 
 
 _EDITOR_URL_SCHEMES: dict[str, str] = {
@@ -96,7 +124,34 @@ theme = Theme(
 )
 
 
-console: Console = Console(theme=theme)
+class _Console(Console):
+    """A console which draws rules in encodings without box-drawing characters."""
+
+    def rule(
+        self,
+        title: str | Text = "",
+        *,
+        characters: str = "─",
+        style: str | Style = "rule.line",
+        align: AlignMethod = "center",
+    ) -> None:
+        """Draw a line with an optional title.
+
+        rich does not fall back to ASCII characters for rules without a title and raises
+        an ``UnicodeEncodeError``. See https://github.com/Textualize/rich/issues/4249.
+
+        """
+        if self.options.ascii_only and not characters.isascii():
+            characters = "-"
+        super().rule(title, characters=characters, style=style, align=align)
+
+
+console: Console = _Console(theme=theme)
+
+
+def get_icon(icon: str) -> str:
+    """Return the icon or its ASCII fallback if the output is not encoded in UTF-8."""
+    return _ASCII_FALLBACKS[icon] if console.options.ascii_only else icon
 
 
 def render_to_string(
