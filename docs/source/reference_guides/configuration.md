@@ -160,12 +160,12 @@ example, `pytask-parallel` uses:
 ```toml
 [tool.pytask.plugins.parallel]
 n_workers = 4
-parallel_backend = "loky"
+backend = "loky"
 ```
 
-Legacy flat plugin keys (such as `n_workers = 4` under `[tool.pytask]`) continue to work
-with a deprecation warning in pytask 0.8 and will be removed in pytask 0.9. Use
-`pytask config migrate` to move them into plugin namespaces.
+Legacy flat plugin keys (such as `n_workers = 4` under `[tool.pytask]`) can continue to
+work with a deprecation warning. Each plugin controls the lifetime of its aliases. Use
+`pytask config migrate` to move recognized keys into plugin namespaces.
 
 ### `filterwarnings`
 
