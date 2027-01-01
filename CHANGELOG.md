@@ -7,9 +7,9 @@ releases are available on [PyPI](https://pypi.org/project/pytask) and
 
 ## 0.8.0 - Unreleased
 
-- `pytask clean` disables destructive modes when task generators are present, since
-  their generated files cannot be identified during collection. Dry runs warn about
-  potentially required files.
+- [#1178](https://github.com/pytask-dev/pytask/pull/1178) disables destructive
+  `pytask clean` modes when task generators are present, since their generated files
+  cannot be identified during collection. Dry runs warn about potentially required files.
 
 - [#1177](https://github.com/pytask-dev/pytask/pull/1177) makes `pytask clean`
   preserve tracked files in Git subprojects and skip nested Git repositories, worktrees,
