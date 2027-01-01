@@ -14,29 +14,41 @@ ulimit -n 4096
 
 ## How to release
 
-The following list covers all steps of a release cycle.
-
-- Start a new release cycle by opening a milestone. Assign all relevant issues and merge
-    requests to this milestone.
+The following list covers all steps of a release cycle. Releases are cut from `main` by
+pushing an annotated tag; hatch-vcs derives the version from the tag, so no version file
+needs updating.
 
 - Every change is pushed to the repository's main branch and will make it into the next
-    release.
+    release. Add entries for user-visible changes to `CHANGELOG.md` under
+    `## <version> - Unreleased` as they are merged.
 
-- Once all additions to a release are merged, prepare `CHANGELOG.md` listing all changes
-    that made it into the release.
+- Once all additions to a release are merged, prepare the release in a pull request.
+    Rename the unreleased changelog heading to `## <version> - YYYY-MM-DD`, review the
+    entries and pull request links, and update the pytask version displayed in the
+    terminal animations under `docs/source/_static/md/` (for example `pytask 0.7.1` and
+    `v0.7.1`). Run `just check` and `just docs`, then merge once CI is green.
 
-- Update the version numbers in the animations if you create a new major or minor
-    release.
+- Before tagging, build a candidate wheel of the release commit and run the test suites
+    of the latest released versions of the pytask-dev plugins (`pytask-julia`,
+    `pytask-latex`, `pytask-parallel`, `pytask-r`, `pytask-stata`, and `pytask-vscode`)
+    against it. Resolve detected incompatibilities before releasing.
 
-- Go to the main branch and set a new tag with `git tag vx.x.x -m "vx.x.x"`. Then, push
-    the tag to the repository.
+- On the updated `main` branch, set a new annotated tag with
+    `git tag vx.x.x -m "vx.x.x"` and push it with `git push origin vx.x.x`.
 
-- Creating a tag will trigger a pipeline that builds the package and uploads it to PyPI,
-    consequently triggering a new release on conda-forge.
+- Creating the tag triggers a pipeline that builds the package, uploads it to PyPI,
+    signs the artifacts with Sigstore, and creates a GitHub release under
+    [releases](https://github.com/pytask-dev/pytask/releases). The PyPI upload also
+    triggers a new release on conda-forge.
 
-    The pipeline also creates a GitHub release under
-    [releases](https://github.com/pytask-dev/pytask/releases). Fill out the release
-    notes.
+- Edit the GitHub release and fill in the release notes summarizing the changes and
+    linking to the full changelog, for example
+    `https://github.com/pytask-dev/pytask/blob/vx.x.x/CHANGELOG.md` and the comparison
+    against the previous tag.
+
+- If any step of the release process fails, including checks, plugin compatibility
+    tests, the publish workflow, or downstream PyPI/conda-forge/GitHub releases, report
+    the failure and coordinate with the maintainer before retrying or changing a tag.
 
 ## Profiling the application
 
