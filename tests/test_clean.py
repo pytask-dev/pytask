@@ -483,3 +483,54 @@ def test_clean_preserves_explicit_path_inside_nested_repository(
     assert result.exit_code == ExitCode.OK
     assert (selected / "tracked.txt").exists()
     assert (selected / "untracked.txt").exists()
+
+
+@pytest.mark.parametrize(
+    "mark",
+    [
+        "",
+        "@mark.skip",
+        "@mark.skipif(True, reason='skip')",
+        "@mark.skipif(False, reason='run')",
+    ],
+)
+@pytest.mark.parametrize("mode", ["dry-run", "force", "interactive"])
+def test_clean_with_task_generator_never_deletes_or_executes(
+    runner, tmp_path, mark, mode
+):
+    source = f"""
+    from pathlib import Path
+    from pytask import mark, task
+
+    {mark}
+    @task(is_generator=True)
+    def task_generate():
+        Path("executed.txt").touch()
+
+        @task
+        def task_child(
+            path=Path("generated_input.txt"), produces=Path("generated_output.txt")
+        ):
+            produces.write_text(path.read_text())
+    """
+    (tmp_path / "task_module.py").write_text(textwrap.dedent(source))
+    for name in ("generated_input.txt", "generated_output.txt", "unknown.txt"):
+        (tmp_path / name).write_text(name)
+
+    result = runner.invoke(
+        cli,
+        ["clean", "--mode", mode, "--directories", tmp_path.as_posix()],
+        input="y\n",
+    )
+
+    assert result.exit_code == (ExitCode.OK if mode == "dry-run" else ExitCode.FAILED)
+    assert "Task generators are present" in result.output
+    assert (tmp_path / "generated_input.txt").read_text() == "generated_input.txt"
+    assert (tmp_path / "generated_output.txt").read_text() == "generated_output.txt"
+    assert (tmp_path / "unknown.txt").exists()
+    assert not (tmp_path / "executed.txt").exists()
+    if mode == "dry-run":
+        assert "Would remove" in result.output
+    else:
+        assert "Destructive cleaning is disabled" in " ".join(result.output.split())
+        assert "Remove " not in result.output

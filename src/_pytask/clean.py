@@ -37,6 +37,7 @@ from _pytask.shared import to_list
 from _pytask.traceback import Traceback
 from _pytask.tree_util import tree_leaves
 from _pytask.tree_util import tree_map_with_path
+from _pytask.typing import is_task_generator
 
 if TYPE_CHECKING:
     from collections.abc import Generator
@@ -49,6 +50,12 @@ class _CleanMode(enum.Enum):
     DRY_RUN = "dry-run"
     FORCE = "force"
     INTERACTIVE = "interactive"
+
+
+_GENERATOR_WARNING = (
+    "Task generators are present. Their generated tasks and files are unknown to "
+    "clean, so the removal list may contain required files."
+)
 
 
 _DEFAULT_EXCLUDE: list[str] = [".git", ".git/*"]
@@ -107,7 +114,7 @@ def pytask_parse_config(config: dict[str, Any]) -> None:
     help="Do not print the names of the removed paths.",
     default=False,
 )
-def clean(**raw_config: Any) -> NoReturn:  # noqa: C901, PLR0912
+def clean(**raw_config: Any) -> NoReturn:
     """Clean the provided paths by removing files unknown to pytask."""
     pm = storage.get()
     raw_config["command"] = "clean"
@@ -126,49 +133,11 @@ def clean(**raw_config: Any) -> NoReturn:  # noqa: C901, PLR0912
             session.hook.pytask_log_session_header(session=session)
             session.hook.pytask_collect(session=session)
 
-            known_paths, protected_directories, git_root = (
-                _collect_all_paths_known_to_pytask(session)
-            )
-            unknown_paths = _find_all_unknown_paths(
-                session,
-                known_paths,
-                protected_directories,
-                git_root,
-            )
-            common_ancestor = find_common_ancestor(
-                *unknown_paths, *session.config["paths"]
-            )
-
-            if unknown_paths:
-                targets = "Files"
-                if session.config["directories"]:
-                    targets += " and directories"
-                console.print(f"\n{targets} which can be removed:\n")
-                for path in unknown_paths:
-                    short_path = relative_to(path, common_ancestor)
-                    if session.config["mode"] == _CleanMode.DRY_RUN:
-                        console.print(f"Would remove {short_path}")
-                    else:
-                        should_be_deleted = session.config[
-                            "mode"
-                        ] == _CleanMode.FORCE or click.confirm(
-                            f"Would you like to remove {short_path}?"
-                        )
-                        if should_be_deleted:
-                            if not session.config["quiet"]:
-                                console.print(f"Remove {short_path}")
-                            if path.is_dir() and not _is_link(path):
-                                shutil.rmtree(path)
-                            else:
-                                path.unlink()
+            if _check_clean_safety(session):
+                _clean_paths(session)
             else:
-                console.print()
-                console.print(
-                    "There are no files and directories which can be deleted."
-                )
-
-            console.print()
-            console.rule(style="default")
+                session.exit_code = ExitCode.FAILED
+                console.rule(style="failed")
 
         except CollectionError:
             session.exit_code = ExitCode.COLLECTION_FAILED
@@ -181,6 +150,65 @@ def clean(**raw_config: Any) -> NoReturn:  # noqa: C901, PLR0912
 
     session.hook.pytask_unconfigure(session=session)
     sys.exit(session.exit_code)
+
+
+def _check_clean_safety(session: Session) -> bool:
+    """Check whether collection provides enough information to clean safely."""
+    if not any(is_task_generator(task) for task in session.tasks):
+        return True
+
+    if session.config["mode"] == _CleanMode.DRY_RUN:
+        console.print(f"[warning]Warning: {_GENERATOR_WARNING}[/warning]")
+        return True
+
+    console.print(
+        f"[warning]Warning: {_GENERATOR_WARNING} "
+        "Destructive cleaning is disabled.[/warning]"
+    )
+    return False
+
+
+def _clean_paths(session: Session) -> None:
+    """Find and optionally remove paths unknown to the collected tasks."""
+    known_paths, protected_directories, git_root = _collect_all_paths_known_to_pytask(
+        session
+    )
+    unknown_paths = _find_all_unknown_paths(
+        session,
+        known_paths,
+        protected_directories,
+        git_root,
+    )
+    common_ancestor = find_common_ancestor(*unknown_paths, *session.config["paths"])
+
+    if unknown_paths:
+        targets = "Files"
+        if session.config["directories"]:
+            targets += " and directories"
+        console.print(f"\n{targets} which can be removed:\n")
+        for path in unknown_paths:
+            short_path = relative_to(path, common_ancestor)
+            if session.config["mode"] == _CleanMode.DRY_RUN:
+                console.print(f"Would remove {short_path}")
+            else:
+                should_be_deleted = session.config[
+                    "mode"
+                ] == _CleanMode.FORCE or click.confirm(
+                    f"Would you like to remove {short_path}?"
+                )
+                if should_be_deleted:
+                    if not session.config["quiet"]:
+                        console.print(f"Remove {short_path}")
+                    if path.is_dir() and not _is_link(path):
+                        shutil.rmtree(path)
+                    else:
+                        path.unlink()
+    else:
+        console.print()
+        console.print("There are no files and directories which can be deleted.")
+
+    console.print()
+    console.rule(style="default")
 
 
 def _collect_all_paths_known_to_pytask(
