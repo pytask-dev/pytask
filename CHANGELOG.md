@@ -7,6 +7,10 @@ releases are available on [PyPI](https://pypi.org/project/pytask) and
 
 ## 0.8.0 - Unreleased
 
+- [#1175](https://github.com/pytask-dev/pytask/pull/1175) fixes `pytask clean`, which
+  removed files matched by a `DirectoryNode` and its `root_dir`, `pytask.lock`, and, by
+  following symbolic links and junctions, files outside the project.
+
 - [#1090](https://github.com/pytask-dev/pytask/pull/1090) and
   [#1091](https://github.com/pytask-dev/pytask/pull/1091) make `pytask --explain`
   trace affected tasks back through all their upstream producers that would run.

@@ -19,18 +19,25 @@ from _pytask.exceptions import CollectionError
 from _pytask.git import get_all_files
 from _pytask.git import get_root
 from _pytask.git import is_git_installed
+from _pytask.lockfile import get_lockfile_paths
 from _pytask.node_protocols import PPathNode
 from _pytask.node_protocols import PTask
 from _pytask.node_protocols import PTaskWithPath
+from _pytask.nodes import DirectoryNode
 from _pytask.outcomes import ExitCode
+from _pytask.parameters import get_linked_paths
 from _pytask.path import find_common_ancestor
+from _pytask.path import is_directory_link
+from _pytask.path import is_non_local_path
 from _pytask.path import relative_to
 from _pytask.pluginmanager import hookimpl
 from _pytask.pluginmanager import storage
+from _pytask.provisional_utils import collect_provisional_nodes
 from _pytask.session import Session
 from _pytask.shared import to_list
 from _pytask.traceback import Traceback
 from _pytask.tree_util import tree_leaves
+from _pytask.tree_util import tree_map_with_path
 
 if TYPE_CHECKING:
     from collections.abc import Generator
@@ -123,7 +130,11 @@ def clean(**raw_config: Any) -> NoReturn:  # noqa: C901, PLR0912
             known_paths = _collect_all_paths_known_to_pytask(session)
             include_directories = session.config["directories"]
             unknown_paths = _find_all_unknown_paths(
-                session, known_paths, session.config["exclude"], include_directories
+                _skip_linked_paths(session.config["paths"]),
+                known_paths,
+                _collect_root_directories_of_directory_nodes(session),
+                session.config["exclude"],
+                include_directories,
             )
             common_ancestor = find_common_ancestor(
                 *unknown_paths, *session.config["paths"]
@@ -147,7 +158,7 @@ def clean(**raw_config: Any) -> NoReturn:  # noqa: C901, PLR0912
                         if should_be_deleted:
                             if not session.config["quiet"]:
                                 console.print(f"Remove {short_path}")
-                            if path.is_dir():
+                            if path.is_dir() and not is_directory_link(path):
                                 shutil.rmtree(path)
                             else:
                                 path.unlink()
@@ -173,6 +184,22 @@ def clean(**raw_config: Any) -> NoReturn:  # noqa: C901, PLR0912
     sys.exit(session.exit_code)
 
 
+def _skip_linked_paths(paths: list[Path]) -> list[Path]:
+    """Skip paths which were passed as links to directories on the command line.
+
+    The paths in the configuration are resolved. Without this step, pytask would clean
+    the target of the link.
+
+    """
+    linked_paths = get_linked_paths(click.get_current_context())
+    for link in linked_paths.values():
+        console.print(
+            f"\nSkip {link} because it is a link to a directory. Pass the target of "
+            "the link to clean it."
+        )
+    return [path for path in paths if path not in linked_paths]
+
+
 def _collect_all_paths_known_to_pytask(session: Session) -> set[Path]:
     """Collect all paths from the session which are known to pytask.
 
@@ -181,7 +208,13 @@ def _collect_all_paths_known_to_pytask(session: Session) -> set[Path]:
     """
     known_files: set[Path] = set()
     for task in session.tasks:
-        known_files.update(_yield_paths_from_task(task))
+        known_files.update(_yield_paths_from_task(session, task))
+    known_files.update(_collect_root_directories_of_directory_nodes(session))
+
+    # If a path goes through a link, its target must be kept as well.
+    known_files.update(
+        [path.resolve() for path in known_files if not is_non_local_path(path)]
+    )
 
     known_directories: set[Path] = set()
     for path in known_files:
@@ -192,6 +225,7 @@ def _collect_all_paths_known_to_pytask(session: Session) -> set[Path]:
     if session.config["config"]:
         known_paths.add(session.config["config"])
     known_paths.add(session.config["root"])
+    known_paths.update(get_lockfile_paths(session.config["root"]))
 
     # Add files tracked by git.
     if is_git_installed():
@@ -207,19 +241,44 @@ def _collect_all_paths_known_to_pytask(session: Session) -> set[Path]:
     return known_paths
 
 
-def _yield_paths_from_task(task: PTask) -> Generator[Path, None, None]:
-    """Yield all paths attached to a task."""
+def _yield_paths_from_task(
+    session: Session, task: PTask
+) -> Generator[Path, None, None]:
+    """Yield all paths attached to a task.
+
+    Provisional nodes are resolved to the files which exist right now.
+
+    """
     if isinstance(task, PTaskWithPath):
         yield task.path
     for attribute in ("depends_on", "produces"):
-        for node in tree_leaves(getattr(task, attribute)):
+        nodes = tree_map_with_path(
+            lambda p, x: collect_provisional_nodes(session, task, x, p),
+            getattr(task, attribute),
+        )
+        for node in tree_leaves(nodes):
             if isinstance(node, PPathNode):
                 yield node.path
 
 
+def _collect_root_directories_of_directory_nodes(session: Session) -> set[Path]:
+    """Collect the root directories of all directory nodes.
+
+    They are needed even if no files match the pattern right now.
+
+    """
+    root_directories: set[Path] = set()
+    for task in session.tasks:
+        for node in tree_leaves((task.depends_on, task.produces)):
+            if isinstance(node, DirectoryNode) and node.root_dir is not None:
+                root_directories.update((node.root_dir, node.root_dir.resolve()))
+    return root_directories
+
+
 def _find_all_unknown_paths(
-    session: Session,
+    paths: Iterable[Path],
     known_paths: set[Path],
+    protected_directories: set[Path],
     exclude: tuple[str, ...],
     include_directories: bool,
 ) -> list[Path]:
@@ -230,8 +289,8 @@ def _find_all_unknown_paths(
 
     """
     recursive_nodes = [
-        _RecursivePathNode.from_path(path, known_paths, exclude)
-        for path in session.config["paths"]
+        _RecursivePathNode.from_path(path, known_paths, protected_directories, exclude)
+        for path in paths
     ]
     return list(
         itertools.chain.from_iterable(
@@ -265,33 +324,51 @@ class _RecursivePathNode:
 
     @classmethod
     def from_path(
-        cls, path: Path, known_paths: Iterable[Path], exclude: tuple[str, ...]
+        cls,
+        path: Path,
+        known_paths: set[Path],
+        protected_directories: set[Path],
+        exclude: tuple[str, ...],
     ) -> _RecursivePathNode:
         """Create a node from a path.
 
         While instantiating the class, subordinate nodes are spawned for all paths
         inside a directory.
 
+        Links to directories are treated like files. Their contents belong to another
+        location, possibly outside the project, and must not be removed.
+
+        Protected directories are kept even if all of their contents are unknown.
+
         """
+        is_link = is_directory_link(path)
+        is_dir = path.is_dir() and not is_link
+        is_file = path.is_file() or (is_link and path.is_dir())
+
         # Spawn subnodes for a directory, but only if the directory is not excluded.
         sub_nodes = (
             [
-                _RecursivePathNode.from_path(p, known_paths, exclude)
+                _RecursivePathNode.from_path(
+                    p, known_paths, protected_directories, exclude
+                )
                 for p in path.iterdir()
             ]
-            if path.is_dir()
+            if is_dir
             # Do not collect sub files and folders for excluded folders.
             and not any(path.match(pattern) for pattern in exclude)
             else []
         )
 
-        is_unknown_file = path.is_file() and not (
+        is_unknown_file = is_file and not (
             path in known_paths
+            # The project might refer to the target instead of the link.
+            or (is_link and path.resolve() in known_paths)
             # Excluded files are also known.
             or any(path.match(pattern) for pattern in exclude)
         )
         is_unknown_directory = (
-            path.is_dir()
+            is_dir
+            and path not in protected_directories
             # True for folders and ignored folders without any sub nodes.
             and all(node.is_unknown for node in sub_nodes)
             # True for not ignored paths.
@@ -299,7 +376,7 @@ class _RecursivePathNode:
         )
         is_unknown = is_unknown_file or is_unknown_directory
 
-        return cls(path, sub_nodes, path.is_dir(), path.is_file(), is_unknown)
+        return cls(path, sub_nodes, is_dir, is_file, is_unknown)
 
     def __repr__(self) -> str:
         return f"<Node at {self.path} is {'unknown' if self.is_unknown else 'known'}>"
