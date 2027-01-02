@@ -191,6 +191,10 @@ def _collect_generated_tasks(
             and isinstance(report.node, PTask)
         ]
         _commit_generated_tasks(session, task, generated_tasks)
+        # A blocked generator also reports WouldBeExecuted. Only a successful
+        # graph update proves that the generator actually registered children.
+        if session._discovery is not None and generated_tasks:
+            session._discovery.expanded.add(task.signature)
         # Generators must run to discover tasks even in simulation modes.
         if session.config["dry_run"] or session.config["explain"]:
             raise WouldBeExecuted

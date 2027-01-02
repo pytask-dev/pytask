@@ -160,7 +160,8 @@ def pytask_execute_task_setup(session: Session, task: PTask) -> None:
     """Check freshness and prepare product paths during legacy setup."""
     if not is_experimental_execution(session.config):
         check_freshness(session, task)
-    create_product_directories(session, task)
+    if session._discovery is None:
+        create_product_directories(session, task)
 
 
 def decide_task(session: Session, task: PTask) -> None:
@@ -405,6 +406,8 @@ def pytask_execute_task_process_report(
 @hookimpl(trylast=True)
 def pytask_execute_task_log_end(session: Session, report: ExecutionReport) -> None:
     """Log task outcome."""
+    if session._discovery is not None:
+        return
     url_style = create_url_style_for_task(
         report.task.function, session.config["editor_url_scheme"]
     )
@@ -434,6 +437,10 @@ def pytask_execute_log_end(session: Session, reports: list[ExecutionReport]) -> 
     session.execution_end = time.time()
 
     counts = count_outcomes(reports, TaskOutcome)
+    # A successful simulation is not a successful cleanup. Some generators
+    # may still be unresolved, and the removal phase has not started yet.
+    if session._discovery is not None and not counts[TaskOutcome.FAIL]:
+        return True
 
     if session.config["show_traceback"]:
         console.print()

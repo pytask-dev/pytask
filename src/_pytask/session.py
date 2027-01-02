@@ -14,6 +14,8 @@ from _pytask.dag_utils import immediate_task_predecessors
 from _pytask.outcomes import ExitCode
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from _pytask.dag_integrity import DAGIntegrity
     from _pytask.node_protocols import PTask
     from _pytask.reports import CollectionReport
@@ -21,6 +23,14 @@ if TYPE_CHECKING:
     from _pytask.reports import ExecutionReport
     from _pytask.scheduler import PScheduler
     from _pytask.warnings_utils import WarningReport
+
+
+@dataclass
+class DiscoveryState:
+    """Track generator expansion and declarations lost during simulation."""
+
+    expanded: set[str] = field(default_factory=set)
+    directory_roots: set[Path] = field(default_factory=set)
 
 
 @dataclass(kw_only=True)
@@ -74,6 +84,9 @@ class Session:
     should_stop: bool = False
     warnings: list[WarningReport] = field(default_factory=list)
 
+    _discovery: DiscoveryState | None = field(
+        default=None, init=False, repr=False, compare=False
+    )
     _dag_integrity: DAGIntegrity | None = field(
         default=None, init=False, repr=False, compare=False
     )

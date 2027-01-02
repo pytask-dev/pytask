@@ -16,12 +16,15 @@ from _pytask.click import ColoredCommand
 from _pytask.click import EnumChoice
 from _pytask.config_utils import get_linked_paths
 from _pytask.console import console
+from _pytask.dag import create_dag
 from _pytask.exceptions import CollectionError
+from _pytask.exceptions import ExecutionError
 from _pytask.git import get_all_files
 from _pytask.git import get_root
 from _pytask.git import has_git_marker
 from _pytask.git import has_git_marker_at
 from _pytask.git import is_git_installed
+from _pytask.lockfile import LockfileState
 from _pytask.lockfile import get_lockfile_paths
 from _pytask.node_protocols import PPathNode
 from _pytask.node_protocols import PTask
@@ -35,6 +38,7 @@ from _pytask.path import relative_to
 from _pytask.pluginmanager import hookimpl
 from _pytask.pluginmanager import storage
 from _pytask.provisional_utils import collect_provisional_nodes
+from _pytask.session import DiscoveryState
 from _pytask.session import Session
 from _pytask.shared import to_list
 from _pytask.traceback import Traceback
@@ -53,12 +57,6 @@ class _CleanMode(enum.Enum):
     DRY_RUN = "dry-run"
     FORCE = "force"
     INTERACTIVE = "interactive"
-
-
-_GENERATOR_WARNING = (
-    "Task generators are present. Their generated tasks and files are unknown to "
-    "clean, so the removal list may contain required files."
-)
 
 
 _DEFAULT_EXCLUDE: list[str] = [".git", ".git/*"]
@@ -136,15 +134,17 @@ def clean(**raw_config: Any) -> NoReturn:
             session.hook.pytask_log_session_header(session=session)
             session.hook.pytask_collect(session=session)
 
-            if _check_clean_safety(session):
-                _clean_paths(session)
-            else:
-                session.exit_code = ExitCode.FAILED
-                console.rule(style="failed")
+            if any(is_task_generator(task) for task in session.tasks):
+                _discover_tasks(session)
+            _clean_paths(session)
 
         except CollectionError:
             session.exit_code = ExitCode.COLLECTION_FAILED
             console.rule(style="failed")
+
+        except ExecutionError:
+            session.exit_code = ExitCode.FAILED
+            console.print("[failed]Task discovery failed. Cleanup aborted.[/failed]")
 
         except Exception:  # noqa: BLE001  # pragma: no cover
             console.print(Traceback(sys.exc_info()))
@@ -155,20 +155,49 @@ def clean(**raw_config: Any) -> NoReturn:
     sys.exit(session.exit_code)
 
 
-def _check_clean_safety(session: Session) -> bool:
-    """Check whether collection provides enough information to clean safely."""
-    if not any(is_task_generator(task) for task in session.tasks):
-        return True
-
-    if session.config["mode"] == _CleanMode.DRY_RUN:
-        console.print(f"[warning]Warning: {_GENERATOR_WARNING}[/warning]")
-        return True
-
-    console.print(
-        f"[warning]Warning: {_GENERATOR_WARNING} "
-        "Destructive cleaning is disabled.[/warning]"
+def _discover_tasks(session: Session) -> None:
+    """Run generators using build simulation before deciding whether to delete."""
+    root = session.config["root"]
+    lockfile, _ = get_lockfile_paths(root)
+    session.config.update(
+        dry_run=True,
+        explain=False,
+        force=False,
+        lockfile_path=lockfile,
+        lockfile_state=LockfileState.from_path(lockfile, root),
     )
-    return False
+    discovery = DiscoveryState()
+    session._discovery = discovery
+    console.print("Running task generators to discover dependencies and products.")
+    session.dag = create_dag(session=session)
+    session.hook.pytask_execute(session=session)
+
+    if (
+        session.n_tasks_failed
+        or session.should_stop
+        or session.exit_code != ExitCode.OK
+    ):
+        raise ExecutionError
+
+    # Include nested generators added while the scheduler was running.
+    unresolved = [
+        task.name
+        for task in session.tasks
+        if is_task_generator(task) and task.signature not in discovery.expanded
+    ]
+    if unresolved:
+        if session.config["mode"] != _CleanMode.DRY_RUN:
+            session.config["mode"] = _CleanMode.DRY_RUN
+            session.exit_code = ExitCode.FAILED
+            console.print(
+                "[warning]Falling back to dry-run. No files will be removed.[/warning]"
+            )
+        console.print(
+            "[warning]Warning: The following generators did not run. "
+            "The preview may include required files.[/warning]"
+        )
+        for name in unresolved:
+            console.print(f"  {name}", markup=False)
 
 
 def _clean_paths(session: Session) -> None:
@@ -186,7 +215,13 @@ def _clean_paths(session: Session) -> None:
         targets = "Files"
         if session.config["directories"]:
             targets += " and directories"
-        console.print(f"\n{targets} which can be removed:\n")
+        if (
+            session._discovery is not None
+            and session.config["mode"] == _CleanMode.DRY_RUN
+        ):
+            console.print(f"\n{targets} in the cleanup preview:\n")
+        else:
+            console.print(f"\n{targets} which can be removed:\n")
         for path in unknown_paths:
             short_path = relative_to(path, common_ancestor)
             if session.config["mode"] == _CleanMode.DRY_RUN:
@@ -240,6 +275,8 @@ def _collect_all_paths_known_to_pytask(
     for task in session.tasks:
         known_files.update(_yield_paths_from_task(session, task))
     known_files.update(_collect_root_directories_of_directory_nodes(session))
+    if session._discovery is not None:
+        known_files.update(session._discovery.directory_roots)
 
     # If a path goes through a link, its target must be kept as well.
     known_files.update(

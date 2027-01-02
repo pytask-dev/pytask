@@ -559,57 +559,6 @@ def test_clean_preserves_explicit_path_inside_nested_repository(
     assert (selected / "untracked.txt").exists()
 
 
-@pytest.mark.parametrize(
-    "mark",
-    [
-        "",
-        "@mark.skip",
-        "@mark.skipif(True, reason='skip')",
-        "@mark.skipif(False, reason='run')",
-    ],
-)
-@pytest.mark.parametrize("mode", ["dry-run", "force", "interactive"])
-def test_clean_with_task_generator_never_deletes_or_executes(
-    runner, tmp_path, mark, mode
-):
-    source = f"""
-    from pathlib import Path
-    from pytask import mark, task
-
-    {mark}
-    @task(is_generator=True)
-    def task_generate():
-        Path("executed.txt").touch()
-
-        @task
-        def task_child(
-            path=Path("generated_input.txt"), produces=Path("generated_output.txt")
-        ):
-            produces.write_text(path.read_text())
-    """
-    (tmp_path / "task_module.py").write_text(textwrap.dedent(source))
-    for name in ("generated_input.txt", "generated_output.txt", "unknown.txt"):
-        (tmp_path / name).write_text(name)
-
-    result = runner.invoke(
-        cli,
-        ["clean", "--mode", mode, "--directories", tmp_path.as_posix()],
-        input="y\n",
-    )
-
-    assert result.exit_code == (ExitCode.OK if mode == "dry-run" else ExitCode.FAILED)
-    assert "Task generators are present" in result.output
-    assert (tmp_path / "generated_input.txt").read_text() == "generated_input.txt"
-    assert (tmp_path / "generated_output.txt").read_text() == "generated_output.txt"
-    assert (tmp_path / "unknown.txt").exists()
-    assert not (tmp_path / "executed.txt").exists()
-    if mode == "dry-run":
-        assert "Would remove" in result.output
-    else:
-        assert "Destructive cleaning is disabled" in " ".join(result.output.split())
-        assert "Remove " not in result.output
-
-
 @pytest.mark.parametrize("flags", [(), ("--directories",)])
 @pytest.mark.parametrize("source", ["cli", "config", "single"])
 @pytest.mark.parametrize("selected", ["link", "link/sub"])
@@ -643,3 +592,191 @@ def test_clean_skips_paths_through_directory_links(
     assert external.read_text() == "original"
     assert (project / "link").exists()
     assert (local / "unknown.txt").exists() == (source == "single")
+
+
+@pytest.fixture(params=[False, True], ids=["legacy", "experimental"])
+def generator_project(tmp_path, request, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "pyproject.toml").write_text(
+        "[tool.pytask.ini_options]\n"
+        f"experimental.execution-engine = {str(request.param).lower()}\n"
+    )
+    for name in ("raw.csv", "out.txt", "unknown.txt"):
+        (tmp_path / name).write_text(name)
+    return tmp_path
+
+
+@pytest.mark.parametrize("mode", ["dry-run", "force", "interactive"])
+@pytest.mark.parametrize(
+    ("mark", "skipped"),
+    [
+        ("", False),
+        ("@mark.skip", True),
+        ("@mark.skipif(True, reason='skip')", True),
+        ("@mark.skipif(False, reason='run')", False),
+    ],
+)
+def test_clean_discovers_generated_files(
+    generator_project, runner, mode, mark, skipped
+):
+    project = generator_project
+    source = f"""
+    from pathlib import Path
+    from pytask import mark, task
+
+    {mark}
+    @task(is_generator=True)
+    def task_generate():
+        @task
+        def task_child(path=Path("raw.csv"), produces=Path("out.txt")):
+            raise AssertionError("Ordinary tasks must not run.")
+    """
+    (project / "task_module.py").write_text(textwrap.dedent(source))
+
+    result = runner.invoke(
+        cli, ["clean", "--mode", mode, "--directories"], input="y\n" * 10
+    )
+
+    fallback = skipped and mode != "dry-run"
+    assert result.exit_code == (ExitCode.FAILED if fallback else ExitCode.OK), (
+        result.output
+    )
+    assert ("Falling back to dry-run" in result.output) == fallback
+    assert ("Would remove" in result.output) == (skipped or mode == "dry-run")
+    assert ("did not run" in result.output) == skipped
+    assert "Succeeded in" not in result.output
+    if skipped:
+        assert "cleanup preview" in result.output
+        assert "Would you like" not in result.output
+    assert (project / "raw.csv").read_text() == "raw.csv"
+    assert (project / "out.txt").read_text() == "out.txt"
+    assert (project / "unknown.txt").exists() == (skipped or mode == "dry-run")
+    if not skipped:
+        assert "raw.csv" not in result.output
+        assert "out.txt" not in result.output
+
+
+@pytest.mark.parametrize("upstream", ["fresh", "stale", "unbuilt"])
+def test_clean_checks_generator_predecessors(generator_project, runner, upstream):
+    project = generator_project
+    source = """
+    from pathlib import Path
+    from pytask import task
+
+    def task_prepare(seed=Path("seed"), produces=Path("manifest")):
+        produces.write_text(seed.read_text())
+
+    @task(is_generator=True)
+    def task_generate(manifest=Path("manifest")):
+        @task
+        def task_child(path=Path(manifest.read_text()), produces=Path("out.txt")):
+            produces.write_text(path.read_text())
+    """
+    (project / "task_module.py").write_text(textwrap.dedent(source))
+    (project / "seed").write_text("raw.csv")
+    if upstream != "unbuilt":
+        build = runner.invoke(cli, ["build"])
+        assert build.exit_code == ExitCode.OK, build.output
+        lock = (project / "pytask.lock").read_bytes()
+    if upstream == "stale":
+        (project / "seed").write_text("unknown.txt")
+
+    result = runner.invoke(cli, ["clean", "--mode", "force"])
+
+    if upstream == "fresh":
+        assert result.exit_code == ExitCode.OK, result.output
+        assert not (project / "unknown.txt").exists()
+    else:
+        assert result.exit_code == ExitCode.FAILED, result.output
+        assert "Falling back to dry-run" in result.output
+        assert "task_generate" in result.output
+        assert "Would remove" in result.output
+        assert (project / "unknown.txt").exists()
+    assert (project / "raw.csv").exists()
+    assert (project / "out.txt").exists()
+    if upstream == "unbuilt":
+        assert not (project / "manifest").exists()
+    else:
+        assert (project / "manifest").read_text() == "raw.csv"
+        assert (project / "pytask.lock").read_bytes() == lock
+    assert not (project / "pytask.lock.journal").exists()
+
+
+@pytest.mark.parametrize("skip_nested", [True, False])
+def test_clean_discovers_nested_generators(generator_project, runner, skip_nested):
+    project = generator_project
+    source = f"""
+    from pathlib import Path
+    from pytask import task, mark
+
+    @task(is_generator=True)
+    def task_outer():
+        @mark.skipif({skip_nested}, reason="paused")
+        @task(is_generator=True)
+        def task_inner():
+            @task
+            def task_child(path=Path("raw.csv"), produces=Path("out.txt")):
+                raise AssertionError
+    """
+    (project / "task_module.py").write_text(textwrap.dedent(source))
+    result = runner.invoke(cli, ["clean", "--mode", "force"])
+
+    assert result.exit_code == (ExitCode.FAILED if skip_nested else ExitCode.OK), (
+        result.output
+    )
+    assert (project / "unknown.txt").exists() == skip_nested
+    assert (project / "raw.csv").exists()
+    assert (project / "out.txt").exists()
+    if skip_nested:
+        assert "task_inner" in result.output
+        assert "Falling back to dry-run" in result.output
+
+
+def test_clean_aborts_failed_discovery(generator_project, runner):
+    project = generator_project
+    source = """
+    from pytask import task
+
+    @task(is_generator=True)
+    def task_generate():
+        raise ValueError("Generator failed")
+    """
+    (project / "task_module.py").write_text(textwrap.dedent(source))
+    result = runner.invoke(cli, ["clean", "--mode", "force"])
+
+    assert result.exit_code == ExitCode.FAILED
+    assert "Generator failed" in result.output
+    assert "Cleanup aborted" in result.output
+    assert "Would remove" not in result.output
+    assert (project / "unknown.txt").exists()
+
+
+def test_clean_preserves_directory_roots_and_build_state(generator_project, runner):
+    project = generator_project
+    (project / "empty").mkdir()
+    source = """
+    from pathlib import Path
+    from typing import Annotated
+    from pytask import DirectoryNode, mark, task
+
+    @mark.persist
+    def task_existing(produces=Path("out.txt")):
+        raise AssertionError
+
+    @task(is_generator=True)
+    def task_generate(
+        paths: Annotated[list[Path], DirectoryNode(root_dir=Path("empty"))],
+    ):
+        @task
+        def task_child(path=Path("raw.csv"), produces=Path("new/out.txt")):
+            raise AssertionError
+    """
+    (project / "task_module.py").write_text(textwrap.dedent(source))
+    result = runner.invoke(cli, ["clean", "--mode", "force", "--directories"])
+
+    assert result.exit_code == ExitCode.OK, result.output
+    assert (project / "empty").is_dir()
+    assert not (project / "new").exists()
+    assert not (project / "pytask.lock").exists()
+    assert not (project / "pytask.lock.journal").exists()
+    assert not (project / "unknown.txt").exists()
