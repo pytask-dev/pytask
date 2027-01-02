@@ -404,7 +404,7 @@ def test_clean_keeps_target_of_explicitly_passed_link(runner, tmp_path, flags):
     )
 
     assert result.exit_code == ExitCode.OK
-    assert "because it is a link to a directory" in " ".join(result.output.split())
+    assert "because it is a link" in " ".join(result.output.split())
     assert link.exists()
     assert shared.joinpath("data.txt").exists()
     assert not project.joinpath("unknown.txt").exists()
@@ -592,3 +592,40 @@ def test_clean_skips_paths_through_directory_links(
     assert external.read_text() == "original"
     assert (project / "link").exists()
     assert (local / "unknown.txt").exists() == (source == "single")
+
+
+def _create_file_link(link, target):
+    try:
+        link.symlink_to(target)
+    except OSError as error:
+        if getattr(error, "winerror", None) == 1314:
+            pytest.skip("Windows requires privileges to create symbolic links.")
+        raise
+
+
+@pytest.mark.parametrize("source", ["cli", "config", "single"])
+@pytest.mark.parametrize("flags", [(), ("--directories",)])
+def test_clean_skips_explicit_file_symlinks(runner, tmp_path, source, flags):
+    project = tmp_path / "project"
+    project.mkdir()
+    target = tmp_path / "external.csv"
+    target.write_text("original")
+    link = project / "link.csv"
+    _create_file_link(link, target)
+    args = ["clean", "--mode", "force", *flags]
+    config = "[tool.pytask.ini_options]\n"
+    if source == "cli":
+        args.append("link.csv")
+    elif source == "config":
+        config += 'paths = ["link.csv"]'
+    else:
+        config += 'paths = "link.csv"'
+    (project / "pyproject.toml").write_text(config)
+
+    with enter_directory(project):
+        result = runner.invoke(cli, args)
+
+    assert result.exit_code == ExitCode.OK, result.output
+    assert target.read_text() == "original"
+    assert link.is_symlink()
+    assert "Skip" in result.output

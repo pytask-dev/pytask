@@ -12,7 +12,7 @@ from click import Context
 
 from _pytask.click import get_command
 from _pytask.config_utils import get_linked_paths
-from _pytask.config_utils import record_directory_link
+from _pytask.config_utils import record_link
 from _pytask.config_utils import set_defaults_from_config
 from _pytask.path import import_path
 from _pytask.pluginmanager import hookimpl
@@ -71,7 +71,7 @@ class _ResolvedPath(click.Path):
         path = super().convert(value, param, ctx)
         if ctx is not None and ctx.info_name == "clean":
             assert isinstance(path, Path)  # The argument uses path_type=Path.
-            record_directory_link(Path(value), path, get_linked_paths(ctx))
+            record_link(Path(value), path, get_linked_paths(ctx))
         return path
 
 
