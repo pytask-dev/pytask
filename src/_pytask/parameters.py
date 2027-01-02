@@ -5,6 +5,7 @@ from __future__ import annotations
 import importlib.util
 from pathlib import Path
 from typing import TYPE_CHECKING
+from typing import Any
 
 import click
 from click import Context
@@ -12,11 +13,13 @@ from click import Context
 from _pytask.click import get_command
 from _pytask.config_utils import set_defaults_from_config
 from _pytask.path import import_path
+from _pytask.path import is_directory_link
 from _pytask.pluginmanager import hookimpl
 from _pytask.pluginmanager import register_hook_impls_from_modules
 from _pytask.pluginmanager import storage
 
 if TYPE_CHECKING:
+    import os
     from collections.abc import Iterable
 
     from pluggy import PluginManager
@@ -54,10 +57,37 @@ _IGNORE_OPTION = click.Option(
 """click.Option: An option for the --ignore flag."""
 
 
+_LINKED_PATHS_KEY = "_pytask.parameters.linked_paths"
+
+
+class _ResolvedPath(click.Path):
+    """A resolved path which remembers whether it was passed as a link."""
+
+    def convert(
+        self,
+        value: str | os.PathLike[str],
+        param: click.Parameter | None,
+        ctx: Context | None,
+    ) -> Any:
+        """Resolve the path and store links to directories in the context."""
+        path = super().convert(value, param, ctx)
+        raw_path = Path(value)
+        # On Windows, the current working directory can be a link itself.
+        is_cwd = raw_path.absolute() == Path.cwd()
+        if ctx is not None and not is_cwd and is_directory_link(raw_path):
+            ctx.meta.setdefault(_LINKED_PATHS_KEY, {})[path] = raw_path
+        return path
+
+
+def get_linked_paths(ctx: Context) -> dict[Path, Path]:
+    """Return a mapping from targets to the links passed on the command line."""
+    return ctx.meta.get(_LINKED_PATHS_KEY, {})
+
+
 _PATH_ARGUMENT = click.Argument(
     ["paths"],
     nargs=-1,
-    type=click.Path(exists=True, resolve_path=True, path_type=Path),
+    type=_ResolvedPath(exists=True, resolve_path=True, path_type=Path),
     is_eager=True,
 )
 """click.Argument: An argument for paths."""

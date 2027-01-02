@@ -8,6 +8,7 @@ import importlib.machinery
 import importlib.util
 import itertools
 import os
+import stat
 import sys
 from pathlib import Path
 from types import ModuleType
@@ -66,6 +67,19 @@ def relative_to(path: Path, source: Path, *, include_source: bool = True) -> Pat
     """
     source_name = source.name if include_source else ""
     return Path(source_name, path.relative_to(source))
+
+
+def is_directory_link(path: Path) -> bool:
+    """Return whether a path is a symbolic link or a junction to a directory."""
+    if not path.is_dir():
+        return False
+    if path.is_symlink():
+        return True
+    # Replace with ``path.is_junction()`` when support for Python 3.11 is dropped.
+    return (
+        sys.platform == "win32"
+        and path.lstat().st_reparse_tag == stat.IO_REPARSE_TAG_MOUNT_POINT
+    )
 
 
 def is_non_local_path(path: NodePath) -> bool:

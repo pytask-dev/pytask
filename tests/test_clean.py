@@ -342,10 +342,6 @@ def test_clean_keeps_lockfile_and_journal(project, runner):
     assert project.joinpath("pytask.lock.journal").exists()
 
 
-@pytest.mark.skipif(
-    sys.platform == "win32" and sys.version_info < (3, 12),
-    reason="Junctions are only detected with Python 3.12 or later.",
-)
 @pytest.mark.parametrize("flags", [(), ("--directories",)])
 def test_clean_removes_link_but_not_its_target(runner, tmp_path, flags):
     shared = tmp_path / "shared"
@@ -365,10 +361,6 @@ def test_clean_removes_link_but_not_its_target(runner, tmp_path, flags):
     assert shared.joinpath("data.txt").exists()
 
 
-@pytest.mark.skipif(
-    sys.platform == "win32" and sys.version_info < (3, 12),
-    reason="Junctions are only detected with Python 3.12 or later.",
-)
 @pytest.mark.parametrize("directory", ["link", "../shared"])
 def test_clean_keeps_link_used_by_task(runner, tmp_path, directory):
     shared = tmp_path / "shared"
@@ -396,3 +388,85 @@ def test_clean_keeps_link_used_by_task(runner, tmp_path, directory):
     assert result.exit_code == ExitCode.OK
     assert link.joinpath("in.txt").exists()
     assert shared.joinpath("other.txt").exists()
+
+
+@pytest.mark.parametrize("flags", [(), ("--directories",)])
+def test_clean_keeps_target_of_explicitly_passed_link(runner, tmp_path, flags):
+    shared = tmp_path / "shared"
+    shared.mkdir()
+    shared.joinpath("data.txt").touch()
+    project = tmp_path / "project"
+    project.mkdir()
+    project.joinpath("unknown.txt").touch()
+    link = tmp_path / "link"
+    _create_directory_link(link, shared)
+
+    result = runner.invoke(
+        cli,
+        ["clean", "--mode", "force", *flags, link.as_posix(), project.as_posix()],
+    )
+
+    assert result.exit_code == ExitCode.OK
+    assert "because it is a link to a directory" in " ".join(result.output.split())
+    assert link.exists()
+    assert shared.joinpath("data.txt").exists()
+    assert not project.joinpath("unknown.txt").exists()
+
+
+@pytest.mark.parametrize("is_link", [False, True])
+@pytest.mark.parametrize("annotation", ["list[Path], {}", "Path, {}, Product"])
+def test_clean_keeps_root_dir_of_directory_node(runner, tmp_path, annotation, is_link):
+    node = 'DirectoryNode(root_dir=Path("nested/data"), pattern="*.txt")'
+    source = f"""
+    from pathlib import Path
+    from typing import Annotated
+    from pytask import DirectoryNode, Product
+
+    def task_example(path: Annotated[{annotation.format(node)}]): ...
+    """
+    tmp_path.joinpath("task_module.py").write_text(textwrap.dedent(source))
+    # The check on Windows resolves links and rejects paths which contain them.
+    tmp_path.joinpath("pyproject.toml").write_text(
+        "[tool.pytask.ini_options]\ncheck_casing_of_paths = false"
+    )
+    nested = tmp_path / "nested"
+    if is_link:
+        tmp_path.joinpath("target").mkdir()
+        _create_directory_link(nested, tmp_path / "target")
+    else:
+        nested.mkdir()
+    data = nested / "data"
+    data.mkdir()
+    data.joinpath("unknown.csv").touch()
+    tmp_path.joinpath("unknown").mkdir()
+
+    for _ in range(2):
+        result = runner.invoke(
+            cli, ["clean", "--mode", "force", "--directories", tmp_path.as_posix()]
+        )
+
+        assert result.exit_code == ExitCode.OK
+        assert data.is_dir()
+        assert not data.joinpath("unknown.csv").exists()
+        assert not tmp_path.joinpath("unknown").exists()
+
+
+def test_clean_keeps_file_used_through_link_in_project(runner, tmp_path):
+    tmp_path.joinpath("pyproject.toml").write_text(
+        "[tool.pytask.ini_options]\ncheck_casing_of_paths = false"
+    )
+    shared = tmp_path / "shared"
+    shared.mkdir()
+    shared.joinpath("in.txt").touch()
+    _create_directory_link(tmp_path / "link", shared)
+    source = """
+    from pathlib import Path
+
+    def task_example(path=Path("link/in.txt"), produces=Path("out.txt")): ...
+    """
+    tmp_path.joinpath("task_module.py").write_text(textwrap.dedent(source))
+
+    result = runner.invoke(cli, ["clean", "--mode", "force", tmp_path.as_posix()])
+
+    assert result.exit_code == ExitCode.OK
+    assert shared.joinpath("in.txt").exists()
