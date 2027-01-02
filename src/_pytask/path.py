@@ -69,15 +69,14 @@ def relative_to(path: Path, source: Path, *, include_source: bool = True) -> Pat
     return Path(source_name, path.relative_to(source))
 
 
-def is_directory_link(path: Path) -> bool:
-    """Return whether a path is a symbolic link or a junction to a directory."""
-    if not path.is_dir():
-        return False
+def is_symlink_or_junction(path: Path) -> bool:
+    """Return whether a path is a symbolic link or a Windows junction."""
     if path.is_symlink():
         return True
     # Replace with ``path.is_junction()`` when support for Python 3.11 is dropped.
     return (
         sys.platform == "win32"
+        and path.is_dir()
         and path.lstat().st_reparse_tag == stat.IO_REPARSE_TAG_MOUNT_POINT
     )
 

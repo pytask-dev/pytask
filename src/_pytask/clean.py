@@ -32,8 +32,8 @@ from _pytask.node_protocols import PTaskWithPath
 from _pytask.nodes import DirectoryNode
 from _pytask.outcomes import ExitCode
 from _pytask.path import find_common_ancestor
-from _pytask.path import is_directory_link
 from _pytask.path import is_non_local_path
+from _pytask.path import is_symlink_or_junction
 from _pytask.path import relative_to
 from _pytask.pluginmanager import hookimpl
 from _pytask.pluginmanager import storage
@@ -235,7 +235,7 @@ def _clean_paths(session: Session) -> None:
                 if should_be_deleted:
                     if not session.config["quiet"]:
                         console.print(f"Remove {short_path}")
-                    if path.is_dir() and not is_directory_link(path):
+                    if path.is_dir() and not is_symlink_or_junction(path):
                         shutil.rmtree(path)
                     else:
                         path.unlink()
@@ -248,7 +248,7 @@ def _clean_paths(session: Session) -> None:
 
 
 def _skip_linked_paths(paths: list[Path]) -> list[Path]:
-    """Skip CLI and configured paths that traverse directory links.
+    """Skip CLI and configured paths that traverse links.
 
     The paths in the configuration are resolved. Without this step, pytask would clean
     the target of the link.
@@ -257,7 +257,7 @@ def _skip_linked_paths(paths: list[Path]) -> list[Path]:
     linked_paths = get_linked_paths(click.get_current_context())
     for link in linked_paths.values():
         console.print(
-            f"\nSkip {link} because it is a link to a directory. Pass the target of "
+            f"\nSkip {link} because it is a link. Pass the target of "
             "the link to clean it."
         )
     return [path for path in paths if path not in linked_paths]
@@ -435,7 +435,7 @@ class _RecursivePathNode:
         Protected directories are kept even if all of their contents are unknown.
 
         """
-        is_link = is_directory_link(path)
+        is_link = is_symlink_or_junction(path)
         is_dir = path.is_dir() and not is_link
         is_file = path.is_file() or (is_link and path.is_dir())
 
