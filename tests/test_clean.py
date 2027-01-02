@@ -6,6 +6,7 @@ import textwrap
 
 import pytest
 
+from _pytask import git
 from _pytask.git import init_repo
 from pytask import ExitCode
 from pytask import cli
@@ -245,25 +246,21 @@ def test_clean_git_files_if_git_is_not_installed(monkeypatch, runner, git_projec
         lambda *x: False,  # noqa: ARG005
     )
 
-    result = runner.invoke(cli, ["clean", git_project.as_posix()])
+    result = runner.invoke(cli, ["clean", "--mode", "force", git_project.as_posix()])
 
-    assert result.exit_code == ExitCode.OK
-    assert "tracked.txt" in result.output
-    assert "in_tracked.txt" not in result.output
-    assert ".git" not in result.output
+    assert result.exit_code == ExitCode.FAILED
+    assert "Git is required" in result.output
+    assert (git_project / "tracked.txt").exists()
 
 
 def test_clean_git_files_if_git_is_installed_but_git_root_is_not_found(
-    monkeypatch, runner, git_project
+    runner, tmp_path
 ):
-    monkeypatch.setattr("_pytask.clean.get_root", lambda x: None)  # noqa: ARG005
-
-    result = runner.invoke(cli, ["clean", git_project.as_posix()])
+    (tmp_path / "unknown.txt").touch()
+    result = runner.invoke(cli, ["clean", "--mode", "force", tmp_path.as_posix()])
 
     assert result.exit_code == ExitCode.OK
-    assert "tracked.txt" in result.output
-    assert "in_tracked.txt" not in result.output
-    assert ".git" not in result.output
+    assert not (tmp_path / "unknown.txt").exists()
 
 
 def _create_directory_link(link, target):
@@ -407,7 +404,7 @@ def test_clean_keeps_target_of_explicitly_passed_link(runner, tmp_path, flags):
     )
 
     assert result.exit_code == ExitCode.OK
-    assert "because it is a link to a directory" in " ".join(result.output.split())
+    assert "because it is a link" in " ".join(result.output.split())
     assert link.exists()
     assert shared.joinpath("data.txt").exists()
     assert not project.joinpath("unknown.txt").exists()
@@ -470,3 +467,165 @@ def test_clean_keeps_file_used_through_link_in_project(runner, tmp_path):
 
     assert result.exit_code == ExitCode.OK
     assert shared.joinpath("in.txt").exists()
+
+
+@pytest.mark.parametrize("flags", [(), ("--directories",)])
+def test_clean_subproject_keeps_git_tracked_files(runner, tmp_path, flags):
+    init_repo(tmp_path)
+    project = tmp_path / "subproject"
+    project.mkdir()
+    (project / "pyproject.toml").write_text("[tool.pytask.ini_options]")
+    (project / "tracked.txt").touch()
+    (project / "unknown.txt").touch()
+    subprocess.run(("git", "add", "subproject/tracked.txt"), cwd=tmp_path, check=True)
+
+    result = runner.invoke(
+        cli, ["clean", "--mode", "force", *flags, project.as_posix()]
+    )
+
+    assert result.exit_code == ExitCode.OK
+    assert (project / "tracked.txt").exists()
+    assert not (project / "unknown.txt").exists()
+
+
+@pytest.mark.parametrize("flags", [(), ("--directories",)])
+@pytest.mark.parametrize("marker", ["directory", "file"])
+def test_clean_preserves_nested_git_repositories(runner, tmp_path, flags, marker):
+    init_repo(tmp_path)
+    parent = tmp_path / "unknown_parent"
+    nested = parent / "nested"
+    nested.mkdir(parents=True)
+    if marker == "directory":
+        init_repo(nested)
+    else:
+        (nested / ".git").write_text("gitdir: ../external-git")
+    (nested / "untracked.txt").touch()
+    (parent / "remove.txt").touch()
+
+    result = runner.invoke(
+        cli, ["clean", "--mode", "force", *flags, tmp_path.as_posix()]
+    )
+
+    assert result.exit_code == ExitCode.OK
+    assert (nested / ".git").exists()
+    assert (nested / "untracked.txt").exists()
+    assert not (parent / "remove.txt").exists()
+
+
+@pytest.mark.parametrize("command", ["rev-parse", "ls-files"])
+def test_clean_fails_closed_when_git_fails(runner, tmp_path, monkeypatch, command):
+    init_repo(tmp_path)
+    (tmp_path / "tracked.txt").touch()
+    subprocess.run(("git", "add", "tracked.txt"), cwd=tmp_path, check=True)
+    original = git.cmd_output
+
+    def failing_command(*args, **kwargs):
+        if args[1] == command:
+            return 1, "", "simulated Git failure"
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(git, "cmd_output", failing_command)
+    result = runner.invoke(cli, ["clean", "--mode", "force", tmp_path.as_posix()])
+
+    assert result.exit_code == ExitCode.FAILED
+    assert "simulated Git failure" in result.output
+    assert (tmp_path / "tracked.txt").exists()
+
+
+@pytest.mark.parametrize("outer_git", [False, True])
+@pytest.mark.parametrize("flags", [(), ("--directories",)])
+def test_clean_preserves_explicit_path_inside_nested_repository(
+    runner, tmp_path, outer_git, flags
+):
+    (tmp_path / "pyproject.toml").write_text("[tool.pytask.ini_options]")
+    if outer_git:
+        init_repo(tmp_path)
+    nested = tmp_path / "nested"
+    nested.mkdir()
+    init_repo(nested)
+    selected = nested / "subdirectory"
+    selected.mkdir()
+    (selected / "tracked.txt").touch()
+    (selected / "untracked.txt").touch()
+    subprocess.run(("git", "add", "subdirectory/tracked.txt"), cwd=nested, check=True)
+
+    result = runner.invoke(
+        cli,
+        ["clean", "--mode", "force", *flags, tmp_path.as_posix(), selected.as_posix()],
+    )
+
+    assert result.exit_code == ExitCode.OK
+    assert (selected / "tracked.txt").exists()
+    assert (selected / "untracked.txt").exists()
+
+
+@pytest.mark.parametrize("flags", [(), ("--directories",)])
+@pytest.mark.parametrize("source", ["cli", "config", "single"])
+@pytest.mark.parametrize("selected", ["link", "link/sub"])
+def test_clean_skips_paths_through_directory_links(
+    runner, tmp_path, flags, source, selected
+):
+    project = tmp_path / "project"
+    local = project / "local"
+    local.mkdir(parents=True)
+    (local / "unknown.txt").touch()
+    shared = tmp_path / "shared"
+    (shared / "sub").mkdir(parents=True)
+    external = shared / "sub" / "raw.csv"
+    external.write_text("original")
+    _create_directory_link(project / "link", shared)
+
+    config = "[tool.pytask.ini_options]\n"
+    args = ["clean", "--mode", "force", *flags]
+    if source == "config":
+        config += f'paths = ["{selected}", "local"]'
+    elif source == "single":
+        config += f'paths = "{selected}"'
+    else:
+        args.extend([selected, "local"])
+    (project / "pyproject.toml").write_text(config)
+
+    with enter_directory(project):
+        result = runner.invoke(cli, args)
+
+    assert result.exit_code == ExitCode.OK, result.output
+    assert external.read_text() == "original"
+    assert (project / "link").exists()
+    assert (local / "unknown.txt").exists() == (source == "single")
+
+
+def _create_file_link(link, target):
+    try:
+        link.symlink_to(target)
+    except OSError as error:
+        if getattr(error, "winerror", None) == 1314:
+            pytest.skip("Windows requires privileges to create symbolic links.")
+        raise
+
+
+@pytest.mark.parametrize("source", ["cli", "config", "single"])
+@pytest.mark.parametrize("flags", [(), ("--directories",)])
+def test_clean_skips_explicit_file_symlinks(runner, tmp_path, source, flags):
+    project = tmp_path / "project"
+    project.mkdir()
+    target = tmp_path / "external.csv"
+    target.write_text("original")
+    link = project / "link.csv"
+    _create_file_link(link, target)
+    args = ["clean", "--mode", "force", *flags]
+    config = "[tool.pytask.ini_options]\n"
+    if source == "cli":
+        args.append("link.csv")
+    elif source == "config":
+        config += 'paths = ["link.csv"]'
+    else:
+        config += 'paths = "link.csv"'
+    (project / "pyproject.toml").write_text(config)
+
+    with enter_directory(project):
+        result = runner.invoke(cli, args)
+
+    assert result.exit_code == ExitCode.OK, result.output
+    assert target.read_text() == "original"
+    assert link.is_symlink()
+    assert "Skip" in result.output

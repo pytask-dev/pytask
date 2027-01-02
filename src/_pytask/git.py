@@ -38,7 +38,11 @@ def zsplit(s: str) -> list[str]:
 
 def get_all_files(cwd: Path | None = None) -> list[Path]:
     """Get all files tracked by git - even new, staged files."""
-    str_paths = zsplit(cmd_output("git", "ls-files", "-z", cwd=cwd)[1])
+    code, stdout, stderr = cmd_output("git", "ls-files", "--full-name", "-z", cwd=cwd)
+    if code:
+        msg = f"Could not list tracked Git files: {stderr.strip()}"
+        raise RuntimeError(msg)
+    str_paths = zsplit(stdout)
     return [Path(x) for x in str_paths]
 
 
@@ -50,10 +54,21 @@ def get_root(cwd: Path) -> Path | None:
     --show-cdup`` to get the appropriate path.
 
     """
-    try:
-        _, stdout, _ = cmd_output("git", "rev-parse", "--show-cdup", cwd=cwd)
-        root = Path(cwd) / stdout.strip()
-    except subprocess.CalledProcessError:  # pragma: no cover
-        # User is not in git repo.
-        root = None
-    return root
+    code, stdout, stderr = cmd_output("git", "rev-parse", "--show-cdup", cwd=cwd)
+    if code:
+        if "not a git repository" in stderr.lower() and not has_git_marker(cwd):
+            return None
+        msg = f"Could not determine Git repository root: {stderr.strip()}"
+        raise RuntimeError(msg)
+    return (cwd / stdout.strip()).resolve()
+
+
+def has_git_marker(path: Path) -> bool:
+    """Check whether a directory or one of its parents contains Git metadata."""
+    return any(has_git_marker_at(parent) for parent in (path, *path.parents))
+
+
+def has_git_marker_at(path: Path) -> bool:
+    """Check for a Git directory or a worktree's Git file."""
+    marker = path / ".git"
+    return marker.exists() or marker.is_symlink()

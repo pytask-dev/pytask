@@ -12,6 +12,7 @@ from typing import cast
 
 import click
 
+from _pytask.path import is_symlink_or_junction
 from _pytask.shared import parse_paths
 from _pytask.shared import to_list
 
@@ -26,6 +27,23 @@ __all__ = [
     "read_config",
     "set_defaults_from_config",
 ]
+
+
+def get_linked_paths(ctx: click.Context) -> dict[Path, Path]:
+    """Map resolved cleanup paths to the links they traverse."""
+    return ctx.meta.setdefault("_pytask.linked_paths", {})
+
+
+def record_link(raw: Path, resolved: Path, links: dict[Path, Path]) -> None:
+    """Check the original path before resolution hides intermediate links."""
+    cwd = Path.cwd()
+    for part in (raw, *raw.parents):
+        # The working directory itself may be a junction on Windows.
+        if part.absolute() == cwd:
+            break
+        if is_symlink_or_junction(part):
+            links[resolved] = part
+            break
 
 
 def set_defaults_from_config(
@@ -77,7 +95,13 @@ def set_defaults_from_config(
     if context.params["config"] is None:
         return None
 
-    config_from_file = read_config(context.params["config"])
+    config_from_file = read_config(
+        context.params["config"], resolve_paths=context.info_name != "clean"
+    )
+    if context.info_name == "clean":
+        for path in to_list(config_from_file.get("paths", [])):
+            raw = Path(path)
+            record_link(raw, raw.resolve(), get_linked_paths(context))
 
     if context.default_map is None:
         context.default_map = {}
@@ -219,7 +243,10 @@ def find_project_root_and_config(
 
 
 def read_config(
-    path: Path, sections: str = "tool.pytask.ini_options"
+    path: Path,
+    sections: str = "tool.pytask.ini_options",
+    *,
+    resolve_paths: bool = True,
 ) -> dict[str, Any]:
     """Read the configuration from a ``*.toml`` file.
 
@@ -245,7 +272,8 @@ def read_config(
         and isinstance(config["paths"], list)
         and all(isinstance(p, str) for p in config["paths"])
     ):
-        config["paths"] = [path.parent.joinpath(p).resolve() for p in config["paths"]]
+        paths = [path.parent / p for p in config["paths"]]
+        config["paths"] = [p.resolve() for p in paths] if resolve_paths else paths
 
     return config
 
