@@ -132,11 +132,7 @@ def clean(**raw_config: Any) -> NoReturn:
     else:
         try:
             session.hook.pytask_log_session_header(session=session)
-            session.hook.pytask_collect(session=session)
-
-            if any(is_task_generator(task) for task in session.tasks):
-                _discover_tasks(session)
-            _clean_paths(session)
+            _collect_and_clean(session)
 
         except CollectionError:
             session.exit_code = ExitCode.COLLECTION_FAILED
@@ -153,6 +149,76 @@ def clean(**raw_config: Any) -> NoReturn:
 
     session.hook.pytask_unconfigure(session=session)
     sys.exit(session.exit_code)
+
+
+@dataclass(eq=False)
+class _GitProtection:
+    """Share repository boundaries between task collection and deletion."""
+
+    root: Path | None
+    tracked: set[Path]
+
+    @classmethod
+    def from_root(cls, root: Path) -> _GitProtection:
+        """Read the Git index before importing any task modules."""
+        if not is_git_installed():
+            if has_git_marker(root):
+                msg = "Git is required to clean a Git repository safely."
+                raise RuntimeError(msg)
+            return cls(None, set())
+
+        git_root = get_root(root)
+        if git_root is None:
+            return cls(None, set())
+        return cls(git_root, {git_root / path for path in get_all_files(git_root)})
+
+    def protects_directory(self, path: Path) -> bool:
+        """Skip Git metadata, nested repositories, worktrees and submodules."""
+        return (
+            path.name.lower() == ".git"
+            or path in self.tracked
+            or (path != self.root and has_git_marker_at(path))
+        )
+
+    def protects_selection(self, path: Path) -> bool:
+        """Check whether an explicit path starts inside another repository."""
+        for parent in (path, *path.parents):
+            if parent == self.root:
+                break
+            if parent.is_dir() and self.protects_directory(parent):
+                return True
+        return False
+
+    @hookimpl(tryfirst=True)
+    def pytask_ignore_collect(self, path: Path) -> bool | None:
+        """Prune protected subtrees before collecting modules or running generators."""
+        if is_symlink_or_junction(path) or (
+            path.is_dir() and self.protects_directory(path)
+        ):
+            return True
+        return None
+
+
+def _collect_and_clean(session: Session) -> None:
+    """Apply the same boundaries before discovery and during removal."""
+    paths = _skip_linked_paths(session.config["paths"])
+    if not paths:
+        return
+
+    git = _GitProtection.from_root(session.config["root"])
+    session.config["paths"] = [p for p in paths if not git.protects_selection(p)]
+    if not session.config["paths"]:
+        return
+
+    pm = session.config["pm"]
+    pm.register(git)
+    try:
+        session.hook.pytask_collect(session=session)
+        if any(is_task_generator(task) for task in session.tasks):
+            _discover_tasks(session)
+    finally:
+        pm.unregister(git)
+    _clean_paths(session, git)
 
 
 def _discover_tasks(session: Session) -> None:
@@ -200,15 +266,10 @@ def _discover_tasks(session: Session) -> None:
             console.print(f"  {name}", markup=False)
 
 
-def _clean_paths(session: Session) -> None:
+def _clean_paths(session: Session, git: _GitProtection) -> None:
     """Find and optionally remove paths unknown to the collected tasks."""
-    known_paths, git_directories, git_root = _collect_all_paths_known_to_pytask(session)
-    unknown_paths = _find_all_unknown_paths(
-        session,
-        known_paths,
-        git_directories,
-        git_root,
-    )
+    known_paths = _collect_all_paths_known_to_pytask(session) | git.tracked
+    unknown_paths = _find_all_unknown_paths(session, known_paths, git)
     common_ancestor = find_common_ancestor(*unknown_paths, *session.config["paths"])
 
     if unknown_paths:
@@ -265,7 +326,7 @@ def _skip_linked_paths(paths: list[Path]) -> list[Path]:
 
 def _collect_all_paths_known_to_pytask(
     session: Session,
-) -> tuple[set[Path], set[Path], Path | None]:
+) -> set[Path]:
     """Collect all paths from the session which are known to pytask.
 
     Paths belong to tasks and nodes and configuration values.
@@ -294,26 +355,7 @@ def _collect_all_paths_known_to_pytask(
     known_paths.add(session.config["root"])
     known_paths.update(get_lockfile_paths(session.config["root"]))
 
-    # Add files tracked by git.
-    git_root = None
-    git_directories: set[Path] = set()
-    if is_git_installed():
-        git_root = get_root(session.config["root"])
-        if git_root is not None:
-            paths_known_by_git = get_all_files(git_root)
-            absolute_paths_known_by_git = [
-                git_root.joinpath(p) for p in paths_known_by_git
-            ]
-            known_paths.update(absolute_paths_known_by_git)
-            git_directories.update(
-                path for path in absolute_paths_known_by_git if path.is_dir()
-            )
-            known_paths.add(git_root / ".git")
-    elif has_git_marker(session.config["root"]):
-        msg = "Git is required to clean a Git repository safely."
-        raise RuntimeError(msg)
-
-    return known_paths, git_directories, git_root
+    return known_paths
 
 
 def _yield_paths_from_task(
@@ -353,8 +395,7 @@ def _collect_root_directories_of_directory_nodes(session: Session) -> set[Path]:
 def _find_all_unknown_paths(
     session: Session,
     known_paths: set[Path],
-    git_directories: set[Path],
-    git_root: Path | None,
+    git: _GitProtection,
 ) -> list[Path]:
     """Find all unknown paths.
 
@@ -367,11 +408,9 @@ def _find_all_unknown_paths(
             path,
             known_paths,
             session.config["exclude"],
-            git_directories,
-            git_root,
+            git,
         )
-        for path in _skip_linked_paths(session.config["paths"])
-        if not _is_inside_other_git_repository(path, git_root)
+        for path in session.config["paths"]
     ]
     return list(
         itertools.chain.from_iterable(
@@ -383,16 +422,6 @@ def _find_all_unknown_paths(
             ]
         )
     )
-
-
-def _is_inside_other_git_repository(path: Path, git_root: Path | None) -> bool:
-    """Protect repositories even when a requested path starts inside one."""
-    for parent in (path, *path.parents):
-        if parent.name.lower() == ".git":
-            return True
-        if has_git_marker_at(parent):
-            return parent != git_root
-    return False
 
 
 @dataclass(repr=False)
@@ -421,8 +450,7 @@ class _RecursivePathNode:
         path: Path,
         known_paths: Iterable[Path],
         exclude: tuple[str, ...],
-        git_directories: set[Path],
-        git_root: Path | None,
+        git: _GitProtection,
     ) -> _RecursivePathNode:
         """Create a node from a path.
 
@@ -441,9 +469,7 @@ class _RecursivePathNode:
 
         # A nested repository, worktree or submodule owns its contents. Never
         # descend into it or remove a parent directory containing it.
-        if is_dir and (
-            path in git_directories or (path != git_root and has_git_marker_at(path))
-        ):
+        if is_dir and git.protects_directory(path):
             return cls(path, [], is_dir, is_file, False)
 
         # Spawn subnodes for a directory, but only if the directory is not excluded.
@@ -453,8 +479,7 @@ class _RecursivePathNode:
                     p,
                     known_paths,
                     exclude,
-                    git_directories,
-                    git_root,
+                    git,
                 )
                 for p in path.iterdir()
             ]

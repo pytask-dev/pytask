@@ -817,3 +817,93 @@ def test_clean_preserves_directory_roots_and_build_state(generator_project, runn
     assert not (project / "pytask.lock").exists()
     assert not (project / "pytask.lock.journal").exists()
     assert not (project / "unknown.txt").exists()
+
+
+@pytest.mark.parametrize("mode", ["dry-run", "force"])
+@pytest.mark.parametrize(
+    "selection",
+    ["cli", "config", "parent", "file", "nested", "worktree", "nested-child"],
+)
+def test_clean_restricts_discovery_to_cleanup_paths(tmp_path, runner, mode, selection):
+    project = tmp_path / "project"
+    project.mkdir()
+    protected = tmp_path / "external"
+    config = "[tool.pytask.ini_options]\n"
+    args = ["clean", "--mode", mode]
+    if selection in ("nested", "worktree", "nested-child"):
+        protected = project / "nested"
+        protected.mkdir()
+        if selection == "worktree":
+            (protected / ".git").write_text("gitdir: ../metadata")
+        else:
+            init_repo(protected)
+        if selection == "nested-child":
+            protected = protected / "sub"
+            protected.mkdir()
+            args.extend([".", "nested/sub"])
+    else:
+        protected.mkdir()
+        if selection != "file":
+            _create_directory_link(project / "link", protected)
+        if selection == "cli":
+            args.append("link")
+        elif selection == "config":
+            config += 'paths = ["link"]'
+
+    (project / "pyproject.toml").write_text(config)
+    source = """
+    from pathlib import Path
+    from pytask import task
+
+    Path(__file__).with_name("imported").touch()
+
+    @task(is_generator=True)
+    def task_generate():
+        Path(__file__).with_name("executed").touch()
+
+        @task
+        def task_child():
+            pass
+    """
+    module = protected / "task_outside.py"
+    module.write_text(textwrap.dedent(source))
+    if selection == "file":
+        _create_file_link(project / "task_link.py", module)
+    with enter_directory(project):
+        result = runner.invoke(cli, args)
+
+    assert not (protected / "imported").exists()
+    assert not (protected / "executed").exists()
+    assert not (project / "imported").exists()
+    assert not (project / "executed").exists()
+    assert result.exit_code == ExitCode.OK, result.output
+    assert "Running task generators" not in result.output
+    assert module.exists()
+    assert not (protected / ".pytask").exists()
+
+
+def test_clean_discovers_only_local_generators(generator_project, runner):
+    project = generator_project
+    external = project.with_name(f"{project.name}-external")
+    external.mkdir()
+    _create_directory_link(project / "link", external)
+    (external / "task_external.py").write_text("raise AssertionError")
+    source = """
+    from pathlib import Path
+    from pytask import task
+
+    @task(is_generator=True)
+    def task_local():
+        @task
+        def task_child(path=Path("raw.csv"), produces=Path("out.txt")):
+            raise AssertionError
+    """
+    (project / "task_local.py").write_text(textwrap.dedent(source))
+
+    result = runner.invoke(cli, ["clean", "--mode", "force", ".", "link"])
+
+    assert result.exit_code == ExitCode.OK, result.output
+    assert (project / "raw.csv").exists()
+    assert (project / "out.txt").exists()
+    assert not (project / "unknown.txt").exists()
+    assert (external / "task_external.py").exists()

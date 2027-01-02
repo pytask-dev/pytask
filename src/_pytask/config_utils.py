@@ -46,6 +46,18 @@ def record_link(raw: Path, resolved: Path, links: dict[Path, Path]) -> None:
             break
 
 
+def _find_cli_root_and_config(
+    context: click.Context, paths: list[Path]
+) -> tuple[Path, Path | None]:
+    """Avoid loading project configuration from a target that clean will skip."""
+    if context.info_name == "clean":
+        linked = get_linked_paths(context)
+        paths = [path for path in paths if path not in linked]
+        if not paths:
+            return Path.cwd(), None
+    return find_project_root_and_config(paths)
+
+
 def set_defaults_from_config(
     context: click.Context,
     param: click.Parameter,  # noqa: ARG001
@@ -90,7 +102,7 @@ def set_defaults_from_config(
         (
             context.params["root"],
             context.params["config"],
-        ) = find_project_root_and_config(context.params["paths"])
+        ) = _find_cli_root_and_config(context, context.params["paths"])
 
     if context.params["config"] is None:
         return None
