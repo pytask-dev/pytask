@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import enum
 import itertools
-import os
 import shutil
 import sys
 from dataclasses import dataclass
@@ -26,8 +25,12 @@ from _pytask.lockfile import get_lockfile_paths
 from _pytask.node_protocols import PPathNode
 from _pytask.node_protocols import PTask
 from _pytask.node_protocols import PTaskWithPath
+from _pytask.nodes import DirectoryNode
 from _pytask.outcomes import ExitCode
+from _pytask.parameters import get_linked_paths
 from _pytask.path import find_common_ancestor
+from _pytask.path import is_directory_link
+from _pytask.path import is_non_local_path
 from _pytask.path import relative_to
 from _pytask.pluginmanager import hookimpl
 from _pytask.pluginmanager import storage
@@ -126,13 +129,13 @@ def clean(**raw_config: Any) -> NoReturn:  # noqa: C901, PLR0912
             session.hook.pytask_log_session_header(session=session)
             session.hook.pytask_collect(session=session)
 
-            known_paths, protected_directories, git_root = (
-                _collect_all_paths_known_to_pytask(session)
+            known_paths, git_directories, git_root = _collect_all_paths_known_to_pytask(
+                session
             )
             unknown_paths = _find_all_unknown_paths(
                 session,
                 known_paths,
-                protected_directories,
+                git_directories,
                 git_root,
             )
             common_ancestor = find_common_ancestor(
@@ -157,7 +160,7 @@ def clean(**raw_config: Any) -> NoReturn:  # noqa: C901, PLR0912
                         if should_be_deleted:
                             if not session.config["quiet"]:
                                 console.print(f"Remove {short_path}")
-                            if path.is_dir() and not _is_link(path):
+                            if path.is_dir() and not is_directory_link(path):
                                 shutil.rmtree(path)
                             else:
                                 path.unlink()
@@ -183,6 +186,22 @@ def clean(**raw_config: Any) -> NoReturn:  # noqa: C901, PLR0912
     sys.exit(session.exit_code)
 
 
+def _skip_linked_paths(paths: list[Path]) -> list[Path]:
+    """Skip paths which were passed as links to directories on the command line.
+
+    The paths in the configuration are resolved. Without this step, pytask would clean
+    the target of the link.
+
+    """
+    linked_paths = get_linked_paths(click.get_current_context())
+    for link in linked_paths.values():
+        console.print(
+            f"\nSkip {link} because it is a link to a directory. Pass the target of "
+            "the link to clean it."
+        )
+    return [path for path in paths if path not in linked_paths]
+
+
 def _collect_all_paths_known_to_pytask(
     session: Session,
 ) -> tuple[set[Path], set[Path], Path | None]:
@@ -194,6 +213,12 @@ def _collect_all_paths_known_to_pytask(
     known_files: set[Path] = set()
     for task in session.tasks:
         known_files.update(_yield_paths_from_task(session, task))
+    known_files.update(_collect_root_directories_of_directory_nodes(session))
+
+    # If a path goes through a link, its target must be kept as well.
+    known_files.update(
+        [path.resolve() for path in known_files if not is_non_local_path(path)]
+    )
 
     known_directories: set[Path] = set()
     for path in known_files:
@@ -208,7 +233,7 @@ def _collect_all_paths_known_to_pytask(
 
     # Add files tracked by git.
     git_root = None
-    protected_directories: set[Path] = set()
+    git_directories: set[Path] = set()
     if is_git_installed():
         git_root = get_root(session.config["root"])
         if git_root is not None:
@@ -217,7 +242,7 @@ def _collect_all_paths_known_to_pytask(
                 git_root.joinpath(p) for p in paths_known_by_git
             ]
             known_paths.update(absolute_paths_known_by_git)
-            protected_directories.update(
+            git_directories.update(
                 path for path in absolute_paths_known_by_git if path.is_dir()
             )
             known_paths.add(git_root / ".git")
@@ -225,7 +250,7 @@ def _collect_all_paths_known_to_pytask(
         msg = "Git is required to clean a Git repository safely."
         raise RuntimeError(msg)
 
-    return known_paths, protected_directories, git_root
+    return known_paths, git_directories, git_root
 
 
 def _yield_paths_from_task(
@@ -248,10 +273,24 @@ def _yield_paths_from_task(
                 yield node.path
 
 
+def _collect_root_directories_of_directory_nodes(session: Session) -> set[Path]:
+    """Collect the root directories of all directory nodes.
+
+    They are needed even if no files match the pattern right now.
+
+    """
+    root_directories: set[Path] = set()
+    for task in session.tasks:
+        for node in tree_leaves((task.depends_on, task.produces)):
+            if isinstance(node, DirectoryNode) and node.root_dir is not None:
+                root_directories.update((node.root_dir, node.root_dir.resolve()))
+    return root_directories
+
+
 def _find_all_unknown_paths(
     session: Session,
     known_paths: set[Path],
-    protected_directories: set[Path],
+    git_directories: set[Path],
     git_root: Path | None,
 ) -> list[Path]:
     """Find all unknown paths.
@@ -265,10 +304,10 @@ def _find_all_unknown_paths(
             path,
             known_paths,
             session.config["exclude"],
-            protected_directories,
+            git_directories,
             git_root,
         )
-        for path in session.config["paths"]
+        for path in _skip_linked_paths(session.config["paths"])
         if not _is_inside_other_git_repository(path, git_root)
     ]
     return list(
@@ -291,13 +330,6 @@ def _is_inside_other_git_repository(path: Path, git_root: Path | None) -> bool:
         if has_git_marker_at(parent):
             return parent != git_root
     return False
-
-
-def _is_link(path: Path) -> bool:
-    """Return whether the path is a symbolic link or a junction on Windows."""
-    return path.is_symlink() or (
-        sys.version_info >= (3, 12) and os.path.isjunction(path)
-    )
 
 
 @dataclass(repr=False)
@@ -326,7 +358,7 @@ class _RecursivePathNode:
         path: Path,
         known_paths: Iterable[Path],
         exclude: tuple[str, ...],
-        protected_directories: set[Path],
+        git_directories: set[Path],
         git_root: Path | None,
     ) -> _RecursivePathNode:
         """Create a node from a path.
@@ -337,16 +369,17 @@ class _RecursivePathNode:
         Links to directories are treated like files. Their contents belong to another
         location, possibly outside the project, and must not be removed.
 
+        Protected directories are kept even if all of their contents are unknown.
+
         """
-        is_link = _is_link(path)
+        is_link = is_directory_link(path)
         is_dir = path.is_dir() and not is_link
         is_file = path.is_file() or (is_link and path.is_dir())
 
         # A nested repository, worktree or submodule owns its contents. Never
         # descend into it or remove a parent directory containing it.
         if is_dir and (
-            path in protected_directories
-            or (path != git_root and has_git_marker_at(path))
+            path in git_directories or (path != git_root and has_git_marker_at(path))
         ):
             return cls(path, [], is_dir, is_file, False)
 
@@ -354,7 +387,11 @@ class _RecursivePathNode:
         sub_nodes = (
             [
                 _RecursivePathNode.from_path(
-                    p, known_paths, exclude, protected_directories, git_root
+                    p,
+                    known_paths,
+                    exclude,
+                    git_directories,
+                    git_root,
                 )
                 for p in path.iterdir()
             ]
@@ -373,6 +410,7 @@ class _RecursivePathNode:
         )
         is_unknown_directory = (
             is_dir
+            and path not in known_paths
             # True for folders and ignored folders without any sub nodes.
             and all(node.is_unknown for node in sub_nodes)
             # True for not ignored paths.

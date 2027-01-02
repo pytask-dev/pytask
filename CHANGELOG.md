@@ -12,8 +12,8 @@ releases are available on [PyPI](https://pypi.org/project/pytask) and
   and submodules. Cleaning stops if Git cannot be queried safely.
 
 - [#1175](https://github.com/pytask-dev/pytask/pull/1175) fixes `pytask clean`, which
-  removed files matched by a `DirectoryNode`, `pytask.lock`, and, by following symbolic
-  links, files outside the project.
+  removed files matched by a `DirectoryNode` and its `root_dir`, `pytask.lock`, and, by
+  following symbolic links and junctions, files outside the project.
 
 - [#1090](https://github.com/pytask-dev/pytask/pull/1090) and
   [#1091](https://github.com/pytask-dev/pytask/pull/1091) make `pytask --explain`
