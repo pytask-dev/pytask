@@ -557,3 +557,38 @@ def test_clean_preserves_explicit_path_inside_nested_repository(
     assert result.exit_code == ExitCode.OK
     assert (selected / "tracked.txt").exists()
     assert (selected / "untracked.txt").exists()
+
+
+@pytest.mark.parametrize("flags", [(), ("--directories",)])
+@pytest.mark.parametrize("source", ["cli", "config", "single"])
+@pytest.mark.parametrize("selected", ["link", "link/sub"])
+def test_clean_skips_paths_through_directory_links(
+    runner, tmp_path, flags, source, selected
+):
+    project = tmp_path / "project"
+    local = project / "local"
+    local.mkdir(parents=True)
+    (local / "unknown.txt").touch()
+    shared = tmp_path / "shared"
+    (shared / "sub").mkdir(parents=True)
+    external = shared / "sub" / "raw.csv"
+    external.write_text("original")
+    _create_directory_link(project / "link", shared)
+
+    config = "[tool.pytask.ini_options]\n"
+    args = ["clean", "--mode", "force", *flags]
+    if source == "config":
+        config += f'paths = ["{selected}", "local"]'
+    elif source == "single":
+        config += f'paths = "{selected}"'
+    else:
+        args.extend([selected, "local"])
+    (project / "pyproject.toml").write_text(config)
+
+    with enter_directory(project):
+        result = runner.invoke(cli, args)
+
+    assert result.exit_code == ExitCode.OK, result.output
+    assert external.read_text() == "original"
+    assert (project / "link").exists()
+    assert (local / "unknown.txt").exists() == (source == "single")

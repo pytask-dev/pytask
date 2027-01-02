@@ -14,6 +14,7 @@ import click
 
 from _pytask.click import ColoredCommand
 from _pytask.click import EnumChoice
+from _pytask.config_utils import get_linked_paths
 from _pytask.console import console
 from _pytask.exceptions import CollectionError
 from _pytask.git import get_all_files
@@ -27,7 +28,6 @@ from _pytask.node_protocols import PTask
 from _pytask.node_protocols import PTaskWithPath
 from _pytask.nodes import DirectoryNode
 from _pytask.outcomes import ExitCode
-from _pytask.parameters import get_linked_paths
 from _pytask.path import find_common_ancestor
 from _pytask.path import is_directory_link
 from _pytask.path import is_non_local_path
@@ -187,7 +187,7 @@ def clean(**raw_config: Any) -> NoReturn:  # noqa: C901, PLR0912
 
 
 def _skip_linked_paths(paths: list[Path]) -> list[Path]:
-    """Skip paths which were passed as links to directories on the command line.
+    """Skip CLI and configured paths that traverse directory links.
 
     The paths in the configuration are resolved. Without this step, pytask would clean
     the target of the link.
