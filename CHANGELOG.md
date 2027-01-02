@@ -7,6 +7,9 @@ releases are available on [PyPI](https://pypi.org/project/pytask) and
 
 ## 0.8.0 - Unreleased
 
+- CLI help now wraps long options and examples instead of truncating them. Paired
+  flags can wrap at the slash, keeping both names readable on narrow terminals.
+
 - [#1176](https://github.com/pytask-dev/pytask/pull/1176) fixes an `UnicodeEncodeError`
   when the output is not encoded in UTF-8, for example, when redirecting it to a file on
   Windows. Successful builds exited with code 1 and did not write `pytask.lock`. Lines

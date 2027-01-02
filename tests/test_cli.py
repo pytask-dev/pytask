@@ -102,3 +102,23 @@ def test_commands_work_if_output_is_not_encoded_in_utf_8(tmp_path, command, enco
     if command == ("build",):
         assert tmp_path.joinpath("pytask.lock").exists()
         assert b"-----" in result.stdout
+
+
+@pytest.mark.parametrize("width", [80, 120])
+def test_build_help_wraps_paired_options(tmp_path, width):
+    """Keep both option names readable without a Unicode ellipsis."""
+    result = subprocess.run(
+        ("pytask", "build", "--help"),
+        cwd=tmp_path,
+        check=False,
+        capture_output=True,
+        env=os.environ | {"PYTHONIOENCODING": "ascii", "COLUMNS": str(width)},
+    )
+
+    assert result.returncode == ExitCode.OK, result.stderr
+    lines = result.stdout.decode("ascii").splitlines()
+    index = next(i for i, line in enumerate(lines) if "--show-traceback /" in line)
+    if width == 80:
+        assert "--show-no-traceback" in lines[index + 1]
+    else:
+        assert "--show-traceback / --show-no-traceback" in lines[index]

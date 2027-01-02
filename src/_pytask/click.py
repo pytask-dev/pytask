@@ -21,6 +21,7 @@ from click_default_group import DefaultGroup
 from rich.highlighter import RegexHighlighter
 from rich.padding import Padding
 from rich.panel import Panel
+from rich.table import Column
 from rich.table import Table
 from rich.text import Text
 
@@ -240,7 +241,14 @@ def _print_options(group_or_command: Command | DefaultGroup, ctx: Context) -> No
     """Print options formatted with a table in a panel."""
     highlighter = _OptionHighlighter()
 
-    options_table = Table(highlight=True, box=None, show_header=False)
+    options_table = Table(
+        Column(overflow="fold"),  # Short option.
+        Column(overflow="fold"),  # Long option and metavar.
+        Column(overflow="fold"),  # Help text.
+        highlight=True,
+        box=None,
+        show_header=False,
+    )
 
     for param in group_or_command.get_params(ctx):
         if isinstance(param, click.Argument):
@@ -258,7 +266,7 @@ def _print_options(group_or_command: Command | DefaultGroup, ctx: Context) -> No
             opt2 = highlighter(param.opts[1])
         elif len(param.opts) == 1 == len(param.secondary_opts):
             opt1 = Text("")
-            opt2 = highlighter(param.opts[0] + "/" + param.secondary_opts[0])
+            opt2 = highlighter(param.opts[0] + " / " + param.secondary_opts[0])
         elif "--" in param.opts[0]:
             opt1 = Text("")
             opt2 = highlighter(param.opts[0])
