@@ -66,7 +66,7 @@ def pytask_post_parse(config: dict[str, Any]) -> None:
     live_manager = LiveManager()
     config["pm"].register(live_manager, "live_manager")
 
-    if config["verbose"] >= 1:
+    if config["verbose"] >= 1 and config.get("command") != "clean":
         live_execution = LiveExecution(
             live_manager=live_manager,
             n_entries_in_table=config["n_entries_in_table"],

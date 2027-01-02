@@ -7,6 +7,12 @@ releases are available on [PyPI](https://pypi.org/project/pytask) and
 
 ## 0.8.0 - Unreleased
 
+- [#1178](https://github.com/pytask-dev/pytask/pull/1178) runs task generators during
+  `pytask clean`, including dry runs, to protect generated dependencies and products.
+  If a generator is skipped or blocked, destructive modes fall back to a preview and
+  exit with an error. Failed discovery stops cleanup. Cleanup skips links and protected
+  Git repositories before importing task modules or running generators.
+
 - [#1177](https://github.com/pytask-dev/pytask/pull/1177) makes `pytask clean`
   preserve tracked files in Git subprojects and skip nested Git repositories, worktrees,
   and submodules. It skips command-line and configured paths that pass through

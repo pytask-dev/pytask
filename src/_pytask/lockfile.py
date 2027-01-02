@@ -361,6 +361,9 @@ class LockfileState:
         return set(self._task_index)
 
     def update_task(self, session: Session, task: PTask) -> None:
+        # Discovery reads build state but must never journal persisted tasks.
+        if session._discovery is not None:
+            return
         entry = _build_task_entry(session, task, self.root)
         if entry is None:
             return

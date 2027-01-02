@@ -55,6 +55,13 @@ def collect_provisional_nodes(
 
     # Collect provisional nodes and receive raw nodes.
     provisional_nodes = node.collect()
+    # Setup replaces a DirectoryNode with its matches, which may be empty.
+    if (
+        session._discovery is not None
+        and isinstance(node, DirectoryNode)
+        and node.root_dir is not None
+    ):
+        session._discovery.directory_roots.add(node.root_dir)
 
     if session._dag_integrity and not product and type(node) is DirectoryNode:
         session._dag_integrity.directories.append(

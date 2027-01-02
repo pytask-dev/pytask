@@ -16,12 +16,15 @@ from _pytask.click import ColoredCommand
 from _pytask.click import EnumChoice
 from _pytask.config_utils import get_linked_paths
 from _pytask.console import console
+from _pytask.dag import create_dag
 from _pytask.exceptions import CollectionError
+from _pytask.exceptions import ExecutionError
 from _pytask.git import get_all_files
 from _pytask.git import get_root
 from _pytask.git import has_git_marker
 from _pytask.git import has_git_marker_at
 from _pytask.git import is_git_installed
+from _pytask.lockfile import LockfileState
 from _pytask.lockfile import get_lockfile_paths
 from _pytask.node_protocols import PPathNode
 from _pytask.node_protocols import PTask
@@ -35,11 +38,13 @@ from _pytask.path import relative_to
 from _pytask.pluginmanager import hookimpl
 from _pytask.pluginmanager import storage
 from _pytask.provisional_utils import collect_provisional_nodes
+from _pytask.session import DiscoveryState
 from _pytask.session import Session
 from _pytask.shared import to_list
 from _pytask.traceback import Traceback
 from _pytask.tree_util import tree_leaves
 from _pytask.tree_util import tree_map_with_path
+from _pytask.typing import is_task_generator
 
 if TYPE_CHECKING:
     from collections.abc import Generator
@@ -110,7 +115,7 @@ def pytask_parse_config(config: dict[str, Any]) -> None:
     help="Do not print the names of the removed paths.",
     default=False,
 )
-def clean(**raw_config: Any) -> NoReturn:  # noqa: C901, PLR0912
+def clean(**raw_config: Any) -> NoReturn:
     """Clean the provided paths by removing files unknown to pytask."""
     pm = storage.get()
     raw_config["command"] = "clean"
@@ -127,55 +132,15 @@ def clean(**raw_config: Any) -> NoReturn:  # noqa: C901, PLR0912
     else:
         try:
             session.hook.pytask_log_session_header(session=session)
-            session.hook.pytask_collect(session=session)
-
-            known_paths, git_directories, git_root = _collect_all_paths_known_to_pytask(
-                session
-            )
-            unknown_paths = _find_all_unknown_paths(
-                session,
-                known_paths,
-                git_directories,
-                git_root,
-            )
-            common_ancestor = find_common_ancestor(
-                *unknown_paths, *session.config["paths"]
-            )
-
-            if unknown_paths:
-                targets = "Files"
-                if session.config["directories"]:
-                    targets += " and directories"
-                console.print(f"\n{targets} which can be removed:\n")
-                for path in unknown_paths:
-                    short_path = relative_to(path, common_ancestor)
-                    if session.config["mode"] == _CleanMode.DRY_RUN:
-                        console.print(f"Would remove {short_path}")
-                    else:
-                        should_be_deleted = session.config[
-                            "mode"
-                        ] == _CleanMode.FORCE or click.confirm(
-                            f"Would you like to remove {short_path}?"
-                        )
-                        if should_be_deleted:
-                            if not session.config["quiet"]:
-                                console.print(f"Remove {short_path}")
-                            if path.is_dir() and not is_symlink_or_junction(path):
-                                shutil.rmtree(path)
-                            else:
-                                path.unlink()
-            else:
-                console.print()
-                console.print(
-                    "There are no files and directories which can be deleted."
-                )
-
-            console.print()
-            console.rule(style="default")
+            _collect_and_clean(session)
 
         except CollectionError:
             session.exit_code = ExitCode.COLLECTION_FAILED
             console.rule(style="failed")
+
+        except ExecutionError:
+            session.exit_code = ExitCode.FAILED
+            console.print("[failed]Task discovery failed. Cleanup aborted.[/failed]")
 
         except Exception:  # noqa: BLE001  # pragma: no cover
             console.print(Traceback(sys.exc_info()))
@@ -184,6 +149,163 @@ def clean(**raw_config: Any) -> NoReturn:  # noqa: C901, PLR0912
 
     session.hook.pytask_unconfigure(session=session)
     sys.exit(session.exit_code)
+
+
+@dataclass(eq=False)
+class _GitProtection:
+    """Share repository boundaries between task collection and deletion."""
+
+    root: Path | None
+    tracked: set[Path]
+
+    @classmethod
+    def from_root(cls, root: Path) -> _GitProtection:
+        """Read the Git index before importing any task modules."""
+        if not is_git_installed():
+            if has_git_marker(root):
+                msg = "Git is required to clean a Git repository safely."
+                raise RuntimeError(msg)
+            return cls(None, set())
+
+        git_root = get_root(root)
+        if git_root is None:
+            return cls(None, set())
+        return cls(git_root, {git_root / path for path in get_all_files(git_root)})
+
+    def protects_directory(self, path: Path) -> bool:
+        """Skip Git metadata, nested repositories, worktrees and submodules."""
+        return (
+            path.name.lower() == ".git"
+            or path in self.tracked
+            or (path != self.root and has_git_marker_at(path))
+        )
+
+    def protects_selection(self, path: Path) -> bool:
+        """Check whether an explicit path starts inside another repository."""
+        for parent in (path, *path.parents):
+            if parent == self.root:
+                break
+            if parent.is_dir() and self.protects_directory(parent):
+                return True
+        return False
+
+    @hookimpl(tryfirst=True)
+    def pytask_ignore_collect(self, path: Path) -> bool | None:
+        """Prune protected subtrees before collecting modules or running generators."""
+        if is_symlink_or_junction(path) or (
+            path.is_dir() and self.protects_directory(path)
+        ):
+            return True
+        return None
+
+
+def _collect_and_clean(session: Session) -> None:
+    """Apply the same boundaries before discovery and during removal."""
+    paths = _skip_linked_paths(session.config["paths"])
+    if not paths:
+        return
+
+    git = _GitProtection.from_root(session.config["root"])
+    session.config["paths"] = [p for p in paths if not git.protects_selection(p)]
+    if not session.config["paths"]:
+        return
+
+    pm = session.config["pm"]
+    pm.register(git)
+    try:
+        session.hook.pytask_collect(session=session)
+        if any(is_task_generator(task) for task in session.tasks):
+            _discover_tasks(session)
+    finally:
+        pm.unregister(git)
+    _clean_paths(session, git)
+
+
+def _discover_tasks(session: Session) -> None:
+    """Run generators using build simulation before deciding whether to delete."""
+    root = session.config["root"]
+    lockfile, _ = get_lockfile_paths(root)
+    session.config.update(
+        dry_run=True,
+        explain=False,
+        force=False,
+        lockfile_path=lockfile,
+        lockfile_state=LockfileState.from_path(lockfile, root),
+    )
+    discovery = DiscoveryState()
+    session._discovery = discovery
+    console.print("Running task generators to discover dependencies and products.")
+    session.dag = create_dag(session=session)
+    session.hook.pytask_execute(session=session)
+
+    if (
+        session.n_tasks_failed
+        or session.should_stop
+        or session.exit_code != ExitCode.OK
+    ):
+        raise ExecutionError
+
+    # Include nested generators added while the scheduler was running.
+    unresolved = [
+        task.name
+        for task in session.tasks
+        if is_task_generator(task) and task.signature not in discovery.expanded
+    ]
+    if unresolved:
+        if session.config["mode"] != _CleanMode.DRY_RUN:
+            session.config["mode"] = _CleanMode.DRY_RUN
+            session.exit_code = ExitCode.FAILED
+            console.print(
+                "[warning]Falling back to dry-run. No files will be removed.[/warning]"
+            )
+        console.print(
+            "[warning]Warning: The following generators did not run. "
+            "The preview may include required files.[/warning]"
+        )
+        for name in unresolved:
+            console.print(f"  {name}", markup=False)
+
+
+def _clean_paths(session: Session, git: _GitProtection) -> None:
+    """Find and optionally remove paths unknown to the collected tasks."""
+    known_paths = _collect_all_paths_known_to_pytask(session) | git.tracked
+    unknown_paths = _find_all_unknown_paths(session, known_paths, git)
+    common_ancestor = find_common_ancestor(*unknown_paths, *session.config["paths"])
+
+    if unknown_paths:
+        targets = "Files"
+        if session.config["directories"]:
+            targets += " and directories"
+        if (
+            session._discovery is not None
+            and session.config["mode"] == _CleanMode.DRY_RUN
+        ):
+            console.print(f"\n{targets} in the cleanup preview:\n")
+        else:
+            console.print(f"\n{targets} which can be removed:\n")
+        for path in unknown_paths:
+            short_path = relative_to(path, common_ancestor)
+            if session.config["mode"] == _CleanMode.DRY_RUN:
+                console.print(f"Would remove {short_path}")
+            else:
+                should_be_deleted = session.config[
+                    "mode"
+                ] == _CleanMode.FORCE or click.confirm(
+                    f"Would you like to remove {short_path}?"
+                )
+                if should_be_deleted:
+                    if not session.config["quiet"]:
+                        console.print(f"Remove {short_path}")
+                    if path.is_dir() and not is_symlink_or_junction(path):
+                        shutil.rmtree(path)
+                    else:
+                        path.unlink()
+    else:
+        console.print()
+        console.print("There are no files and directories which can be deleted.")
+
+    console.print()
+    console.rule(style="default")
 
 
 def _skip_linked_paths(paths: list[Path]) -> list[Path]:
@@ -204,7 +326,7 @@ def _skip_linked_paths(paths: list[Path]) -> list[Path]:
 
 def _collect_all_paths_known_to_pytask(
     session: Session,
-) -> tuple[set[Path], set[Path], Path | None]:
+) -> set[Path]:
     """Collect all paths from the session which are known to pytask.
 
     Paths belong to tasks and nodes and configuration values.
@@ -214,6 +336,8 @@ def _collect_all_paths_known_to_pytask(
     for task in session.tasks:
         known_files.update(_yield_paths_from_task(session, task))
     known_files.update(_collect_root_directories_of_directory_nodes(session))
+    if session._discovery is not None:
+        known_files.update(session._discovery.directory_roots)
 
     # If a path goes through a link, its target must be kept as well.
     known_files.update(
@@ -231,26 +355,7 @@ def _collect_all_paths_known_to_pytask(
     known_paths.add(session.config["root"])
     known_paths.update(get_lockfile_paths(session.config["root"]))
 
-    # Add files tracked by git.
-    git_root = None
-    git_directories: set[Path] = set()
-    if is_git_installed():
-        git_root = get_root(session.config["root"])
-        if git_root is not None:
-            paths_known_by_git = get_all_files(git_root)
-            absolute_paths_known_by_git = [
-                git_root.joinpath(p) for p in paths_known_by_git
-            ]
-            known_paths.update(absolute_paths_known_by_git)
-            git_directories.update(
-                path for path in absolute_paths_known_by_git if path.is_dir()
-            )
-            known_paths.add(git_root / ".git")
-    elif has_git_marker(session.config["root"]):
-        msg = "Git is required to clean a Git repository safely."
-        raise RuntimeError(msg)
-
-    return known_paths, git_directories, git_root
+    return known_paths
 
 
 def _yield_paths_from_task(
@@ -290,8 +395,7 @@ def _collect_root_directories_of_directory_nodes(session: Session) -> set[Path]:
 def _find_all_unknown_paths(
     session: Session,
     known_paths: set[Path],
-    git_directories: set[Path],
-    git_root: Path | None,
+    git: _GitProtection,
 ) -> list[Path]:
     """Find all unknown paths.
 
@@ -304,11 +408,9 @@ def _find_all_unknown_paths(
             path,
             known_paths,
             session.config["exclude"],
-            git_directories,
-            git_root,
+            git,
         )
-        for path in _skip_linked_paths(session.config["paths"])
-        if not _is_inside_other_git_repository(path, git_root)
+        for path in session.config["paths"]
     ]
     return list(
         itertools.chain.from_iterable(
@@ -320,16 +422,6 @@ def _find_all_unknown_paths(
             ]
         )
     )
-
-
-def _is_inside_other_git_repository(path: Path, git_root: Path | None) -> bool:
-    """Protect repositories even when a requested path starts inside one."""
-    for parent in (path, *path.parents):
-        if parent.name.lower() == ".git":
-            return True
-        if has_git_marker_at(parent):
-            return parent != git_root
-    return False
 
 
 @dataclass(repr=False)
@@ -358,8 +450,7 @@ class _RecursivePathNode:
         path: Path,
         known_paths: Iterable[Path],
         exclude: tuple[str, ...],
-        git_directories: set[Path],
-        git_root: Path | None,
+        git: _GitProtection,
     ) -> _RecursivePathNode:
         """Create a node from a path.
 
@@ -378,9 +469,7 @@ class _RecursivePathNode:
 
         # A nested repository, worktree or submodule owns its contents. Never
         # descend into it or remove a parent directory containing it.
-        if is_dir and (
-            path in git_directories or (path != git_root and has_git_marker_at(path))
-        ):
+        if is_dir and git.protects_directory(path):
             return cls(path, [], is_dir, is_file, False)
 
         # Spawn subnodes for a directory, but only if the directory is not excluded.
@@ -390,8 +479,7 @@ class _RecursivePathNode:
                     p,
                     known_paths,
                     exclude,
-                    git_directories,
-                    git_root,
+                    git,
                 )
                 for p in path.iterdir()
             ]
